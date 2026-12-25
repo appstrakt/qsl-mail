@@ -17,6 +17,7 @@ interface WavelogApi
     public function getStation(int $stationId): array;
     public function ensureSupportedVersion(?array $stations = null): void;
     public function listQsos(int $stationId): array;
+    public function qsoListTruncated(): bool;
     public function getQso(int $qsoId): array;
     public function patchQso(int $qsoId, array $fields): array;
 }
@@ -24,15 +25,29 @@ interface WavelogApi
 final class WavelogClient implements WavelogApi
 {
     public const VERSION_ERROR = 'Wavelog 3.2.6 oder neuer ist erforderlich. Diese Instanz liefert keine Stationsfelder von 3.2.6 (zum Beispiel qrz_upload). Bitte Wavelog aktualisieren.';
+    public const MAX_QSO_PAGES = 10;
+    public const QSO_LIST_SECONDS = 6.0;
 
     private ?string $apiPrefix = null;
+    private bool $qsoListTruncated = false;
+    /** @var callable():float */
+    private $clock;
 
     public function __construct(
         private string $baseUrl,
         private string $token,
         private HttpClient $http = new CurlHttpClient(),
+        private int $maxQsoPages = self::MAX_QSO_PAGES,
+        private float $qsoListSeconds = self::QSO_LIST_SECONDS,
+        ?callable $clock = null,
     ) {
         $this->baseUrl = rtrim($baseUrl, '/');
+        $this->clock = $clock ?? static fn(): float => microtime(true);
+    }
+
+    public function qsoListTruncated(): bool
+    {
+        return $this->qsoListTruncated;
     }
 
     public function listStations(): array
@@ -64,14 +79,25 @@ final class WavelogClient implements WavelogApi
 
     public function listQsos(int $stationId): array
     {
+        $this->qsoListTruncated = false;
         $rows = [];
         $page = 1;
+        $started = ($this->clock)();
         while (true) {
+            if ($page > $this->maxQsoPages) {
+                $this->qsoListTruncated = true;
+                break;
+            }
+            $remaining = $this->qsoListSeconds - (($this->clock)() - $started);
+            if ($remaining < 0.5) {
+                $this->qsoListTruncated = true;
+                break;
+            }
             $payload = $this->request('GET', 'qso', [
                 'station_id' => $stationId,
                 'page' => $page,
                 'per_page' => 500,
-            ]);
+            ], timeout: min(20.0, $remaining));
             $chunk = $payload['data'] ?? [];
             if (is_array($chunk)) {
                 foreach ($chunk as $row) {
@@ -105,6 +131,7 @@ final class WavelogClient implements WavelogApi
         array $params = [],
         ?array $json = null,
         bool $auth = true,
+        ?float $timeout = null,
     ): array {
         $lastError = null;
         $headers = ['Accept' => 'application/json'];
@@ -123,7 +150,7 @@ final class WavelogClient implements WavelogApi
                 $url .= '?' . http_build_query($params);
             }
             try {
-                $response = $this->http->request($method, $url, $headers, $body);
+                $response = $this->http->request($method, $url, $headers, $body, $timeout);
             } catch (\Throwable $exc) {
                 $lastError = $exc;
                 continue;

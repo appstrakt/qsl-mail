@@ -93,6 +93,8 @@ $assetBase = (string) ($assetBase ?? '');
                 <?php if (!empty($row['email'])): ?>
                   <?= $h($row['email']) ?>
                   <div class="muted">Quelle: <?= $h($sources[$row['email_source']] ?? $row['email_source']) ?></div>
+                <?php elseif (!empty($row['email_pending'])): ?>
+                  <span class="missing">Adresssuche offen</span>
                 <?php else: ?>
                   <span class="missing">keine E-Mail</span>
                 <?php endif; ?>

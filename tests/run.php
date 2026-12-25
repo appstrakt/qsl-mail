@@ -162,9 +162,9 @@ final class RecordingHttpClient implements HttpClient
     /** @var list<array{method:string,url:string,headers:array<string,string>}> */
     public array $calls = [];
 
-    public function request(string $method, string $url, array $headers = [], ?string $body = null): HttpResponse
+    public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
     {
-        $this->calls[] = ['method' => $method, 'url' => $url, 'headers' => $headers];
+        $this->calls[] = ['method' => $method, 'url' => $url, 'headers' => $headers, 'timeout' => $timeout];
         if (str_contains($url, '/status')) {
             return new HttpResponse(200, '{"name":"Wavelog API","status":"ok"}');
         }
@@ -193,6 +193,93 @@ foreach ($http->calls as $call) {
 check(($stationCall['headers']['Authorization'] ?? '') === 'Bearer wl2_test', 'Wavelog-Aufruf sendet Authorization Bearer');
 check(($stationCall['headers']['X-API-Key'] ?? '') === 'wl2_test', 'Wavelog-Aufruf sendet denselben Token als X-API-Key');
 check($statusCall !== null && !isset($statusCall['headers']['Authorization']) && !isset($statusCall['headers']['X-API-Key']), 'Statusabruf bleibt ohne Token');
+check(str_contains((string) file_get_contents(QSLMAIL_ROOT . '/src/Http.php'), 'CURLOPT_TIMEOUT'), 'HTTP-Client behält CURLOPT_TIMEOUT');
+check(str_contains((string) file_get_contents(QSLMAIL_ROOT . '/src/Http.php'), '$timeout ?? 20.0'), 'Standard-Timeout bleibt 20 Sekunden');
+
+final class EndlessQsoHttp implements HttpClient
+{
+    public int $qsoCalls = 0;
+    public float $now = 0.0;
+    public float $step = 0.0;
+
+    public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
+    {
+        $this->now += $this->step;
+        if (str_contains($url, '/qso')) {
+            $this->qsoCalls++;
+            return new HttpResponse(200, json_encode([
+                'data' => [['id' => $this->qsoCalls, 'call' => 'DL1ABC']],
+                'meta' => ['has_more' => true],
+            ], JSON_THROW_ON_ERROR));
+        }
+        return new HttpResponse(200, '{"data":[]}');
+    }
+}
+
+$pageHttp = new EndlessQsoHttp();
+$pageClient = new WavelogClient('https://wavelog.test', 'wl2_test', $pageHttp, 3, 30.0);
+$pageRows = $pageClient->listQsos(1);
+check(count($pageRows) === 3 && $pageHttp->qsoCalls === 3 && $pageClient->qsoListTruncated(), 'QSO-Liste bricht am Seitenlimit ab');
+
+$timeHttp = new EndlessQsoHttp();
+$timeHttp->step = 4.0;
+$timeClient = new WavelogClient(
+    'https://wavelog.test',
+    'wl2_test',
+    $timeHttp,
+    10,
+    6.0,
+    static function () use ($timeHttp): float {
+        return $timeHttp->now;
+    },
+);
+$timeRows = $timeClient->listQsos(1);
+check($timeHttp->qsoCalls === 2 && $timeClient->qsoListTruncated() && count($timeRows) === 2, 'QSO-Liste bricht am Gesamt-Timeout ab');
+
+final class ScriptedCallbookHttp implements HttpClient
+{
+    public int $calls = 0;
+    /** @param callable(string):string $bodyFor */
+    public function __construct(private $bodyFor)
+    {
+    }
+
+    public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
+    {
+        $this->calls++;
+        return new HttpResponse(200, ($this->bodyFor)($url));
+    }
+}
+
+$qrzHttp = new ScriptedCallbookHttp(static function (string $url): string {
+    if (str_contains($url, 'username=')) {
+        return '<QRZDatabase><Session><Key>abc</Key></Session></QRZDatabase>';
+    }
+    return '<QRZDatabase><Session><Error>Session Timeout</Error></Session></QRZDatabase>';
+});
+$qrz = new QslMail\QrzClient('user', 'secret', $qrzHttp);
+$qrzAborted = false;
+try {
+    $qrz->lookupEmail('DL1ABC');
+} catch (RuntimeException $exc) {
+    $qrzAborted = str_contains($exc->getMessage(), 'abgebrochen');
+}
+check($qrzAborted && $qrzHttp->calls === 6, 'QRZ bricht Timeout-Wiederholungen nach wenigen Versuchen ab');
+
+$hamHttp = new ScriptedCallbookHttp(static function (string $url): string {
+    if (str_contains($url, 'u=')) {
+        return '<hamqth><session><session_id>sess</session_id></session></hamqth>';
+    }
+    return '<hamqth><session><error>Session does not exist</error></session></hamqth>';
+});
+$ham = new QslMail\HamQthClient('user', 'secret', $hamHttp);
+$hamAborted = false;
+try {
+    $ham->lookupEmail('DL1ABC');
+} catch (RuntimeException $exc) {
+    $hamAborted = str_contains($exc->getMessage(), 'abgebrochen');
+}
+check($hamAborted && $hamHttp->calls === 6, 'HamQTH bricht Session-Wiederholungen nach wenigen Versuchen ab');
 
 final class Harness
 {
@@ -331,6 +418,52 @@ check($noMail->sent === [] && $noMail->fake->patches === [], 'kein SMTP und kein
 $oldEnv = new Harness(sampleQso(), false);
 $old = $oldEnv->app->handle('GET', '/');
 check($old->status === 200 && str_contains($old->body, '3.2.6'), 'alte Wavelog-Version zeigt klaren Fehler');
+
+$budgetConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'http://testserver',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: tempDir(),
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$budgetLookups = 0;
+$budgetApp = new Application(
+    $budgetConfig,
+    new FakeWavelog(qsos: [sampleQso()]),
+    new SmtpMailer($budgetConfig, static function (array $message): void {
+    }),
+    static function (string $call) use (&$budgetLookups): string {
+        $budgetLookups++;
+        return 'late@example.org';
+    },
+    null,
+    null,
+    0.0,
+);
+$budgetStarted = microtime(true);
+$budgetPage = $budgetApp->handle('GET', '/');
+$budgetElapsed = microtime(true) - $budgetStarted;
+check($budgetPage->status === 200 && str_contains($budgetPage->body, 'DL1ABC'), 'Startseite liefert HTML trotz offener Adresssuche');
+check($budgetLookups === 0 && str_contains($budgetPage->body, 'Adresssuche offen'), 'Startseite wartet nicht auf die Adresssuche');
+check(str_contains($budgetPage->body, 'noch nicht für alle QSOs abgeschlossen'), 'Startseite weist auf die offene Adresssuche hin');
+check($budgetElapsed < 2.0, 'Startseite antwortet innerhalb weniger Sekunden');
+
+$failApp = new Application(
+    $budgetConfig,
+    new FakeWavelog(qsos: [sampleQso()]),
+    new SmtpMailer($budgetConfig, static function (array $message): void {
+    }),
+    static function (string $call): ?string {
+        throw new RuntimeException('QRZ nicht erreichbar');
+    },
+    static function (string $call): ?string {
+        return null;
+    },
+);
+$failPage = $failApp->handle('GET', '/');
+check($failPage->status === 200 && str_contains($failPage->body, 'Adresssuche ist fehlgeschlagen'), 'Startseite zeigt fehlgeschlagene Adresssuche');
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

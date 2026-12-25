@@ -12,6 +12,9 @@ final class Application
     private $qrzLookup;
     /** @var callable(string):(?string)|null */
     private $hamqthLookup;
+    private ?QrzClient $qrzClient = null;
+    private ?HamQthClient $hamqthClient = null;
+    private bool $callbookFailed = false;
 
     public function __construct(
         public Config $config,
@@ -20,6 +23,7 @@ final class Application
         ?callable $qrzLookup = null,
         ?callable $hamqthLookup = null,
         ?Store $store = null,
+        private float $callbookBudgetSeconds = 3.0,
     ) {
         $this->store = $store ?? new Store($config->dataDir);
         if ($this->wavelog === null && $config->wavelogConfigured()) {
@@ -29,15 +33,15 @@ final class Application
             $this->mailer = new SmtpMailer($config);
         }
         if ($qrzLookup === null && $config->qrzConfigured()) {
-            $client = new QrzClient($config->qrzUsername, $config->qrzPassword);
-            $qrzLookup = [$client, 'lookupEmail'];
+            $this->qrzClient = new QrzClient($config->qrzUsername, $config->qrzPassword);
+            $qrzLookup = [$this->qrzClient, 'lookupEmail'];
         }
         if ($hamqthLookup === null && $config->hamqthConfigured()) {
-            $client = new HamQthClient($config->hamqthUsername, $config->hamqthPassword);
-            $hamqthLookup = [$client, 'lookupEmail'];
+            $this->hamqthClient = new HamQthClient($config->hamqthUsername, $config->hamqthPassword);
+            $hamqthLookup = [$this->hamqthClient, 'lookupEmail'];
         }
-        $this->qrzLookup = self::safeLookup($qrzLookup);
-        $this->hamqthLookup = self::safeLookup($hamqthLookup);
+        $this->qrzLookup = $this->safeLookup($qrzLookup);
+        $this->hamqthLookup = $this->safeLookup($hamqthLookup);
     }
 
     public function handle(string $method, string $path, array $query = [], array $post = [], array $files = []): Response
@@ -229,8 +233,9 @@ final class Application
             ]));
         }
         $station = $context['station'];
-        $context['notice'] = $notice;
-        $context['error'] = $error;
+        $notes = array_values(array_filter([$notice, $context['notice'] ?? null], static fn($value) => is_string($value) && $value !== ''));
+        $context['notice'] = $notes === [] ? null : implode(' ', $notes);
+        $context['error'] = $error ?: ($context['error'] ?? null);
         $context['design_custom'] = $station ? $this->store->hasCustomDesign((int) $station['id']) : false;
         return Response::html($this->render('operator', $context));
     }
@@ -261,18 +266,48 @@ final class Application
             }
         }
         $station ??= $client->getStation($stationId);
+        $qsos = $client->listQsos((int) $station['id']);
+        $notice = null;
+        if ($client->qsoListTruncated()) {
+            $notice = 'Es wurden nicht alle QSOs geladen, weil das Seitenlimit oder das Zeitlimit erreicht wurde.';
+        }
         $rows = [];
-        foreach (Selection::selectOpenQsos($client->listQsos((int) $station['id'])) as $qso) {
-            [$email, $source] = EmailResolve::resolve($qso, $this->qrzLookup, $this->hamqthLookup);
+        $deadline = microtime(true) + $this->callbookBudgetSeconds;
+        $pending = false;
+        $this->callbookFailed = false;
+        foreach (Selection::selectOpenQsos($qsos) as $qso) {
+            $stored = EmailResolve::normalizeEmail($qso['email'] ?? null);
+            $email = $stored;
+            $source = $stored !== null ? 'qso' : null;
+            $emailPending = false;
+            if ($stored === null && ($this->qrzLookup !== null || $this->hamqthLookup !== null)) {
+                $remaining = $deadline - microtime(true);
+                if ($remaining < 0.2) {
+                    $pending = true;
+                    $emailPending = true;
+                } else {
+                    $this->qrzClient?->setTimeout($remaining);
+                    $this->hamqthClient?->setTimeout($remaining);
+                    [$email, $source] = EmailResolve::resolve($qso, $this->qrzLookup, $this->hamqthLookup);
+                }
+            }
             $rows[] = [
                 'qso' => $qso,
                 'email' => $email,
                 'email_source' => $source,
+                'email_pending' => $emailPending,
                 'send' => $this->store->latestByQso((int) $qso['id']),
                 'fields' => Mapping::cardFields($qso, $station),
             ];
         }
-        return ['stations' => $stations, 'station' => $station, 'rows' => $rows];
+        $error = null;
+        if ($pending) {
+            $notice = trim(($notice ? $notice . ' ' : '') . 'Die Adresssuche ist noch nicht für alle QSOs abgeschlossen.');
+        }
+        if ($this->callbookFailed) {
+            $error = 'Die Adresssuche ist fehlgeschlagen.';
+        }
+        return ['stations' => $stations, 'station' => $station, 'rows' => $rows, 'notice' => $notice, 'error' => $error];
     }
 
     private function replaceDesign(array $post, array $files): Response
@@ -507,15 +542,16 @@ final class Application
         }
     }
 
-    private static function safeLookup(?callable $fn): ?callable
+    private function safeLookup(?callable $fn): ?callable
     {
         if ($fn === null) {
             return null;
         }
-        return static function (string $callsign) use ($fn): ?string {
+        return function (string $callsign) use ($fn): ?string {
             try {
                 return $fn($callsign);
             } catch (\Throwable) {
+                $this->callbookFailed = true;
                 return null;
             }
         };

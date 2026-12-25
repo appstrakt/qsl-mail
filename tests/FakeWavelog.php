@@ -68,6 +68,11 @@ final class FakeWavelog implements WavelogApi
         return $rows;
     }
 
+    public function qsoListTruncated(): bool
+    {
+        return false;
+    }
+
     public function getQso(int $qsoId): array
     {
         return $this->qsos[$qsoId];

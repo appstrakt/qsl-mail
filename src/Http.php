@@ -14,12 +14,12 @@ final class HttpResponse
 
 interface HttpClient
 {
-    public function request(string $method, string $url, array $headers = [], ?string $body = null): HttpResponse;
+    public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse;
 }
 
 final class CurlHttpClient implements HttpClient
 {
-    public function request(string $method, string $url, array $headers = [], ?string $body = null): HttpResponse
+    public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
     {
         $ch = curl_init($url);
         if ($ch === false) {
@@ -29,11 +29,15 @@ final class CurlHttpClient implements HttpClient
         foreach ($headers as $name => $value) {
             $headerLines[] = $name . ': ' . $value;
         }
+        $seconds = $timeout ?? 20.0;
+        if ($seconds <= 0) {
+            $seconds = 1.0;
+        }
         curl_setopt_array($ch, [
             CURLOPT_CUSTOMREQUEST => strtoupper($method),
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_TIMEOUT => 20,
+            CURLOPT_TIMEOUT => $seconds,
             CURLOPT_HTTPHEADER => $headerLines,
         ]);
         if ($body !== null) {
