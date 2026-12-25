@@ -3,7 +3,9 @@
 
 wavelog_url = "https://log.example.org"
 wavelog_token = "wl2_replace_me"
-public_base_url = "http://127.0.0.1:8080"
+# Öffentliche HTTPS-Adresse der App, ohne abschließenden Schrägstrich.
+# Bestätigungslinks verwenden diese Adresse.
+public_base_url = "https://qsl.example.org"
 
 [qrz]
 username = ""
