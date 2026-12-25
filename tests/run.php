@@ -464,6 +464,66 @@ $failApp = new Application(
 );
 $failPage = $failApp->handle('GET', '/');
 check($failPage->status === 200 && str_contains($failPage->body, 'Adresssuche ist fehlgeschlagen'), 'Startseite zeigt fehlgeschlagene Adresssuche');
+$failAgain = 0;
+$failRetry = new Application(
+    $budgetConfig,
+    new FakeWavelog(qsos: [sampleQso()]),
+    new SmtpMailer($budgetConfig, static function (array $message): void {
+    }),
+    static function (string $call) use (&$failAgain): ?string {
+        $failAgain++;
+        throw new RuntimeException('QRZ nicht erreichbar');
+    },
+    static function (string $call): ?string {
+        return null;
+    },
+    $failApp->store,
+);
+$failRetry->handle('GET', '/');
+check($failAgain === 1 && $failRetry->store->callbookLookup(42) === null, 'fehlgeschlagene Adresssuche wird nicht gespeichert');
+
+$cacheCalls = [];
+$cacheConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'http://testserver',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: tempDir(),
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$firstQso = sampleQso();
+$secondQso = sampleQso();
+$secondQso['id'] = 43;
+$secondQso['call'] = 'DL2XYZ';
+$cacheFake = new FakeWavelog(qsos: [$firstQso, $secondQso]);
+$cacheApp = new Application(
+    $cacheConfig,
+    $cacheFake,
+    new SmtpMailer($cacheConfig, static function (array $message): void {
+    }),
+    static function (string $call) use (&$cacheCalls): string {
+        $cacheCalls[] = $call;
+        usleep(900000);
+        return strtolower($call) . '@example.org';
+    },
+    null,
+    null,
+    1.0,
+);
+$firstLoad = $cacheApp->handle('GET', '/');
+check($cacheCalls === ['DL1ABC'], 'erste Suche nimmt nur das erste QSO ohne gespeicherte Adresse');
+check(str_contains($firstLoad->body, 'dl1abc@example.org') && str_contains($firstLoad->body, 'Adresssuche offen'), 'gefundene Adresse steht auf der ersten Seite');
+$stored = $cacheApp->store->callbookLookup(42);
+check(($stored['email'] ?? '') === 'dl1abc@example.org' && ($stored['email_source'] ?? '') === 'qrz', 'gefundene E-Mail wird je QSO gespeichert');
+check(!array_key_exists('token', $stored ?? []), 'gespeicherte Adresse enthält kein Token');
+$secondLoad = $cacheApp->handle('GET', '/');
+check($cacheCalls === ['DL1ABC', 'DL2XYZ'], 'nächstes Laden setzt die Suche beim offenen QSO fort');
+check(str_contains($secondLoad->body, 'dl1abc@example.org') && str_contains($secondLoad->body, 'dl2xyz@example.org'), 'gespeicherte und neu gefundene Adressen werden angezeigt');
+check(!str_contains($secondLoad->body, 'Adresssuche offen'), 'nach dem Fortsetzen bleibt keine offene Adresssuche');
+$thirdCalls = $cacheCalls;
+$cacheApp->handle('GET', '/');
+check($cacheCalls === $thirdCalls, 'gespeicherte Adressen werden ohne neue Suche verwendet');
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

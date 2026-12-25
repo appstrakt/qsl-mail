@@ -15,6 +15,7 @@ final class Application
     private ?QrzClient $qrzClient = null;
     private ?HamQthClient $hamqthClient = null;
     private bool $callbookFailed = false;
+    private bool $lookupFailed = false;
 
     public function __construct(
         public Config $config,
@@ -276,20 +277,9 @@ final class Application
         $pending = false;
         $this->callbookFailed = false;
         foreach (Selection::selectOpenQsos($qsos) as $qso) {
-            $stored = EmailResolve::normalizeEmail($qso['email'] ?? null);
-            $email = $stored;
-            $source = $stored !== null ? 'qso' : null;
-            $emailPending = false;
-            if ($stored === null && ($this->qrzLookup !== null || $this->hamqthLookup !== null)) {
-                $remaining = $deadline - microtime(true);
-                if ($remaining < 0.2) {
-                    $pending = true;
-                    $emailPending = true;
-                } else {
-                    $this->qrzClient?->setTimeout($remaining);
-                    $this->hamqthClient?->setTimeout($remaining);
-                    [$email, $source] = EmailResolve::resolve($qso, $this->qrzLookup, $this->hamqthLookup);
-                }
+            [$email, $source, $emailPending] = $this->emailForStartPage($qso, $deadline);
+            if ($emailPending) {
+                $pending = true;
             }
             $rows[] = [
                 'qso' => $qso,
@@ -371,7 +361,7 @@ final class Application
         foreach ($selected as $qsoId) {
             try {
                 $qso = $client->getQso($qsoId);
-                [$email, $source] = EmailResolve::resolve($qso, $this->qrzLookup, $this->hamqthLookup);
+                [$email, $source] = $this->resolveStoredOrLookup($qso);
                 $call = (string) ($qso['call'] ?? $qsoId);
                 if ($email === null) {
                     $skipped[] = $call;
@@ -542,6 +532,72 @@ final class Application
         }
     }
 
+    /** @return array{0:?string,1:?string,2:bool} */
+    private function emailForStartPage(array $qso, float $deadline): array
+    {
+        $fromQso = EmailResolve::normalizeEmail($qso['email'] ?? null);
+        if ($fromQso !== null) {
+            return [$fromQso, 'qso', false];
+        }
+        $cached = $this->cachedCallbook($qso);
+        if ($cached !== null) {
+            return [$cached[0], $cached[1], false];
+        }
+        if ($this->qrzLookup === null && $this->hamqthLookup === null) {
+            return [null, null, false];
+        }
+        $remaining = $deadline - microtime(true);
+        if ($remaining < 0.2) {
+            return [null, null, true];
+        }
+        $this->qrzClient?->setTimeout($remaining);
+        $this->hamqthClient?->setTimeout($remaining);
+        [$email, $source] = $this->lookupAndRemember($qso);
+        return [$email, $source, false];
+    }
+
+    /** @return array{0:?string,1:?string} */
+    private function resolveStoredOrLookup(array $qso): array
+    {
+        $fromQso = EmailResolve::normalizeEmail($qso['email'] ?? null);
+        if ($fromQso !== null) {
+            return [$fromQso, 'qso'];
+        }
+        $cached = $this->cachedCallbook($qso);
+        if ($cached !== null) {
+            return $cached;
+        }
+        return $this->lookupAndRemember($qso);
+    }
+
+    /** @return array{0:?string,1:?string}|null */
+    private function cachedCallbook(array $qso): ?array
+    {
+        $row = $this->store->callbookLookup((int) $qso['id']);
+        if ($row === null) {
+            return null;
+        }
+        $email = EmailResolve::normalizeEmail($row['email'] ?? null);
+        $source = $email !== null ? (string) ($row['email_source'] ?? '') : null;
+        return [$email, $source !== '' ? $source : null];
+    }
+
+    /** @return array{0:?string,1:?string} */
+    private function lookupAndRemember(array $qso): array
+    {
+        $this->lookupFailed = false;
+        [$email, $source] = EmailResolve::resolve($qso, $this->qrzLookup, $this->hamqthLookup);
+        if ($email !== null || !$this->lookupFailed) {
+            $this->store->saveCallbookLookup(
+                (int) $qso['id'],
+                (string) ($qso['call'] ?? ''),
+                $email,
+                $source,
+            );
+        }
+        return [$email, $source];
+    }
+
     private function safeLookup(?callable $fn): ?callable
     {
         if ($fn === null) {
@@ -552,6 +608,7 @@ final class Application
                 return $fn($callsign);
             } catch (\Throwable) {
                 $this->callbookFailed = true;
+                $this->lookupFailed = true;
                 return null;
             }
         };

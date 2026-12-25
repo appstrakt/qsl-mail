@@ -39,6 +39,37 @@ final class Store
                 qso_json TEXT NOT NULL
             )'
         );
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS callbook_lookups (
+                qso_id INTEGER PRIMARY KEY,
+                callsign TEXT NOT NULL,
+                email TEXT,
+                email_source TEXT,
+                looked_up_at TEXT NOT NULL
+            )'
+        );
+    }
+
+    public function callbookLookup(int $qsoId): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT qso_id, callsign, email, email_source, looked_up_at FROM callbook_lookups WHERE qso_id = ?');
+        $stmt->execute([$qsoId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : $row;
+    }
+
+    public function saveCallbookLookup(int $qsoId, string $callsign, ?string $email, ?string $source): void
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO callbook_lookups (qso_id, callsign, email, email_source, looked_up_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(qso_id) DO UPDATE SET
+                callsign = excluded.callsign,
+                email = excluded.email,
+                email_source = excluded.email_source,
+                looked_up_at = excluded.looked_up_at'
+        );
+        $stmt->execute([$qsoId, $callsign, $email, $source, gmdate('c')]);
     }
 
     public function designPath(int $stationId, string $defaultDesign): string
