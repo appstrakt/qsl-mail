@@ -1,0 +1,109 @@
+<?php
+declare(strict_types=1);
+
+namespace QslMail;
+
+final class Mapping
+{
+    private const BAND_MHZ = [
+        '2190m' => '0.137',
+        '630m' => '0.475',
+        '560m' => '0.501',
+        '160m' => '1.8',
+        '80m' => '3.5',
+        '60m' => '5',
+        '40m' => '7',
+        '30m' => '10',
+        '20m' => '14',
+        '17m' => '18',
+        '15m' => '21',
+        '12m' => '24',
+        '10m' => '28',
+        '8m' => '40',
+        '6m' => '50',
+        '5m' => '56',
+        '4m' => '70',
+        '2m' => '144',
+        '1.25m' => '222',
+        '70cm' => '432',
+        '33cm' => '902',
+        '23cm' => '1296',
+        '13cm' => '2300',
+        '9cm' => '3400',
+        '6cm' => '5650',
+        '3cm' => '10000',
+    ];
+
+    public static function text(mixed $value): string
+    {
+        if ($value === null) {
+            return '';
+        }
+        return trim((string) $value);
+    }
+
+    /** @return array{0:string,1:string} */
+    public static function parseQsoDatetime(mixed $qsoDate): array
+    {
+        $raw = str_replace('T', ' ', self::text($qsoDate));
+        if ($raw === '') {
+            return ['', ''];
+        }
+        foreach (['Y-m-d H:i:s', 'Y-m-d H:i', 'Y-m-d'] as $fmt) {
+            $slice = $fmt === 'Y-m-d' ? substr($raw, 0, 10) : substr($raw, 0, 19);
+            $parsed = \DateTimeImmutable::createFromFormat('!' . $fmt, $slice);
+            if ($parsed instanceof \DateTimeImmutable) {
+                return [
+                    $parsed->format('Y-m-d'),
+                    $fmt === 'Y-m-d' ? '' : $parsed->format('H:i'),
+                ];
+            }
+        }
+        if (str_contains($raw, ' ')) {
+            [$date, $time] = explode(' ', $raw, 2);
+            return [$date, substr($time, 0, 5)];
+        }
+        return [$raw, ''];
+    }
+
+    public static function formatBandMhz(mixed $freq, mixed $band): string
+    {
+        $rawFreq = str_replace(',', '.', self::text($freq));
+        if ($rawFreq !== '' && is_numeric($rawFreq)) {
+            $number = (float) $rawFreq;
+            if ($number > 0) {
+                $mhz = $number >= 1000 ? $number / 1_000_000 : $number;
+                return rtrim(rtrim(sprintf('%.6F', $mhz), '0'), '.');
+            }
+        }
+        $bandKey = strtolower(self::text($band));
+        return self::BAND_MHZ[$bandKey] ?? self::text($band);
+    }
+
+    public static function qslAlreadyReceived(array $qso): bool
+    {
+        return in_array(strtoupper(self::text($qso['qsl_rcvd'] ?? '')), ['Y', 'V'], true);
+    }
+
+    public static function cardFields(array $qso, array $station): array
+    {
+        [$dateUtc, $timeUtc] = self::parseQsoDatetime($qso['qso_date'] ?? '');
+        $received = self::qslAlreadyReceived($qso);
+        $mode = self::text($qso['submode'] ?? '') ?: self::text($qso['mode'] ?? '');
+        return [
+            'to_radio' => strtoupper(self::text($qso['call'] ?? '')),
+            'via' => self::text($qso['qsl_via'] ?? ''),
+            'date_utc' => $dateUtc,
+            'time_utc' => $timeUtc,
+            'band_mhz' => self::formatBandMhz($qso['freq'] ?? '', $qso['band'] ?? ''),
+            'mode' => strtoupper($mode),
+            'rst' => self::text($qso['rst_sent'] ?? ''),
+            'pse_qsl' => !$received,
+            'tnx_qsl' => $received,
+            'station_callsign' => strtoupper(self::text($station['callsign'] ?? '')),
+            'station_city' => self::text($station['city'] ?? ''),
+            'station_gridsquare' => strtoupper(self::text($station['gridsquare'] ?? '')),
+            'station_country' => self::text($station['country'] ?? ''),
+        ];
+    }
+}

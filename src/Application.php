@@ -1,0 +1,413 @@
+<?php
+declare(strict_types=1);
+
+namespace QslMail;
+
+final class Application
+{
+    public Store $store;
+    /** @var callable(string):(?string)|null */
+    private $qrzLookup;
+    /** @var callable(string):(?string)|null */
+    private $hamqthLookup;
+
+    public function __construct(
+        public Config $config,
+        public ?WavelogApi $wavelog = null,
+        public ?Mailer $mailer = null,
+        ?callable $qrzLookup = null,
+        ?callable $hamqthLookup = null,
+        ?Store $store = null,
+    ) {
+        $this->store = $store ?? new Store($config->dataDir);
+        if ($this->wavelog === null && $config->wavelogConfigured()) {
+            $this->wavelog = new WavelogClient($config->wavelogUrl, $config->wavelogToken);
+        }
+        if ($this->mailer === null) {
+            $this->mailer = new SmtpMailer($config);
+        }
+        if ($qrzLookup === null && $config->qrzConfigured()) {
+            $client = new QrzClient($config->qrzUsername, $config->qrzPassword);
+            $qrzLookup = [$client, 'lookupEmail'];
+        }
+        if ($hamqthLookup === null && $config->hamqthConfigured()) {
+            $client = new HamQthClient($config->hamqthUsername, $config->hamqthPassword);
+            $hamqthLookup = [$client, 'lookupEmail'];
+        }
+        $this->qrzLookup = self::safeLookup($qrzLookup);
+        $this->hamqthLookup = self::safeLookup($hamqthLookup);
+    }
+
+    public function handle(string $method, string $path, array $query = [], array $post = [], array $files = []): Response
+    {
+        $method = strtoupper($method);
+        $path = '/' . trim($path, '/');
+        if ($path !== '/') {
+            $path = rtrim($path, '/');
+        }
+
+        try {
+            if ($method === 'GET' && $path === '/') {
+                return $this->operator($query);
+            }
+            if ($method === 'POST' && $path === '/design') {
+                return $this->replaceDesign($post, $files);
+            }
+            if ($method === 'GET' && preg_match('#^/design/(\d+)$#', $path, $match)) {
+                return $this->showDesign((int) $match[1]);
+            }
+            if ($method === 'GET' && preg_match('#^/vorschau/(\d+)$#', $path, $match)) {
+                return $this->preview((int) $match[1], (int) ($query['station_id'] ?? 0));
+            }
+            if ($method === 'POST' && $path === '/senden') {
+                return $this->sendCards($post);
+            }
+            if ($method === 'GET' && preg_match('#^/bestaetigen/([^/]+)$#', $path, $match)) {
+                return $this->confirmPage($match[1]);
+            }
+            if ($method === 'GET' && preg_match('#^/bestaetigen/([^/]+)/karte$#', $path, $match)) {
+                return $this->confirmCard($match[1]);
+            }
+            if ($method === 'POST' && preg_match('#^/bestaetigen/([^/]+)$#', $path, $match)) {
+                return $this->confirmReceipt($match[1], $files);
+            }
+            if ($method === 'GET' && preg_match('#^/uploads/([^/]+)$#', $path, $match)) {
+                return $this->showUpload($match[1]);
+            }
+            if ($method === 'GET' && $path === '/static/app.css') {
+                $css = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css');
+                return Response::bytes($css, 'text/css; charset=UTF-8');
+            }
+        } catch (WavelogError $exc) {
+            return Response::html($this->render('operator', [
+                'stations' => [],
+                'station' => null,
+                'rows' => [],
+                'error' => $exc->getMessage(),
+                'notice' => null,
+                'design_custom' => false,
+            ]), 200);
+        }
+
+        return Response::html('Nicht gefunden', 404);
+    }
+
+    public static function fromGlobals(): self
+    {
+        return new self(Config::load());
+    }
+
+    public function handleGlobals(): Response
+    {
+        $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+        return $this->handle($_SERVER['REQUEST_METHOD'] ?? 'GET', $path, $_GET, $_POST, $_FILES);
+    }
+
+    private function operator(array $query): Response
+    {
+        $notice = isset($query['notice']) ? (string) $query['notice'] : null;
+        $error = isset($query['error']) ? (string) $query['error'] : null;
+        $stationId = isset($query['station_id']) ? (int) $query['station_id'] : null;
+        try {
+            $context = $this->loadStationContext($stationId);
+        } catch (WavelogError $exc) {
+            return Response::html($this->render('operator', [
+                'stations' => [],
+                'station' => null,
+                'rows' => [],
+                'error' => $exc->getMessage(),
+                'notice' => $notice,
+                'design_custom' => false,
+            ]));
+        }
+        $station = $context['station'];
+        $context['notice'] = $notice;
+        $context['error'] = $error;
+        $context['design_custom'] = $station ? $this->store->hasCustomDesign((int) $station['id']) : false;
+        return Response::html($this->render('operator', $context));
+    }
+
+    private function loadStationContext(?int $stationId): array
+    {
+        $client = $this->requireWavelog();
+        $stations = $client->listStations();
+        $client->ensureSupportedVersion($stations);
+        if ($stations === []) {
+            return ['stations' => [], 'station' => null, 'rows' => []];
+        }
+        if ($stationId === null || $stationId === 0) {
+            $active = $stations[0];
+            foreach ($stations as $item) {
+                if (!empty($item['active'])) {
+                    $active = $item;
+                    break;
+                }
+            }
+            $stationId = (int) $active['id'];
+        }
+        $station = null;
+        foreach ($stations as $item) {
+            if ((int) $item['id'] === $stationId) {
+                $station = $item;
+                break;
+            }
+        }
+        $station ??= $client->getStation($stationId);
+        $rows = [];
+        foreach (Selection::selectOpenQsos($client->listQsos((int) $station['id'])) as $qso) {
+            [$email, $source] = EmailResolve::resolve($qso, $this->qrzLookup, $this->hamqthLookup);
+            $rows[] = [
+                'qso' => $qso,
+                'email' => $email,
+                'email_source' => $source,
+                'send' => $this->store->latestByQso((int) $qso['id']),
+                'fields' => Mapping::cardFields($qso, $station),
+            ];
+        }
+        return ['stations' => $stations, 'station' => $station, 'rows' => $rows];
+    }
+
+    private function replaceDesign(array $post, array $files): Response
+    {
+        $stationId = (int) ($post['station_id'] ?? 0);
+        $file = $files['design'] ?? null;
+        try {
+            if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                throw new \RuntimeException('kein Upload');
+            }
+            $png = Cards::toPng((string) file_get_contents($file['tmp_name']));
+            $this->store->saveDesign($stationId, $png);
+        } catch (\Throwable) {
+            return Response::redirect('/?station_id=' . $stationId . '&error=' . rawurlencode('Kartendesign konnte nicht gelesen werden'));
+        }
+        return Response::redirect('/?station_id=' . $stationId . '&notice=' . rawurlencode('Kartendesign gespeichert'));
+    }
+
+    private function showDesign(int $stationId): Response
+    {
+        $path = $this->store->designPath($stationId, $this->config->defaultDesign);
+        return Response::bytes((string) file_get_contents($path), 'image/png');
+    }
+
+    private function preview(int $qsoId, int $stationId): Response
+    {
+        $client = $this->requireWavelog();
+        $station = $client->getStation($stationId);
+        $qso = $client->getQso($qsoId);
+        $png = Cards::render(
+            $this->store->designPath($stationId, $this->config->defaultDesign),
+            Mapping::cardFields($qso, $station)
+        );
+        return Response::bytes($png, 'image/png');
+    }
+
+    private function sendCards(array $post): Response
+    {
+        $stationId = (int) ($post['station_id'] ?? 0);
+        $selected = $post['qso_id'] ?? [];
+        if (!is_array($selected)) {
+            $selected = [$selected];
+        }
+        $selected = array_map('intval', $selected);
+        if ($selected === []) {
+            return Response::redirect('/?station_id=' . $stationId . '&error=' . rawurlencode('Keine QSOs ausgewählt'));
+        }
+        try {
+            $client = $this->requireWavelog();
+            $stations = $client->listStations();
+            $client->ensureSupportedVersion($stations);
+            $station = $client->getStation($stationId);
+        } catch (WavelogError $exc) {
+            return Response::redirect('/?station_id=' . $stationId . '&error=' . rawurlencode($exc->getMessage()));
+        }
+
+        $sent = 0;
+        $skipped = [];
+        $failed = [];
+        $design = $this->store->designPath($stationId, $this->config->defaultDesign);
+        foreach ($selected as $qsoId) {
+            try {
+                $qso = $client->getQso($qsoId);
+                [$email, $source] = EmailResolve::resolve($qso, $this->qrzLookup, $this->hamqthLookup);
+                $call = (string) ($qso['call'] ?? $qsoId);
+                if ($email === null) {
+                    $skipped[] = $call;
+                    continue;
+                }
+                $png = Cards::render($design, Mapping::cardFields($qso, $station));
+                $record = $this->store->createSend(
+                    (int) $qso['id'],
+                    $stationId,
+                    $call,
+                    $email,
+                    $source,
+                    $png,
+                    $qso,
+                );
+                $confirmUrl = $this->config->publicBaseUrl . '/bestaetigen/' . $record['token'];
+                $message = SmtpMailer::build(
+                    $this->config->smtpFrom !== '' ? $this->config->smtpFrom : 'qsl@localhost',
+                    $email,
+                    (string) ($station['callsign'] ?? ''),
+                    $call,
+                    $confirmUrl,
+                    $png,
+                );
+                $this->mailer?->send($message);
+                $client->patchQso((int) $qso['id'], [
+                    'qsl_sent' => 'Y',
+                    'qsl_sent_via' => 'E',
+                    'qslsdate' => date('Y-m-d'),
+                ]);
+                $sent++;
+            } catch (\Throwable $exc) {
+                $failed[] = $qsoId . ': ' . $exc->getMessage();
+            }
+        }
+
+        $parts = [$sent . ' Karte(n) gesendet'];
+        if ($skipped !== []) {
+            $parts[] = 'ohne E-Mail: ' . implode(', ', $skipped);
+        }
+        if ($failed !== []) {
+            $parts[] = 'Fehler: ' . implode('; ', $failed);
+        }
+        $key = ($failed !== [] && $sent === 0) ? 'error' : 'notice';
+        return Response::redirect('/?station_id=' . $stationId . '&' . $key . '=' . rawurlencode(implode(' · ', $parts)));
+    }
+
+    private function confirmPage(string $token): Response
+    {
+        $record = $this->store->getByToken($token);
+        if ($record === null) {
+            return Response::html($this->render('confirm', [
+                'record' => null,
+                'error' => 'Dieser Bestätigungslink ist ungültig.',
+                'notice' => null,
+            ]));
+        }
+        return Response::html($this->render('confirm', [
+            'record' => $record,
+            'error' => null,
+            'notice' => null,
+        ]));
+    }
+
+    private function confirmCard(string $token): Response
+    {
+        $record = $this->store->getByToken($token);
+        if ($record === null || empty($record['card_name'])) {
+            return new Response(404, '');
+        }
+        return Response::bytes($this->store->cardBytes((string) $record['card_name']), 'image/png');
+    }
+
+    private function confirmReceipt(string $token, array $files): Response
+    {
+        $record = $this->store->getByToken($token);
+        if ($record === null) {
+            return Response::html($this->render('confirm', [
+                'record' => null,
+                'error' => 'Dieser Bestätigungslink ist ungültig.',
+                'notice' => null,
+            ]));
+        }
+        $error = null;
+        $notice = null;
+        try {
+            $card = $files['card'] ?? null;
+            if (is_array($card) && ($card['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && ($card['name'] ?? '') !== '') {
+                $content = (string) file_get_contents($card['tmp_name']);
+                $this->validateUpload($card['type'] ?? null, $content);
+                $this->store->saveUpload($token, (string) $card['name'], $content);
+            }
+            if (empty($record['confirmed_at'])) {
+                $client = $this->requireWavelog();
+                $client->patchQso((int) $record['qso_id'], [
+                    'qsl_rcvd' => 'Y',
+                    'qsl_rcvd_via' => 'E',
+                    'qslrdate' => date('Y-m-d'),
+                ]);
+                $this->store->markConfirmed($token);
+            }
+            $notice = 'Empfang bestätigt. Vielen Dank.';
+        } catch (\Throwable $exc) {
+            $error = $exc->getMessage();
+        }
+        $record = $this->store->getByToken($token);
+        return Response::html($this->render('confirm', [
+            'record' => $record,
+            'error' => $error,
+            'notice' => $notice,
+        ]));
+    }
+
+    private function showUpload(string $token): Response
+    {
+        $record = $this->store->getByToken($token);
+        if ($record === null || empty($record['upload_name'])) {
+            return new Response(404, '');
+        }
+        $path = $this->store->uploadPath((string) $record['upload_name']);
+        if (!is_file($path)) {
+            return new Response(404, '');
+        }
+        $suffix = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        $media = [
+            'png' => 'image/png',
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'webp' => 'image/webp',
+        ];
+        return Response::bytes((string) file_get_contents($path), $media[$suffix] ?? 'application/octet-stream');
+    }
+
+    private function requireWavelog(): WavelogApi
+    {
+        if ($this->wavelog === null) {
+            throw new WavelogError('Wavelog ist nicht konfiguriert. Bitte URL und API-v2-Token in config.toml setzen.');
+        }
+        return $this->wavelog;
+    }
+
+    private function render(string $name, array $context): string
+    {
+        extract($context, EXTR_SKIP);
+        ob_start();
+        require QSLMAIL_ROOT . '/templates/' . $name . '.php';
+        return (string) ob_get_clean();
+    }
+
+    private function validateUpload(?string $contentType, string $content): void
+    {
+        if (strlen($content) > 8 * 1024 * 1024) {
+            throw new \RuntimeException('Die Datei ist größer als 8 MB.');
+        }
+        $allowed = ['image/png', 'image/jpeg', 'image/webp'];
+        $detected = $contentType;
+        if (class_exists(\finfo::class)) {
+            $finfo = new \finfo(FILEINFO_MIME_TYPE);
+            $detected = $finfo->buffer($content) ?: $contentType;
+        }
+        if (!in_array($detected, $allowed, true) && !in_array((string) $contentType, $allowed, true)) {
+            throw new \RuntimeException('Bitte ein Bild im Format PNG, JPEG oder WebP hochladen.');
+        }
+        if (@imagecreatefromstring($content) === false) {
+            throw new \RuntimeException('Die hochgeladene Datei ist kein gültiges Bild.');
+        }
+    }
+
+    private static function safeLookup(?callable $fn): ?callable
+    {
+        if ($fn === null) {
+            return null;
+        }
+        return static function (string $callsign) use ($fn): ?string {
+            try {
+                return $fn($callsign);
+            } catch (\Throwable) {
+                return null;
+            }
+        };
+    }
+}

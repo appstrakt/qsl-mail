@@ -1,0 +1,134 @@
+<?php
+declare(strict_types=1);
+
+namespace QslMail;
+
+final class Store
+{
+    private \PDO $pdo;
+    public string $designDir;
+    public string $uploadDir;
+    public string $cardDir;
+
+    public function __construct(public string $dataDir)
+    {
+        foreach ([$dataDir, $dataDir . '/designs', $dataDir . '/uploads', $dataDir . '/cards'] as $dir) {
+            if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+                throw new \RuntimeException('Datenverzeichnis konnte nicht angelegt werden');
+            }
+        }
+        $this->designDir = $dataDir . '/designs';
+        $this->uploadDir = $dataDir . '/uploads';
+        $this->cardDir = $dataDir . '/cards';
+        $this->pdo = new \PDO('sqlite:' . $dataDir . '/qslmail.db');
+        $this->pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS sends (
+                id INTEGER PRIMARY KEY,
+                token TEXT UNIQUE NOT NULL,
+                qso_id INTEGER NOT NULL,
+                station_id INTEGER NOT NULL,
+                callsign TEXT NOT NULL,
+                email TEXT NOT NULL,
+                email_source TEXT,
+                sent_at TEXT NOT NULL,
+                confirmed_at TEXT,
+                uploaded_at TEXT,
+                upload_name TEXT,
+                card_name TEXT,
+                qso_json TEXT NOT NULL
+            )'
+        );
+    }
+
+    public function designPath(int $stationId, string $defaultDesign): string
+    {
+        $custom = $this->designDir . '/' . $stationId . '.png';
+        return is_file($custom) ? $custom : $defaultDesign;
+    }
+
+    public function saveDesign(int $stationId, string $pngBytes): string
+    {
+        $path = $this->designDir . '/' . $stationId . '.png';
+        file_put_contents($path, $pngBytes);
+        return $path;
+    }
+
+    public function hasCustomDesign(int $stationId): bool
+    {
+        return is_file($this->designDir . '/' . $stationId . '.png');
+    }
+
+    public function createSend(
+        int $qsoId,
+        int $stationId,
+        string $callsign,
+        string $email,
+        ?string $emailSource,
+        string $cardPng,
+        array $qso,
+    ): array {
+        $token = rtrim(strtr(base64_encode(random_bytes(24)), '+/', '-_'), '=');
+        $cardName = $token . '.png';
+        file_put_contents($this->cardDir . '/' . $cardName, $cardPng);
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO sends (token, qso_id, station_id, callsign, email, email_source, sent_at, card_name, qso_json)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $token,
+            $qsoId,
+            $stationId,
+            $callsign,
+            $email,
+            $emailSource,
+            gmdate('c'),
+            $cardName,
+            json_encode($qso, JSON_UNESCAPED_SLASHES),
+        ]);
+        return $this->getByToken($token) ?? [];
+    }
+
+    public function getByToken(string $token): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM sends WHERE token = ?');
+        $stmt->execute([$token]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : $row;
+    }
+
+    public function latestByQso(int $qsoId): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM sends WHERE qso_id = ? ORDER BY id DESC LIMIT 1');
+        $stmt->execute([$qsoId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : $row;
+    }
+
+    public function markConfirmed(string $token): void
+    {
+        $stmt = $this->pdo->prepare('UPDATE sends SET confirmed_at = ? WHERE token = ?');
+        $stmt->execute([gmdate('c'), $token]);
+    }
+
+    public function saveUpload(string $token, string $filename, string $content): string
+    {
+        $safe = preg_replace('/[^A-Za-z0-9._-]/', '', $filename) ?: 'upload.png';
+        $stored = $token . '-' . $safe;
+        $path = $this->uploadDir . '/' . $stored;
+        file_put_contents($path, $content);
+        $stmt = $this->pdo->prepare('UPDATE sends SET uploaded_at = ?, upload_name = ? WHERE token = ?');
+        $stmt->execute([gmdate('c'), $stored, $token]);
+        return $path;
+    }
+
+    public function cardBytes(string $cardName): string
+    {
+        return (string) file_get_contents($this->cardDir . '/' . $cardName);
+    }
+
+    public function uploadPath(string $uploadName): string
+    {
+        return $this->uploadDir . '/' . $uploadName;
+    }
+}

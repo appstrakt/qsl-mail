@@ -1,17 +1,14 @@
 # QSL-Mail
 
-Begleit-App, die offene Papierkarten aus Wavelog als gestaltete QSL per E-Mail verschickt. Der Empfänger kann den Empfang bestätigen und die eigene Karte hochladen.
+Begleit-App in PHP, die offene Papierkarten aus Wavelog als gestaltete QSL per E-Mail verschickt. Der Empfänger kann den Empfang bestätigen und die eigene Karte hochladen.
 
 Wavelog wird nur über **API v2** angesprochen. Stationen, Logbücher und die Wavelog-Konfiguration werden nicht geschrieben. Nach erfolgreichem Versand setzt die App `qsl_sent=Y`, `qsl_sent_via=E` und `qslsdate` auf das heutige Datum. Nach der Bestätigung setzt sie `qsl_rcvd=Y`, `qsl_rcvd_via=E` und `qslrdate`. Hochgeladene Gegenkarten bleiben in dieser App, weil Wavelog dafür keine API hat.
 
-Es wird **Wavelog 3.2.6 oder neuer** benötigt.
+Es wird **Wavelog 3.2.6 oder neuer** benötigt. Die App braucht PHP 8.1 oder neuer mit den Erweiterungen `curl`, `gd`, `pdo_sqlite`, `mbstring` und `fileinfo`.
 
 ## Einrichtung
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
 cp config.example.toml config.toml
 ```
 
@@ -31,7 +28,7 @@ QRZ- und HamQTH-Zugänge sowie SMTP liegen in der Konfiguration **dieser App**. 
 Start:
 
 ```bash
-python -m qslmail --host 127.0.0.1 --port 8080
+php -S 127.0.0.1:8080 -t public public/router.php
 ```
 
 Danach `http://127.0.0.1:8080` öffnen. Station wählen, offene QSOs prüfen und Karten senden. Das Kartendesign gilt pro Wavelog-Stationsprofil und kann in der Oberfläche ersetzt werden. Die erste Vorlage ist die DO4XY-Karte.
@@ -51,7 +48,7 @@ Ein API-v2-Token (`wl2_…`) mit diesen Scopes anlegen:
 ## Tests
 
 ```bash
-pytest
+php tests/run.php
 ```
 
 Die Tests mocken Wavelog, QRZ und SMTP und rufen keine echten externen Dienste auf.
