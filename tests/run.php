@@ -8,10 +8,13 @@ use QslMail\Application;
 use QslMail\Cards;
 use QslMail\Config;
 use QslMail\EmailResolve;
+use QslMail\HttpClient;
+use QslMail\HttpResponse;
 use QslMail\Mapping;
 use QslMail\Selection;
 use QslMail\SmtpMailer;
 use QslMail\Tests\FakeWavelog;
+use QslMail\WavelogClient;
 
 $failures = 0;
 $passed = 0;
@@ -153,6 +156,43 @@ check($email === 'from-hamqth@example.org' && $source === 'hamqth' && $calls ===
     fn(string $call) => null,
 );
 check($email === null && $source === null, 'keine E-Mail wenn alle Quellen leer');
+
+final class RecordingHttpClient implements HttpClient
+{
+    /** @var list<array{method:string,url:string,headers:array<string,string>}> */
+    public array $calls = [];
+
+    public function request(string $method, string $url, array $headers = [], ?string $body = null): HttpResponse
+    {
+        $this->calls[] = ['method' => $method, 'url' => $url, 'headers' => $headers];
+        if (str_contains($url, '/status')) {
+            return new HttpResponse(200, '{"name":"Wavelog API","status":"ok"}');
+        }
+        return new HttpResponse(200, '{"data":[]}');
+    }
+}
+
+$http = new RecordingHttpClient();
+$client = new WavelogClient('https://wavelog.test', 'wl2_test', $http);
+$client->listStations();
+try {
+    $client->ensureSupportedVersion([]);
+} catch (QslMail\WavelogError) {
+    // Der Statusabruf ist schon erfolgt; die leere Stationsliste darf danach scheitern.
+}
+$stationCall = null;
+$statusCall = null;
+foreach ($http->calls as $call) {
+    if (str_contains($call['url'], '/station') && $stationCall === null) {
+        $stationCall = $call;
+    }
+    if (str_contains($call['url'], '/status') && $statusCall === null) {
+        $statusCall = $call;
+    }
+}
+check(($stationCall['headers']['Authorization'] ?? '') === 'Bearer wl2_test', 'Wavelog-Aufruf sendet Authorization Bearer');
+check(($stationCall['headers']['X-API-Key'] ?? '') === 'wl2_test', 'Wavelog-Aufruf sendet denselben Token als X-API-Key');
+check($statusCall !== null && !isset($statusCall['headers']['Authorization']) && !isset($statusCall['headers']['X-API-Key']), 'Statusabruf bleibt ohne Token');
 
 final class Harness
 {

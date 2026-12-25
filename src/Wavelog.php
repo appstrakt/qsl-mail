@@ -110,6 +110,7 @@ final class WavelogClient implements WavelogApi
         $headers = ['Accept' => 'application/json'];
         if ($auth) {
             $headers['Authorization'] = 'Bearer ' . $this->token;
+            $headers['X-API-Key'] = $this->token;
         }
         $body = null;
         if ($json !== null) {
