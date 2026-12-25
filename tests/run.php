@@ -197,6 +197,8 @@ $page = $app->handle('GET', '/');
 check($page->status === 200 && str_contains($page->body, 'DL1ABC'), 'Operator listet offenes QSO');
 check(str_contains($page->body, 'dl1abc@qrz.test') && str_contains($page->body, 'QRZ'), 'Operator zeigt QRZ-E-Mail');
 check($lookups['qrz'] === ['DL1ABC'] && $lookups['hamqth'] === [], 'HamQTH wird bei QRZ-Treffer nicht gefragt');
+$indexPage = $app->handle('GET', '/index.php');
+check($indexPage->status === 200 && str_contains($indexPage->body, 'DL1ABC'), 'index.php zeigt die Operator-Startseite');
 
 $send = $app->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42']]);
 check($send->status === 303 && $sent !== [], 'Versand legt Mail an');
@@ -208,6 +210,15 @@ check($fake->patches[0][0] === 42 && $fake->patches[0][1]['qsl_sent'] === 'Y' &&
 
 $confirm = $app->handle('GET', '/bestaetigen/' . $token);
 check($confirm->status === 200 && str_contains($confirm->body, 'Empfang bestätigen'), 'Bestätigungsseite');
+$confirmViaIndex = $app->handle('GET', '/index.php/bestaetigen/' . $token);
+check($confirmViaIndex->status === 200 && str_contains($confirmViaIndex->body, 'Empfang bestätigen'), 'Bestätigungsseite über index.php');
+$publicHtaccess = (string) file_get_contents(QSLMAIL_ROOT . '/public/.htaccess');
+check(str_contains($publicHtaccess, 'RewriteRule ^ index.php'), 'Apache schreibt unbekannte Pfade auf index.php um');
+check(str_contains($publicHtaccess, 'REQUEST_FILENAME} -f'), 'Apache liefert vorhandene Dateien direkt aus');
+$rootHtaccess = (string) file_get_contents(QSLMAIL_ROOT . '/.htaccess');
+check(str_contains($rootHtaccess, 'config.toml') && str_contains($rootHtaccess, 'Require all denied'), 'Repo-Root sperrt config.toml');
+check(str_contains($rootHtaccess, 'src|data|templates|tests|assets'), 'Repo-Root sperrt private Verzeichnisse');
+check(is_file(QSLMAIL_ROOT . '/src/.htaccess') && is_file(QSLMAIL_ROOT . '/data/.htaccess'), 'Private Verzeichnisse haben eine Sperrregel');
 
 $uploadPath = tempnam(sys_get_temp_dir(), 'qsl');
 file_put_contents($uploadPath, pngBytes());

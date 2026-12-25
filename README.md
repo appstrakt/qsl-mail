@@ -25,13 +25,25 @@ cp config.example.toml config.toml
 
 QRZ- und HamQTH-Zugänge sowie SMTP liegen in der Konfiguration **dieser App**. Sie werden nicht aus Wavelog gelesen.
 
-Start:
+Lokaler Start mit dem PHP-Built-in-Server:
 
 ```bash
 php -S 127.0.0.1:8080 -t public public/router.php
 ```
 
-Danach `http://127.0.0.1:8080` öffnen. Station wählen, offene QSOs prüfen und Karten senden. Das Kartendesign gilt pro Wavelog-Stationsprofil und kann in der Oberfläche ersetzt werden. Die erste Vorlage ist die DO4XY-Karte.
+Danach `http://127.0.0.1:8080` oder `http://127.0.0.1:8080/index.php` öffnen. Station wählen, offene QSOs prüfen und Karten senden. Das Kartendesign gilt pro Wavelog-Stationsprofil und kann in der Oberfläche ersetzt werden. Die erste Vorlage ist die DO4XY-Karte.
+
+## Betrieb unter Plesk und Apache
+
+Die Startseite ist `public/index.php`. Unter Apache und Plesk wird kein PHP-Built-in-Server und keine `router.php` gebraucht.
+
+1. Das Repository so ablegen, dass `config.toml`, `src/`, `data/`, `templates/`, `tests/` und `assets/` außerhalb des Document-Roots liegen.
+2. In Plesk den Document-Root der Domain oder Subdomain auf das Verzeichnis `public/` setzen.
+3. Die Domain per HTTPS ausliefern.
+4. `public_base_url` in `config.toml` auf die öffentliche HTTPS-Adresse setzen, zum Beispiel `https://qsl.example.org`. Bestätigungslinks in den E-Mails verwenden genau diese Adresse.
+5. Apache muss `.htaccess` auswerten (`AllowOverride`). `public/.htaccess` liefert vorhandene Dateien direkt aus und schreibt alle anderen Pfade auf `index.php` um. Dadurch funktionieren `/`, `/index.php`, `/bestaetigen/{token}`, `/uploads/{token}` und `/static/app.css`.
+
+`config.toml` bleibt im Repository-Root und wird nicht nach `public/` kopiert. Falls der Document-Root versehentlich auf das Repository-Root zeigt, sperrt die `.htaccess` dort den Zugriff auf `src/`, `config.toml`, `data/` und die übrigen nicht öffentlichen Dateien.
 
 ## Wavelog-Token
 

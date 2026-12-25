@@ -41,10 +41,7 @@ final class Application
     public function handle(string $method, string $path, array $query = [], array $post = [], array $files = []): Response
     {
         $method = strtoupper($method);
-        $path = '/' . trim($path, '/');
-        if ($path !== '/') {
-            $path = rtrim($path, '/');
-        }
+        $path = self::normalizePath($path);
 
         try {
             if ($method === 'GET' && $path === '/') {
@@ -100,7 +97,26 @@ final class Application
     public function handleGlobals(): Response
     {
         $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+        $pathInfo = (string) ($_SERVER['PATH_INFO'] ?? '');
+        if ($pathInfo !== '' && $pathInfo !== '/') {
+            $path = $pathInfo;
+        }
         return $this->handle($_SERVER['REQUEST_METHOD'] ?? 'GET', $path, $_GET, $_POST, $_FILES);
+    }
+
+    public static function normalizePath(string $path): string
+    {
+        $path = '/' . trim($path, '/');
+        if ($path === '/index.php') {
+            return '/';
+        }
+        if (str_starts_with($path, '/index.php/')) {
+            $path = substr($path, strlen('/index.php'));
+        }
+        if ($path !== '/') {
+            $path = rtrim($path, '/');
+        }
+        return $path === '' ? '/' : $path;
     }
 
     private function operator(array $query): Response

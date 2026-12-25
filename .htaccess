@@ -1,0 +1,19 @@
+# Schutz, falls das Repo-Root versehentlich Document-Root ist.
+# Der normale Betrieb setzt den Document-Root auf public/.
+Options -Indexes
+
+<Files "config.toml">
+  Require all denied
+</Files>
+<Files "config.example.toml">
+  Require all denied
+</Files>
+<Files ".env">
+  Require all denied
+</Files>
+<Files "README.md">
+  Require all denied
+</Files>
+
+RewriteEngine On
+RewriteRule ^(?:src|data|templates|tests|assets)(?:/|$) - [F,L]
