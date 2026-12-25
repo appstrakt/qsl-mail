@@ -2,6 +2,8 @@
 declare(strict_types=1);
 $h = static fn(mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $sources = ['qso' => 'QSO', 'qrz' => 'QRZ', 'hamqth' => 'HamQTH'];
+$basePath = (string) ($basePath ?? '');
+$assetBase = (string) ($assetBase ?? '');
 ?>
 <!DOCTYPE html>
 <html lang="de">
@@ -9,7 +11,7 @@ $sources = ['qso' => 'QSO', 'qrz' => 'QRZ', 'hamqth' => 'HamQTH'];
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>QSL-Mail</title>
-  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="<?= $h($assetBase) ?>/static/app.css">
 </head>
 <body>
   <header>
@@ -22,7 +24,7 @@ $sources = ['qso' => 'QSO', 'qrz' => 'QRZ', 'hamqth' => 'HamQTH'];
 
     <?php if (!empty($stations)): ?>
     <section class="panel">
-      <form method="get" action="/" class="row">
+      <form method="get" action="<?= $h($basePath) ?>/" class="row">
         <label>Stationsprofil
           <select name="station_id" onchange="this.form.submit()">
             <?php foreach ($stations as $item): ?>
@@ -43,8 +45,8 @@ $sources = ['qso' => 'QSO', 'qrz' => 'QRZ', 'hamqth' => 'HamQTH'];
         <?= !empty($design_custom) ? 'Eigenes Design für dieses Stationsprofil.' : 'Vorgabe: DO4XY-Karte.' ?>
         Kopfzeile und Locator kommen aus dem Wavelog-Stationsprofil.
       </p>
-      <img class="preview design" src="/design/<?= $h($station['id']) ?>" alt="Aktuelles Kartendesign">
-      <form method="post" action="/design" enctype="multipart/form-data" class="row" style="margin-top:0.8rem">
+      <img class="preview design" src="<?= $h($basePath) ?>/design/<?= $h($station['id']) ?>" alt="Aktuelles Kartendesign">
+      <form method="post" action="<?= $h($basePath) ?>/design" enctype="multipart/form-data" class="row" style="margin-top:0.8rem">
         <input type="hidden" name="station_id" value="<?= $h($station['id']) ?>">
         <label>Neues Design
           <input type="file" name="design" accept="image/png,image/jpeg,image/webp" required>
@@ -57,7 +59,7 @@ $sources = ['qso' => 'QSO', 'qrz' => 'QRZ', 'hamqth' => 'HamQTH'];
       <h2>Offene QSOs</h2>
       <p class="muted">Angezeigt werden Verbindungen, deren Papier-QSL noch nicht gesendet und nicht ignoriert ist.</p>
       <?php if (!empty($rows)): ?>
-      <form method="post" action="/senden">
+      <form method="post" action="<?= $h($basePath) ?>/senden">
         <input type="hidden" name="station_id" value="<?= $h($station['id']) ?>">
         <table>
           <thead>
@@ -102,11 +104,11 @@ $sources = ['qso' => 'QSO', 'qrz' => 'QRZ', 'hamqth' => 'HamQTH'];
               </td>
               <td>
                 <?php if (!empty($row['send']['uploaded_at'])): ?>
-                  <a href="/uploads/<?= $h($row['send']['token']) ?>">Karte ansehen</a>
+                  <a href="<?= $h($basePath) ?>/uploads/<?= $h($row['send']['token']) ?>">Karte ansehen</a>
                 <?php elseif (!empty($row['send'])): ?>noch kein Upload
                 <?php else: ?>—<?php endif; ?>
               </td>
-              <td><a href="/vorschau/<?= $h($row['qso']['id']) ?>?station_id=<?= $h($station['id']) ?>">Vorschau</a></td>
+              <td><a href="<?= $h($basePath) ?>/vorschau/<?= $h($row['qso']['id']) ?>?station_id=<?= $h($station['id']) ?>">Vorschau</a></td>
             </tr>
             <?php endforeach; ?>
           </tbody>

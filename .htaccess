@@ -1,5 +1,4 @@
-# Schutz, falls das Repo-Root versehentlich Document-Root ist.
-# Der normale Betrieb setzt den Document-Root auf public/.
+# Schutz, auch wenn das Document-Root oberhalb von public/ liegt.
 Options -Indexes
 
 <Files "config.toml">
@@ -11,9 +10,13 @@ Options -Indexes
 <Files ".env">
   Require all denied
 </Files>
-<Files "README.md">
-  Require all denied
-</Files>
 
 RewriteEngine On
+
 RewriteRule ^(?:src|data|templates|tests|assets)(?:/|$) - [F,L]
+
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+RewriteRule ^ public/index.php [L]

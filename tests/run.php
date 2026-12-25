@@ -220,6 +220,41 @@ check(str_contains($rootHtaccess, 'config.toml') && str_contains($rootHtaccess, 
 check(str_contains($rootHtaccess, 'src|data|templates|tests|assets'), 'Repo-Root sperrt private Verzeichnisse');
 check(is_file(QSLMAIL_ROOT . '/src/.htaccess') && is_file(QSLMAIL_ROOT . '/data/.htaccess'), 'Private Verzeichnisse haben eine Sperrregel');
 
+[$routeBase, $assetBase] = Application::detectBases('/index.php', QSLMAIL_ROOT . '/public', QSLMAIL_ROOT);
+check($routeBase === '' && $assetBase === '', 'Document-Root public/ hat keinen Unterpfad');
+check(Application::stripBase('/index.php', $routeBase) === '/', 'index.php unter public/ ist die Startseite');
+
+[$routeBase, $assetBase] = Application::detectBases('/public/index.php', QSLMAIL_ROOT, QSLMAIL_ROOT);
+check($routeBase === '/public' && $assetBase === '/public', 'Document-Root Repo erkennt public/');
+check(Application::stripBase('/public/index.php', $routeBase) === '/', 'public/index.php im Repo ist die Startseite');
+[$routeBase, $assetBase] = Application::detectBases('/index.php', QSLMAIL_ROOT, QSLMAIL_ROOT);
+check($routeBase === '' && $assetBase === '/public', 'Repo-Root nutzt public/ für statische Dateien');
+check(Application::stripBase('/bestaetigen/abc', $routeBase) === '/bestaetigen/abc', 'Bestätigungspfad am Repo-Root bleibt erhalten');
+
+$appRoot = (string) realpath(QSLMAIL_ROOT);
+$siteRoot = dirname($appRoot);
+$folder = basename($appRoot);
+[$routeBase, $assetBase] = Application::detectBases('/' . $folder . '/public/index.php', $siteRoot, QSLMAIL_ROOT);
+check($routeBase === '/' . $folder . '/public' && $assetBase === '/' . $folder . '/public', 'Unterordner wird für public/ erkannt');
+check(Application::stripBase('/' . $folder . '/public/index.php', $routeBase) === '/', 'Unterpfad index.php ist die Startseite');
+check(Application::stripBase('/' . $folder . '/public/bestaetigen/abc', $routeBase) === '/bestaetigen/abc', 'Bestätigung im Unterordner wird erkannt');
+check(Application::stripBase('/' . $folder . '/public/uploads/abc', $routeBase) === '/uploads/abc', 'Upload im Unterordner wird erkannt');
+[$routeBase, $assetBase] = Application::detectBases('/' . $folder . '/', $siteRoot, QSLMAIL_ROOT);
+check($routeBase === '/' . $folder && $assetBase === '/' . $folder . '/public', 'Unterordner erkennt die Repo-Startseite');
+
+$sub = new Harness(sampleQso());
+$sub->app->basePath = '/qsl-mail/public';
+$sub->app->assetBase = '/qsl-mail/public';
+$subPage = $sub->app->handle('GET', Application::stripBase('/qsl-mail/public/index.php', '/qsl-mail/public'));
+check($subPage->status === 200 && str_contains($subPage->body, 'DL1ABC'), 'Startseite im Unterordner wird ausgeliefert');
+check(str_contains($subPage->body, 'href="/qsl-mail/public/static/app.css"'), 'CSS nutzt den Unterpfad');
+check(str_contains($subPage->body, 'action="/qsl-mail/public/"'), 'Stationswahl nutzt den Unterpfad');
+check(str_contains($subPage->body, 'src="/qsl-mail/public/design/'), 'Design nutzt den Unterpfad');
+check(str_contains($subPage->body, 'href="/qsl-mail/public/vorschau/'), 'Vorschau nutzt den Unterpfad');
+$subSend = $sub->app->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42']]);
+check(str_starts_with($subSend->headers['Location'] ?? '', '/qsl-mail/public/?'), 'Weiterleitung bleibt im Unterpfad');
+check(str_contains($sub->sent[0]['text'] ?? '', '/bestaetigen/'), 'Bestätigungslink bleibt über public_base_url');
+
 $uploadPath = tempnam(sys_get_temp_dir(), 'qsl');
 file_put_contents($uploadPath, pngBytes());
 $done = $app->handle('POST', '/bestaetigen/' . $token, [], [], [

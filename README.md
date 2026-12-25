@@ -25,22 +25,29 @@ cp config.example.toml config.toml
 
 QRZ- und HamQTH-Zugänge sowie SMTP liegen in der Konfiguration **dieser App**. Sie werden nicht aus Wavelog gelesen.
 
-`public_base_url` ist die öffentliche HTTPS-Adresse der App, zum Beispiel `https://qsl.example.org`, ohne abschließenden Schrägstrich. Bestätigungslinks in den E-Mails verwenden genau diese Adresse.
+`public_base_url` ist die öffentliche HTTPS-Adresse, unter der die App wirklich erreichbar ist, inklusive Unterordner und ohne abschließenden Schrägstrich. Liegt die App neben Wavelog unter `https://do4xy.de/qsl-mail/public/`, ist das `https://do4xy.de/qsl-mail/public`. Bestätigungslinks in den E-Mails verwenden genau diese Adresse.
 
-## Start unter Plesk und Apache
+## Installation neben Wavelog
 
-Die App läuft auf Apache2 unter Plesk. Die Startseite ist `public/index.php`, erreichbar über `https://…/` und `https://…/index.php`.
+Die App läuft auf Apache2 unter Plesk und kann parallel zu Wavelog liegen. Der Document-Root muss nicht auf `public/` zeigen. Die App erkennt selbst, ob sie über das Repo-Root, über `public/` oder über einen Unterordner wie `/qsl-mail/public` aufgerufen wird.
 
-1. Das Repository so ablegen, dass `config.toml`, `src/`, `data/`, `templates/`, `tests/` und `assets/` außerhalb des Document-Roots liegen.
-2. In Plesk den Document-Root der Domain oder Subdomain auf das Verzeichnis `public/` setzen.
+1. Das Repository in einen Ordner neben oder unterhalb der Wavelog-Installation legen, zum Beispiel `qsl-mail/`.
+2. `config.toml` im Repo-Root anlegen und `data/` für den PHP-Benutzer von Plesk beschreibbar machen.
 3. Die Domain per HTTPS ausliefern.
-4. `public_base_url` in `config.toml` auf diese öffentliche HTTPS-Adresse setzen.
-5. Apache muss `.htaccess` auswerten (`AllowOverride`). `public/.htaccess` liefert vorhandene Dateien direkt aus und schreibt alle anderen Pfade auf `index.php` um. Dadurch funktionieren `/`, `/index.php`, `/bestaetigen/{token}`, `/uploads/{token}` und `/static/app.css`.
-6. `https://…/` oder `https://…/index.php` öffnen. Station wählen, offene QSOs prüfen und Karten senden.
+4. `public_base_url` auf die öffentliche Adresse setzen, die zur gewählten Startseite gehört.
+5. Apache muss `.htaccess` auswerten (`AllowOverride`). Die Regeln sperren `config.toml`, `src/`, `data/`, `templates/`, `tests/` und `assets/`, auch wenn das Document-Root oberhalb von `public/` liegt. Vorhandene Dateien in `public/` werden direkt ausgeliefert, alle anderen App-Pfade gehen an `index.php`.
 
-Das Kartendesign gilt pro Wavelog-Stationsprofil und kann in der Oberfläche ersetzt werden. Die erste Vorlage ist die DO4XY-Karte.
+Startseite, jeweils mit und ohne `index.php`:
 
-`config.toml` bleibt im Repository-Root und wird nicht nach `public/` kopiert. Das Verzeichnis `data/` muss für den PHP-Benutzer von Plesk beschreibbar sein. Falls der Document-Root versehentlich auf das Repository-Root zeigt, sperrt die `.htaccess` dort den Zugriff auf `src/`, `config.toml`, `data/` und die übrigen nicht öffentlichen Dateien.
+| Ablage | Startseite |
+| --- | --- |
+| Document-Root ist `public/` | `https://…/` oder `https://…/index.php` |
+| Document-Root ist das Repo | `https://…/` oder `https://…/index.php`, außerdem `https://…/public/` |
+| App liegt unter `/qsl-mail` | `https://…/qsl-mail/` oder `https://…/qsl-mail/index.php`, außerdem `https://…/qsl-mail/public/` und `https://…/qsl-mail/public/index.php` |
+
+Danach Station wählen, offene QSOs prüfen und Karten senden. Das Kartendesign gilt pro Wavelog-Stationsprofil und kann in der Oberfläche ersetzt werden. Die erste Vorlage ist die DO4XY-Karte.
+
+`config.toml` bleibt im Repository-Root und wird nicht nach `public/` kopiert.
 
 ## Optional: PHP-Built-in-Server
 

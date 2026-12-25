@@ -6,6 +6,8 @@ namespace QslMail;
 final class Application
 {
     public Store $store;
+    public string $basePath = '';
+    public string $assetBase = '';
     /** @var callable(string):(?string)|null */
     private $qrzLookup;
     /** @var callable(string):(?string)|null */
@@ -96,17 +98,67 @@ final class Application
 
     public function handleGlobals(): Response
     {
-        $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-        $pathInfo = (string) ($_SERVER['PATH_INFO'] ?? '');
-        if ($pathInfo !== '' && $pathInfo !== '/') {
-            $path = $pathInfo;
-        }
+        $requestPath = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+        [$this->basePath, $this->assetBase] = self::detectBases(
+            $requestPath,
+            isset($_SERVER['DOCUMENT_ROOT']) ? (string) $_SERVER['DOCUMENT_ROOT'] : null,
+            QSLMAIL_ROOT,
+            (string) ($_SERVER['SCRIPT_NAME'] ?? ''),
+        );
+        $path = self::stripBase($requestPath, $this->basePath);
         return $this->handle($_SERVER['REQUEST_METHOD'] ?? 'GET', $path, $_GET, $_POST, $_FILES);
+    }
+
+    /**
+     * @return array{0:string,1:string} route base and asset base, each without trailing slash
+     */
+    public static function detectBases(
+        string $requestPath,
+        ?string $documentRoot,
+        string $appRoot,
+        string $scriptName = '',
+    ): array {
+        $requestPath = self::cleanPath($requestPath);
+        $publicUrl = self::urlPrefix($documentRoot, $appRoot . '/public');
+        $rootUrl = self::urlPrefix($documentRoot, $appRoot);
+
+        if ($publicUrl !== null && self::underBase($requestPath, $publicUrl)) {
+            return [$publicUrl, $publicUrl];
+        }
+        if ($rootUrl !== null && self::underBase($requestPath, $rootUrl)) {
+            $assetBase = ($rootUrl === '' ? '' : $rootUrl) . '/public';
+            return [$rootUrl, $assetBase];
+        }
+
+        $scriptName = self::cleanPath($scriptName !== '' ? $scriptName : '/index.php');
+        $scriptDir = str_replace('\\', '/', dirname($scriptName));
+        if ($scriptDir === '/' || $scriptDir === '.' || $scriptDir === '\\') {
+            $scriptDir = '';
+        }
+        if ($scriptDir !== '' && self::underBase($requestPath, $scriptDir)) {
+            $assetBase = str_ends_with($scriptDir, '/public') ? $scriptDir : $scriptDir . '/public';
+            if (str_ends_with($scriptDir, '/public')) {
+                return [$scriptDir, $scriptDir];
+            }
+            return [$scriptDir, $assetBase];
+        }
+        return ['', ''];
+    }
+
+    public static function stripBase(string $path, string $base): string
+    {
+        $path = self::cleanPath($path);
+        $base = rtrim($base, '/');
+        if ($base !== '' && ($path === $base || str_starts_with($path, $base . '/'))) {
+            $path = substr($path, strlen($base));
+            $path = $path === '' ? '/' : $path;
+        }
+        return self::normalizePath($path);
     }
 
     public static function normalizePath(string $path): string
     {
-        $path = '/' . trim($path, '/');
+        $path = self::cleanPath($path);
         if ($path === '/index.php') {
             return '/';
         }
@@ -117,6 +169,46 @@ final class Application
             $path = rtrim($path, '/');
         }
         return $path === '' ? '/' : $path;
+    }
+
+    private static function cleanPath(string $path): string
+    {
+        $path = parse_url($path, PHP_URL_PATH) ?: $path;
+        $path = '/' . trim(str_replace('\\', '/', $path), '/');
+        return $path === '/' ? '/' : rtrim($path, '/');
+    }
+
+    private static function underBase(string $path, string $base): bool
+    {
+        if ($base === '') {
+            return true;
+        }
+        return $path === $base || str_starts_with($path, $base . '/');
+    }
+
+    private static function urlPrefix(?string $documentRoot, string $fsPath): ?string
+    {
+        if ($documentRoot === null || $documentRoot === '') {
+            return null;
+        }
+        $doc = realpath($documentRoot);
+        $fs = realpath($fsPath);
+        if ($doc === false || $fs === false) {
+            return null;
+        }
+        if ($fs === $doc) {
+            return '';
+        }
+        $prefix = rtrim($doc, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        if (!str_starts_with($fs, $prefix)) {
+            return null;
+        }
+        return '/' . str_replace(DIRECTORY_SEPARATOR, '/', substr($fs, strlen($prefix)));
+    }
+
+    private function localUrl(string $path): string
+    {
+        return $this->basePath . $path;
     }
 
     private function operator(array $query): Response
@@ -194,9 +286,9 @@ final class Application
             $png = Cards::toPng((string) file_get_contents($file['tmp_name']));
             $this->store->saveDesign($stationId, $png);
         } catch (\Throwable) {
-            return Response::redirect('/?station_id=' . $stationId . '&error=' . rawurlencode('Kartendesign konnte nicht gelesen werden'));
+            return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&error=' . rawurlencode('Kartendesign konnte nicht gelesen werden')));
         }
-        return Response::redirect('/?station_id=' . $stationId . '&notice=' . rawurlencode('Kartendesign gespeichert'));
+        return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&notice=' . rawurlencode('Kartendesign gespeichert')));
     }
 
     private function showDesign(int $stationId): Response
@@ -226,7 +318,7 @@ final class Application
         }
         $selected = array_map('intval', $selected);
         if ($selected === []) {
-            return Response::redirect('/?station_id=' . $stationId . '&error=' . rawurlencode('Keine QSOs ausgewählt'));
+            return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&error=' . rawurlencode('Keine QSOs ausgewählt')));
         }
         try {
             $client = $this->requireWavelog();
@@ -234,7 +326,7 @@ final class Application
             $client->ensureSupportedVersion($stations);
             $station = $client->getStation($stationId);
         } catch (WavelogError $exc) {
-            return Response::redirect('/?station_id=' . $stationId . '&error=' . rawurlencode($exc->getMessage()));
+            return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&error=' . rawurlencode($exc->getMessage())));
         }
 
         $sent = 0;
@@ -289,7 +381,7 @@ final class Application
             $parts[] = 'Fehler: ' . implode('; ', $failed);
         }
         $key = ($failed !== [] && $sent === 0) ? 'error' : 'notice';
-        return Response::redirect('/?station_id=' . $stationId . '&' . $key . '=' . rawurlencode(implode(' · ', $parts)));
+        return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&' . $key . '=' . rawurlencode(implode(' · ', $parts))));
     }
 
     private function confirmPage(string $token): Response
@@ -388,6 +480,8 @@ final class Application
 
     private function render(string $name, array $context): string
     {
+        $context['basePath'] = $this->basePath;
+        $context['assetBase'] = $this->assetBase;
         extract($context, EXTR_SKIP);
         ob_start();
         require QSLMAIL_ROOT . '/templates/' . $name . '.php';

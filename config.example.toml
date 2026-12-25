@@ -3,7 +3,8 @@
 
 wavelog_url = "https://log.example.org"
 wavelog_token = "wl2_replace_me"
-# Öffentliche HTTPS-Adresse der App, ohne abschließenden Schrägstrich.
+# Öffentliche HTTPS-Adresse der App inklusive Unterordner, ohne abschließenden Schrägstrich.
+# Beispiel neben Wavelog: https://do4xy.de/qsl-mail/public
 # Bestätigungslinks verwenden diese Adresse.
 public_base_url = "https://qsl.example.org"
 
