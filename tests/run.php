@@ -225,6 +225,13 @@ $last = $fake->patches[array_key_last($fake->patches)][1];
 check(($last['qsl_rcvd'] ?? '') === 'Y' && ($last['qsl_rcvd_via'] ?? '') === 'E' && !empty($last['qslrdate']), 'PATCH qsl_rcvd nach Bestätigung');
 $record = $app->store->getByToken($token);
 check(!empty($record['confirmed_at']) && !empty($record['uploaded_at']), 'Bestätigung und Upload gespeichert');
+check(str_contains($done->body, '/uploads/' . $token), 'Bestätigungsseite verweist auf die Gegenkarte');
+$preview = $app->handle('GET', '/uploads/' . $token);
+$uploaded = (string) file_get_contents($uploadPath);
+check($preview->status === 200, 'Gegenkarten-Vorschau ist erreichbar');
+check(($preview->headers['Content-Type'] ?? '') === 'image/png', 'Gegenkarten-Vorschau ist ein PNG');
+check($preview->body === $uploaded, 'Gegenkarten-Vorschau zeigt das hochgeladene Bild');
+check(str_starts_with($preview->body, "\x89PNG"), 'Gegenkarten-Vorschau enthält PNG-Daten');
 
 $noMailQso = sampleQso();
 $noMailQso['email'] = '';
