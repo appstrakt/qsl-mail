@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QSL-Mail</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header>
+    <h1>QSL-Mail</h1>
+    <p>Papierkarten aus Wavelog per E-Mail versenden</p>
+  </header>
+  <main>
+    {% if error %}<div class="banner error">{{ error }}</div>{% endif %}
+    {% if notice %}<div class="banner notice">{{ notice }}</div>{% endif %}
+
+    {% if stations %}
+    <section class="panel">
+      <form method="get" action="/" class="row">
+        <label>Stationsprofil
+          <select name="station_id" onchange="this.form.submit()">
+            {% for item in stations %}
+            <option value="{{ item.id }}" {% if station and item.id == station.id %}selected{% endif %}>
+              {{ item.callsign }} · {{ item.name }}{% if item.city %} · {{ item.city }}{% endif %}
+            </option>
+            {% endfor %}
+          </select>
+        </label>
+        <noscript><button type="submit">Station laden</button></noscript>
+      </form>
+    </section>
+
+    {% if station %}
+    <section class="panel">
+      <h2>Kartendesign {{ station.callsign }}</h2>
+      <p class="muted">
+        {% if design_custom %}Eigenes Design für dieses Stationsprofil.{% else %}Vorgabe: DO4XY-Karte.{% endif %}
+        Kopfzeile und Locator kommen aus dem Wavelog-Stationsprofil.
+      </p>
+      <img class="preview design" src="/design/{{ station.id }}" alt="Aktuelles Kartendesign">
+      <form method="post" action="/design" enctype="multipart/form-data" class="row" style="margin-top:0.8rem">
+        <input type="hidden" name="station_id" value="{{ station.id }}">
+        <label>Neues Design
+          <input type="file" name="design" accept="image/png,image/jpeg,image/webp" required>
+        </label>
+        <button type="submit">Design ersetzen</button>
+      </form>
+    </section>
+
+    <section class="panel">
+      <h2>Offene QSOs</h2>
+      <p class="muted">Angezeigt werden Verbindungen, deren Papier-QSL noch nicht gesendet und nicht ignoriert ist.</p>
+      {% if rows %}
+      <form method="post" action="/senden">
+        <input type="hidden" name="station_id" value="{{ station.id }}">
+        <table>
+          <thead>
+            <tr>
+              <th></th>
+              <th>Rufzeichen</th>
+              <th>Datum / Zeit UTC</th>
+              <th>Band</th>
+              <th>Mode</th>
+              <th>RST</th>
+              <th>E-Mail</th>
+              <th>Bestätigung</th>
+              <th>Upload</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+            <tr>
+              <td>
+                {% if row.email %}
+                <input type="checkbox" name="qso_id" value="{{ row.qso.id }}">
+                {% endif %}
+              </td>
+              <td>{{ row.qso.call }}</td>
+              <td>{{ row.fields.date_utc }} {{ row.fields.time_utc }}</td>
+              <td>{{ row.fields.band_mhz }}</td>
+              <td>{{ row.fields.mode }}</td>
+              <td>{{ row.fields.rst }}</td>
+              <td>
+                {% if row.email %}
+                  {{ row.email }}
+                  <div class="muted">Quelle: {{ {"qso": "QSO", "qrz": "QRZ", "hamqth": "HamQTH"}.get(row.email_source, row.email_source) }}</div>
+                {% else %}
+                  <span class="missing">keine E-Mail</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if row.send and row.send.confirmed_at %}bestätigt
+                {% elif row.send %}offen
+                {% else %}—{% endif %}
+              </td>
+              <td>
+                {% if row.send and row.send.uploaded_at %}
+                  <a href="/uploads/{{ row.send.token }}">Karte ansehen</a>
+                {% elif row.send %}noch kein Upload
+                {% else %}—{% endif %}
+              </td>
+              <td><a href="/vorschau/{{ row.qso.id }}?station_id={{ station.id }}">Vorschau</a></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        <p style="margin-top:1rem">
+          <button type="submit">Ausgewählte Karten senden</button>
+        </p>
+      </form>
+      {% else %}
+      <p>Für diese Station gibt es keine offenen QSL-Karten.</p>
+      {% endif %}
+    </section>
+    {% endif %}
+    {% endif %}
+
+    <footer class="note">
+      Wavelog wird nur über API v2 gelesen. Nach dem Versand und nach der Bestätigung setzt die App den Papier-QSL-Status.
+      QRZ-, HamQTH- und SMTP-Zugänge liegen in der lokalen Konfiguration dieser App.
+    </footer>
+  </main>
+</body>
+</html>

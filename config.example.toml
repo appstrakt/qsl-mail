@@ -1,0 +1,23 @@
+# Kopie nach config.toml. Die Datei config.toml wird nicht committed.
+# Werte können auch über Umgebungsvariablen gesetzt werden (siehe README).
+
+wavelog_url = "https://log.example.org"
+wavelog_token = "wl2_replace_me"
+public_base_url = "http://127.0.0.1:8080"
+
+[qrz]
+username = ""
+password = ""
+
+[hamqth]
+username = ""
+password = ""
+
+[smtp]
+host = "smtp.example.org"
+port = 587
+username = ""
+password = ""
+from_addr = "qsl@example.org"
+starttls = true
+use_ssl = false
