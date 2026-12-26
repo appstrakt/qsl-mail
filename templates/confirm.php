@@ -3,6 +3,13 @@ declare(strict_types=1);
 $h = static fn(mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $basePath = (string) ($basePath ?? '');
 $assetBase = (string) ($assetBase ?? '');
+$lang = (string) ($lang ?? \QslMail\ConfirmI18n::DEFAULT_LANG);
+$meta = \QslMail\ConfirmI18n::languageMeta($lang);
+$htmlLang = (string) ($html_lang ?? $meta['html_lang']);
+$dir = (string) ($dir ?? $meta['dir']);
+$t = is_array($t ?? null) ? $t : \QslMail\ConfirmI18n::messages($lang);
+$languages = is_array($languages ?? null) ? $languages : \QslMail\ConfirmI18n::LANGUAGES;
+$langUrls = is_array($lang_urls ?? null) ? $lang_urls : [];
 $previewMode = !empty($preview_mode);
 $stationId = (int) ($station_id ?? 0);
 $stationQuery = $stationId > 0 ? '?station_id=' . $stationId : '';
@@ -11,20 +18,35 @@ $cardUrl = isset($card_url) && is_string($card_url) && $card_url !== ''
     : ($basePath . '/bestaetigen/' . ($record['token'] ?? '') . '/karte');
 $formAction = isset($form_action) && is_string($form_action) && $form_action !== ''
     ? $form_action
-    : ($basePath . '/bestaetigen/' . ($record['token'] ?? ''));
+    : ($basePath . '/bestaetigen/' . ($record['token'] ?? '') . '?lang=' . rawurlencode($lang));
+$cardForHtml = !empty($record)
+    ? str_replace('%s', '<strong>' . $h($record['callsign']) . '</strong>', $h($t['card_for']))
+    : '';
 ?>
 <!DOCTYPE html>
-<html lang="de">
+<html lang="<?= $h($htmlLang) ?>" dir="<?= $h($dir) ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title><?= $previewMode ? 'Vorschau · ' : '' ?>QSL-Empfang bestätigen</title>
+  <title><?= $previewMode ? $h($t['preview_prefix']) . ' · ' : '' ?><?= $h($t['page_title']) ?></title>
   <link rel="stylesheet" href="<?= $h($assetBase) ?>/static/app.css">
 </head>
 <body>
   <header>
-    <h1>QSL-Empfang bestätigen</h1>
-    <p>Confirm QSL receipt</p>
+    <div class="header-bar confirm-header-bar">
+      <div>
+        <h1><?= $h($t['page_title']) ?></h1>
+        <p><?= $h($t['subtitle']) ?></p>
+      </div>
+      <?php if ($langUrls !== []): ?>
+      <nav class="lang-switcher" aria-label="<?= $h($t['lang_label']) ?>">
+        <?php foreach ($languages as $code => $item): ?>
+        <?php $href = $langUrls[$code] ?? ('?lang=' . rawurlencode($code)); ?>
+        <a href="<?= $h($href) ?>" lang="<?= $h($item['html_lang']) ?>" hreflang="<?= $h($item['html_lang']) ?>"<?= $code === $lang ? ' class="active" aria-current="true"' : '' ?>><?= $h($item['label']) ?></a>
+        <?php endforeach; ?>
+      </nav>
+      <?php endif; ?>
+    </div>
   </header>
   <main class="confirm-card">
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
@@ -32,33 +54,34 @@ $formAction = isset($form_action) && is_string($form_action) && $form_action !==
 
     <?php if (!empty($record)): ?>
     <section class="panel">
-      <p>Karte für <strong><?= $h($record['callsign']) ?></strong>.</p>
+      <p><?= $cardForHtml ?></p>
       <?php if ($previewMode && !empty($sample_fields) && is_array($sample_fields)): ?>
       <p class="muted" style="margin-top:-0.4rem;font-size:0.9rem;">
-        Beispiel-QSO: <?= $h($sample_fields['date_utc'] ?? '') ?> <?= $h($sample_fields['time_utc'] ?? '') ?> UTC
+        <?= $h($t['sample_qso']) ?>: <?= $h($sample_fields['date_utc'] ?? '') ?> <?= $h($sample_fields['time_utc'] ?? '') ?> UTC
         · <?= $h($sample_fields['band_mhz'] ?? '') ?> MHz
         · <?= $h($sample_fields['mode'] ?? '') ?>
         · RST <?= $h($sample_fields['rst'] ?? '') ?>
       </p>
       <?php endif; ?>
-      <img class="preview card-a6<?= !empty($card_portrait) ? ' card-a6-portrait' : '' ?>" src="<?= $h($cardUrl) ?>" alt="QSL-Karte">
+      <img class="preview card-a6<?= !empty($card_portrait) ? ' card-a6-portrait' : '' ?>" src="<?= $h($cardUrl) ?>" alt="<?= $h($t['card_alt']) ?>">
       <?php if (!empty($record['confirmed_at'])): ?>
-        <p>Der Empfang ist bestätigt.</p>
+        <p><?= $h($t['confirmed_text']) ?></p>
       <?php endif; ?>
       <?php if (!empty($record['uploaded_at'])): ?>
-        <p>Eine Gegenkarte wurde hochgeladen.</p>
-        <img class="preview" src="<?= $h($basePath) ?>/uploads/<?= $h($record['token']) ?>" alt="Hochgeladene QSL-Karte">
+        <p><?= $h($t['uploaded_text']) ?></p>
+        <img class="preview" src="<?= $h($basePath) ?>/uploads/<?= $h($record['token']) ?>" alt="<?= $h($t['uploaded_alt']) ?>">
       <?php endif; ?>
-      <form method="post" action="<?= $h($formAction) ?>" enctype="multipart/form-data">
-        <label>Eigene QSL-Karte (optional)
+      <form method="post" action="<?= $h($formAction) ?>" enctype="multipart/form-data" style="margin-top:1rem">
+        <input type="hidden" name="lang" value="<?= $h($lang) ?>">
+        <label><?= $h($t['upload_label']) ?>
           <input type="file" name="card" accept="image/png,image/jpeg,image/webp">
         </label>
         <p class="row actions" style="margin-top:1rem">
           <button type="submit">
-            <?= !empty($record['confirmed_at']) ? 'Karte hochladen' : 'Empfang bestätigen' ?>
+            <?= !empty($record['confirmed_at']) ? $h($t['btn_upload']) : $h($t['btn_confirm']) ?>
           </button>
           <?php if ($previewMode): ?>
-          <a class="button secondary" href="<?= $h($basePath) ?>/vorlagen<?= $h($stationQuery) ?>">Zurück zu den E-Mail-Vorlagen</a>
+          <a class="button secondary" href="<?= $h($basePath) ?>/vorlagen<?= $h($stationQuery) ?>"><?= $h($t['btn_back_templates']) ?></a>
           <?php endif; ?>
         </p>
       </form>

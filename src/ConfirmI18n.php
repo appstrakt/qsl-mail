@@ -1,0 +1,313 @@
+<?php
+declare(strict_types=1);
+
+namespace QslMail;
+
+final class ConfirmI18n
+{
+    public const DEFAULT_LANG = 'de';
+
+    /** @var array<string, array{code:string,html_lang:string,dir:string,label:string}> */
+    public const LANGUAGES = [
+        'de' => ['code' => 'de', 'html_lang' => 'de', 'dir' => 'ltr', 'label' => 'Deutsch'],
+        'en' => ['code' => 'en', 'html_lang' => 'en', 'dir' => 'ltr', 'label' => 'English'],
+        'es' => ['code' => 'es', 'html_lang' => 'es', 'dir' => 'ltr', 'label' => 'Español'],
+        'fr' => ['code' => 'fr', 'html_lang' => 'fr', 'dir' => 'ltr', 'label' => 'Français'],
+        'it' => ['code' => 'it', 'html_lang' => 'it', 'dir' => 'ltr', 'label' => 'Italiano'],
+        'pt' => ['code' => 'pt', 'html_lang' => 'pt', 'dir' => 'ltr', 'label' => 'Português'],
+        'ru' => ['code' => 'ru', 'html_lang' => 'ru', 'dir' => 'ltr', 'label' => 'Русский'],
+        'zh' => ['code' => 'zh', 'html_lang' => 'zh-Hans', 'dir' => 'ltr', 'label' => '简体中文'],
+        'ja' => ['code' => 'ja', 'html_lang' => 'ja', 'dir' => 'ltr', 'label' => '日本語'],
+    ];
+
+    /** @var array<string, array<string, string>> */
+    private const MESSAGES = [
+        'de' => [
+            'page_title' => 'QSL-Empfang bestätigen',
+            'preview_prefix' => 'Vorschau',
+            'subtitle' => 'Bestätigung des QSL-Karten-Empfangs',
+            'lang_label' => 'Sprache',
+            'card_for' => 'Karte für %s.',
+            'sample_qso' => 'Beispiel-QSO',
+            'card_alt' => 'QSL-Karte',
+            'confirmed_text' => 'Der Empfang ist bestätigt.',
+            'uploaded_text' => 'Eine Gegenkarte wurde hochgeladen.',
+            'uploaded_alt' => 'Hochgeladene QSL-Karte',
+            'upload_label' => 'Eigene QSL-Karte (optional)',
+            'btn_confirm' => 'Empfang bestätigen',
+            'btn_upload' => 'Karte hochladen',
+            'btn_back_templates' => 'Zurück zu den E-Mail-Vorlagen',
+            'err_invalid_link' => 'Dieser Bestätigungslink ist ungültig.',
+            'notice_confirmed' => 'Empfang bestätigt. Vielen Dank.',
+            'notice_preview' => 'Vorschau der Bestätigungsseite (nur lesend — kein Versand, kein Upload, keine Änderung in Wavelog).',
+            'notice_preview_post' => 'Vorschau-Modus: Es wurden keine Daten gespeichert, keine Datei hochgeladen und nichts an Wavelog gesendet.',
+            'err_upload_too_large' => 'Die Datei ist größer als 8 MB.',
+            'err_upload_format' => 'Bitte ein Bild im Format PNG, JPEG oder WebP hochladen.',
+            'err_upload_invalid_image' => 'Die hochgeladene Datei ist kein gültiges Bild.',
+        ],
+        'en' => [
+            'page_title' => 'Confirm QSL receipt',
+            'preview_prefix' => 'Preview',
+            'subtitle' => 'Confirm receipt of your QSL card',
+            'lang_label' => 'Language',
+            'card_for' => 'Card for %s.',
+            'sample_qso' => 'Sample QSO',
+            'card_alt' => 'QSL card',
+            'confirmed_text' => 'Receipt has been confirmed.',
+            'uploaded_text' => 'A return QSL card has been uploaded.',
+            'uploaded_alt' => 'Uploaded QSL card',
+            'upload_label' => 'Your own QSL card (optional)',
+            'btn_confirm' => 'Confirm receipt',
+            'btn_upload' => 'Upload card',
+            'btn_back_templates' => 'Back to email templates',
+            'err_invalid_link' => 'This confirmation link is invalid.',
+            'notice_confirmed' => 'Receipt confirmed. Thank you.',
+            'notice_preview' => 'Confirmation page preview (read-only — no sending, no upload, no changes in Wavelog).',
+            'notice_preview_post' => 'Preview mode: No data was saved, no file was uploaded, and nothing was sent to Wavelog.',
+            'err_upload_too_large' => 'The file is larger than 8 MB.',
+            'err_upload_format' => 'Please upload a PNG, JPEG, or WebP image.',
+            'err_upload_invalid_image' => 'The uploaded file is not a valid image.',
+        ],
+        'es' => [
+            'page_title' => 'Confirmar recepción de QSL',
+            'preview_prefix' => 'Vista previa',
+            'subtitle' => 'Confirmación de recepción de tarjeta QSL',
+            'lang_label' => 'Idioma',
+            'card_for' => 'Tarjeta para %s.',
+            'sample_qso' => 'QSO de ejemplo',
+            'card_alt' => 'Tarjeta QSL',
+            'confirmed_text' => 'La recepción está confirmada.',
+            'uploaded_text' => 'Se ha subido una tarjeta QSL de respuesta.',
+            'uploaded_alt' => 'Tarjeta QSL subida',
+            'upload_label' => 'Tu propia tarjeta QSL (opcional)',
+            'btn_confirm' => 'Confirmar recepción',
+            'btn_upload' => 'Subir tarjeta',
+            'btn_back_templates' => 'Volver a las plantillas de correo',
+            'err_invalid_link' => 'Este enlace de confirmación no es válido.',
+            'notice_confirmed' => 'Recepción confirmada. Muchas gracias.',
+            'notice_preview' => 'Vista previa de la página de confirmación (solo lectura: sin envío, sin subida y sin cambios en Wavelog).',
+            'notice_preview_post' => 'Modo vista previa: no se guardó ningún dato, no se subió ningún archivo y no se envió nada a Wavelog.',
+            'err_upload_too_large' => 'El archivo supera los 8 MB.',
+            'err_upload_format' => 'Sube una imagen en formato PNG, JPEG o WebP.',
+            'err_upload_invalid_image' => 'El archivo subido no es una imagen válida.',
+        ],
+        'fr' => [
+            'page_title' => 'Confirmer la réception QSL',
+            'preview_prefix' => 'Aperçu',
+            'subtitle' => 'Confirmation de réception de la carte QSL',
+            'lang_label' => 'Langue',
+            'card_for' => 'Carte pour %s.',
+            'sample_qso' => 'QSO d’exemple',
+            'card_alt' => 'Carte QSL',
+            'confirmed_text' => 'La réception est confirmée.',
+            'uploaded_text' => 'Une carte QSL en retour a été téléversée.',
+            'uploaded_alt' => 'Carte QSL téléversée',
+            'upload_label' => 'Votre propre carte QSL (facultatif)',
+            'btn_confirm' => 'Confirmer la réception',
+            'btn_upload' => 'Téléverser la carte',
+            'btn_back_templates' => 'Retour aux modèles d’e-mail',
+            'err_invalid_link' => 'Ce lien de confirmation n’est pas valide.',
+            'notice_confirmed' => 'Réception confirmée. Merci beaucoup.',
+            'notice_preview' => 'Aperçu de la page de confirmation (lecture seule — aucun envoi, aucun téléversement, aucune modification dans Wavelog).',
+            'notice_preview_post' => 'Mode aperçu : aucune donnée n’a été enregistrée, aucun fichier n’a été téléversé et rien n’a été envoyé à Wavelog.',
+            'err_upload_too_large' => 'Le fichier dépasse 8 Mo.',
+            'err_upload_format' => 'Veuillez téléverser une image au format PNG, JPEG ou WebP.',
+            'err_upload_invalid_image' => 'Le fichier téléversé n’est pas une image valide.',
+        ],
+        'it' => [
+            'page_title' => 'Conferma ricezione QSL',
+            'preview_prefix' => 'Anteprima',
+            'subtitle' => 'Conferma di ricezione della cartolina QSL',
+            'lang_label' => 'Lingua',
+            'card_for' => 'Cartolina per %s.',
+            'sample_qso' => 'QSO di esempio',
+            'card_alt' => 'Cartolina QSL',
+            'confirmed_text' => 'La ricezione è stata confermata.',
+            'uploaded_text' => 'È stata caricata una cartolina QSL di risposta.',
+            'uploaded_alt' => 'Cartolina QSL caricata',
+            'upload_label' => 'La tua cartolina QSL (opzionale)',
+            'btn_confirm' => 'Conferma ricezione',
+            'btn_upload' => 'Carica cartolina',
+            'btn_back_templates' => 'Torna ai modelli e-mail',
+            'err_invalid_link' => 'Questo link di conferma non è valido.',
+            'notice_confirmed' => 'Ricezione confermata. Grazie mille.',
+            'notice_preview' => 'Anteprima della pagina di conferma (sola lettura — nessun invio, nessun caricamento, nessuna modifica in Wavelog).',
+            'notice_preview_post' => 'Modalità anteprima: nessun dato è stato salvato, nessun file è stato caricato e nulla è stato inviato a Wavelog.',
+            'err_upload_too_large' => 'Il file supera gli 8 MB.',
+            'err_upload_format' => 'Carica un’immagine in formato PNG, JPEG o WebP.',
+            'err_upload_invalid_image' => 'Il file caricato non è un’immagine valida.',
+        ],
+        'pt' => [
+            'page_title' => 'Confirmar recebimento de QSL',
+            'preview_prefix' => 'Pré-visualização',
+            'subtitle' => 'Confirmação de recebimento do cartão QSL',
+            'lang_label' => 'Idioma',
+            'card_for' => 'Cartão para %s.',
+            'sample_qso' => 'QSO de exemplo',
+            'card_alt' => 'Cartão QSL',
+            'confirmed_text' => 'O recebimento foi confirmado.',
+            'uploaded_text' => 'Um cartão QSL de resposta foi enviado.',
+            'uploaded_alt' => 'Cartão QSL enviado',
+            'upload_label' => 'Seu próprio cartão QSL (opcional)',
+            'btn_confirm' => 'Confirmar recebimento',
+            'btn_upload' => 'Enviar cartão',
+            'btn_back_templates' => 'Voltar aos modelos de e-mail',
+            'err_invalid_link' => 'Este link de confirmação é inválido.',
+            'notice_confirmed' => 'Recebimento confirmado. Muito obrigado.',
+            'notice_preview' => 'Pré-visualização da página de confirmação (somente leitura — sem envio, sem upload e sem alterações no Wavelog).',
+            'notice_preview_post' => 'Modo pré-visualização: nenhum dado foi salvo, nenhum arquivo foi enviado e nada foi enviado ao Wavelog.',
+            'err_upload_too_large' => 'O arquivo é maior que 8 MB.',
+            'err_upload_format' => 'Envie uma imagem no formato PNG, JPEG ou WebP.',
+            'err_upload_invalid_image' => 'O arquivo enviado não é uma imagem válida.',
+        ],
+        'ru' => [
+            'page_title' => 'Подтвердить получение QSL',
+            'preview_prefix' => 'Предпросмотр',
+            'subtitle' => 'Подтверждение получения QSL-карточки',
+            'lang_label' => 'Язык',
+            'card_for' => 'Карточка для %s.',
+            'sample_qso' => 'Пример QSO',
+            'card_alt' => 'QSL-карточка',
+            'confirmed_text' => 'Получение подтверждено.',
+            'uploaded_text' => 'Ответная QSL-карточка загружена.',
+            'uploaded_alt' => 'Загруженная QSL-карточка',
+            'upload_label' => 'Ваша QSL-карточка (необязательно)',
+            'btn_confirm' => 'Подтвердить получение',
+            'btn_upload' => 'Загрузить карточку',
+            'btn_back_templates' => 'Назад к шаблонам писем',
+            'err_invalid_link' => 'Эта ссылка подтверждения недействительна.',
+            'notice_confirmed' => 'Получение подтверждено. Большое спасибо.',
+            'notice_preview' => 'Предпросмотр страницы подтверждения (только чтение — без отправки, без загрузки и без изменений в Wavelog).',
+            'notice_preview_post' => 'Режим предпросмотра: данные не сохранены, файл не загружен и ничего не отправлено в Wavelog.',
+            'err_upload_too_large' => 'Размер файла превышает 8 МБ.',
+            'err_upload_format' => 'Загрузите изображение в формате PNG, JPEG или WebP.',
+            'err_upload_invalid_image' => 'Загруженный файл не является допустимым изображением.',
+        ],
+        'zh' => [
+            'page_title' => '确认收到 QSL 卡片',
+            'preview_prefix' => '预览',
+            'subtitle' => 'QSL 卡片收悉确认',
+            'lang_label' => '语言',
+            'card_for' => '发给 %s 的卡片。',
+            'sample_qso' => '示例 QSO',
+            'card_alt' => 'QSL 卡片',
+            'confirmed_text' => '已确认收到。',
+            'uploaded_text' => '已上传回寄的 QSL 卡片。',
+            'uploaded_alt' => '已上传的 QSL 卡片',
+            'upload_label' => '上传您的 QSL 卡片（可选）',
+            'btn_confirm' => '确认收到',
+            'btn_upload' => '上传卡片',
+            'btn_back_templates' => '返回邮件模板',
+            'err_invalid_link' => '此确认链接无效。',
+            'notice_confirmed' => '已确认收到，非常感谢。',
+            'notice_preview' => '确认页面预览（仅只读——不会发送邮件、不会上传文件，也不会更改 Wavelog）。',
+            'notice_preview_post' => '预览模式：未保存任何数据，未上传任何文件，也未向 Wavelog 发送任何更改。',
+            'err_upload_too_large' => '文件大小超过 8 MB。',
+            'err_upload_format' => '请上传 PNG、JPEG 或 WebP 格式的图片。',
+            'err_upload_invalid_image' => '上传的文件不是有效的图片。',
+        ],
+        'ja' => [
+            'page_title' => 'QSLカードの受領確認',
+            'preview_prefix' => 'プレビュー',
+            'subtitle' => 'QSLカードの受領を確認してください',
+            'lang_label' => '言語',
+            'card_for' => '%s 宛てのカードです。',
+            'sample_qso' => 'サンプル QSO',
+            'card_alt' => 'QSLカード',
+            'confirmed_text' => '受領は確認済みです。',
+            'uploaded_text' => '返信用のQSLカードがアップロードされました。',
+            'uploaded_alt' => 'アップロードされたQSLカード',
+            'upload_label' => 'ご自身のQSLカード（任意）',
+            'btn_confirm' => '受領を確認する',
+            'btn_upload' => 'カードをアップロード',
+            'btn_back_templates' => 'メールテンプレートに戻る',
+            'err_invalid_link' => 'この確認リンクは無効です。',
+            'notice_confirmed' => '受領を確認しました。ありがとうございます。',
+            'notice_preview' => '確認ページのプレビュー（閲覧のみ：送信・アップロード・Wavelog の更新は行われません）。',
+            'notice_preview_post' => 'プレビューモード：データは保存されず、ファイルもアップロードされず、Wavelog へも送信されませんでした。',
+            'err_upload_too_large' => 'ファイルサイズが 8 MB を超えています。',
+            'err_upload_format' => 'PNG、JPEG、または WebP 形式の画像をアップロードしてください。',
+            'err_upload_invalid_image' => 'アップロードされたファイルは有効な画像ではありません。',
+        ],
+    ];
+
+    public static function normalizeCode(?string $raw): ?string
+    {
+        if ($raw === null) {
+            return null;
+        }
+        $clean = strtolower(str_replace('_', '-', trim($raw)));
+        if ($clean === '') {
+            return null;
+        }
+        if (isset(self::LANGUAGES[$clean])) {
+            return $clean;
+        }
+        $primary = explode('-', $clean, 2)[0];
+        if (isset(self::LANGUAGES[$primary])) {
+            return $primary;
+        }
+        return null;
+    }
+
+    public static function resolve(?string $requested, ?string $acceptLanguage): string
+    {
+        $explicit = self::normalizeCode($requested);
+        if ($explicit !== null) {
+            return $explicit;
+        }
+        $fromHeader = self::fromAcceptLanguage($acceptLanguage);
+        return $fromHeader ?? self::DEFAULT_LANG;
+    }
+
+    public static function fromAcceptLanguage(?string $header): ?string
+    {
+        if ($header === null || trim($header) === '') {
+            return null;
+        }
+        $candidates = [];
+        $index = 0;
+        foreach (explode(',', $header) as $part) {
+            $segments = array_map('trim', explode(';', trim($part)));
+            $tag = $segments[0] ?? '';
+            if ($tag === '' || $tag === '*') {
+                continue;
+            }
+            $q = 1.0;
+            for ($i = 1, $len = count($segments); $i < $len; $i++) {
+                if (preg_match('/^q\s*=\s*([0-9]+(?:\.[0-9]+)?)$/i', $segments[$i], $m) === 1) {
+                    $q = (float) $m[1];
+                }
+            }
+            if ($q <= 0.0) {
+                continue;
+            }
+            $candidates[] = ['tag' => $tag, 'q' => $q, 'index' => $index++];
+        }
+        usort($candidates, static function (array $a, array $b): int {
+            if ($a['q'] === $b['q']) {
+                return $a['index'] <=> $b['index'];
+            }
+            return $b['q'] <=> $a['q'];
+        });
+        foreach ($candidates as $item) {
+            $matched = self::normalizeCode($item['tag']);
+            if ($matched !== null) {
+                return $matched;
+            }
+        }
+        return null;
+    }
+
+    /** @return array{code:string,html_lang:string,dir:string,label:string} */
+    public static function languageMeta(string $lang): array
+    {
+        return self::LANGUAGES[$lang] ?? self::LANGUAGES[self::DEFAULT_LANG];
+    }
+
+    /** @return array<string, string> */
+    public static function messages(string $lang): array
+    {
+        return self::MESSAGES[$lang] ?? self::MESSAGES[self::DEFAULT_LANG];
+    }
+}

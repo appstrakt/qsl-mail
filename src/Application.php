@@ -58,10 +58,17 @@ final class Application
         $this->hamqthLookup = $this->safeLookup($hamqthLookup);
     }
 
-    public function handle(string $method, string $path, array $query = [], array $post = [], array $files = []): Response
-    {
+    public function handle(
+        string $method,
+        string $path,
+        array $query = [],
+        array $post = [],
+        array $files = [],
+        ?string $acceptLanguage = null,
+    ): Response {
         $method = strtoupper($method);
         $path = self::normalizePath($path);
+        $effectiveAcceptLanguage = $acceptLanguage ?? (isset($_SERVER['HTTP_ACCEPT_LANGUAGE']) ? (string) $_SERVER['HTTP_ACCEPT_LANGUAGE'] : null);
 
         try {
             if ($method === 'GET' && $path === '/') {
@@ -95,22 +102,22 @@ final class Application
                 return $this->sendCards($post);
             }
             if ($method === 'GET' && $path === '/bestaetigen/vorschau') {
-                return $this->confirmPreviewPage($query, false);
+                return $this->confirmPreviewPage($query, $post, false, $effectiveAcceptLanguage);
             }
             if ($method === 'GET' && $path === '/bestaetigen/vorschau/karte') {
                 return $this->confirmPreviewCard($query);
             }
             if ($method === 'POST' && $path === '/bestaetigen/vorschau') {
-                return $this->confirmPreviewPage($query, true);
+                return $this->confirmPreviewPage($query, $post, true, $effectiveAcceptLanguage);
             }
             if ($method === 'GET' && preg_match('#^/bestaetigen/([^/]+)$#', $path, $match)) {
-                return $this->confirmPage($match[1]);
+                return $this->confirmPage($match[1], $query, $effectiveAcceptLanguage);
             }
             if ($method === 'GET' && preg_match('#^/bestaetigen/([^/]+)/karte$#', $path, $match)) {
                 return $this->confirmCard($match[1]);
             }
             if ($method === 'POST' && preg_match('#^/bestaetigen/([^/]+)$#', $path, $match)) {
-                return $this->confirmReceipt($match[1], $files);
+                return $this->confirmReceipt($match[1], $query, $post, $files, $effectiveAcceptLanguage);
             }
             if ($method === 'GET' && preg_match('#^/uploads/([^/]+)$#', $path, $match)) {
                 return $this->showUpload($match[1]);
@@ -153,7 +160,8 @@ final class Application
             (string) ($_SERVER['SCRIPT_NAME'] ?? ''),
         );
         $path = self::stripBase($requestPath, $this->basePath);
-        return $this->handle($_SERVER['REQUEST_METHOD'] ?? 'GET', $path, $_GET, $_POST, $_FILES);
+        $acceptLanguage = isset($_SERVER['HTTP_ACCEPT_LANGUAGE']) ? (string) $_SERVER['HTTP_ACCEPT_LANGUAGE'] : null;
+        return $this->handle($_SERVER['REQUEST_METHOD'] ?? 'GET', $path, $_GET, $_POST, $_FILES, $acceptLanguage);
     }
 
     /**
@@ -546,34 +554,64 @@ final class Application
         return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&' . $key . '=' . rawurlencode(implode(' · ', $parts))));
     }
 
-    private function confirmPreviewPage(array $query, bool $fromPost = false): Response
+    private function resolveConfirmLang(array $query, array $post, ?string $acceptLanguage): string
     {
-        $stationId = (int) ($query['station_id'] ?? 0);
+        $requested = isset($query['lang']) ? (string) $query['lang'] : (isset($post['lang']) ? (string) $post['lang'] : null);
+        return ConfirmI18n::resolve($requested, $acceptLanguage);
+    }
+
+    /** @return array<string, mixed> */
+    private function confirmLangContext(string $lang, string $routePath, array $extraQuery = []): array
+    {
+        $meta = ConfirmI18n::languageMeta($lang);
+        $switchUrls = [];
+        foreach (ConfirmI18n::LANGUAGES as $code => $item) {
+            $params = array_merge($extraQuery, ['lang' => $code]);
+            $switchUrls[$code] = $this->localUrl($routePath . '?' . http_build_query($params));
+        }
+        return [
+            'lang' => $meta['code'],
+            'html_lang' => $meta['html_lang'],
+            'dir' => $meta['dir'],
+            't' => ConfirmI18n::messages($meta['code']),
+            'languages' => ConfirmI18n::LANGUAGES,
+            'lang_urls' => $switchUrls,
+        ];
+    }
+
+    private function confirmPreviewPage(array $query, array $post, bool $fromPost = false, ?string $acceptLanguage = null): Response
+    {
+        $lang = $this->resolveConfirmLang($query, $post, $acceptLanguage);
+        $messages = ConfirmI18n::messages($lang);
+        $stationId = (int) ($query['station_id'] ?? ($post['station_id'] ?? 0));
         $station = $this->tryLoadStation($stationId);
         $effectiveStationId = $station !== null ? (int) ($station['id'] ?? $stationId) : $stationId;
         $sampleFields = MailTemplates::sampleFields($station);
         $designPath = $this->store->designPath($effectiveStationId, $this->config->defaultDesign);
-        $stationSuffix = $effectiveStationId > 0 ? '?station_id=' . $effectiveStationId : '';
-        $notice = $fromPost
-            ? 'Vorschau-Modus: Es wurden keine Daten gespeichert, keine Datei hochgeladen und nichts an Wavelog gesendet.'
-            : 'Vorschau der Bestätigungsseite (nur lesend — kein Versand, kein Upload, keine Änderung in Wavelog).';
+        $extraQuery = $effectiveStationId > 0 ? ['station_id' => $effectiveStationId] : [];
+        $cardSuffix = $extraQuery !== [] ? '?' . http_build_query($extraQuery) : '';
+        $formQuery = array_merge($extraQuery, ['lang' => $lang]);
+        $notice = $fromPost ? $messages['notice_preview_post'] : $messages['notice_preview'];
 
-        return Response::html($this->render('confirm', [
-            'record' => [
-                'token' => 'vorschau',
-                'callsign' => (string) $sampleFields['to_radio'],
-                'confirmed_at' => null,
-                'uploaded_at' => null,
-            ],
-            'preview_mode' => true,
-            'sample_fields' => $sampleFields,
-            'station_id' => $effectiveStationId,
-            'card_url' => $this->localUrl('/bestaetigen/vorschau/karte' . $stationSuffix),
-            'form_action' => $this->localUrl('/bestaetigen/vorschau' . $stationSuffix),
-            'card_portrait' => Cards::isPortrait($designPath),
-            'error' => null,
-            'notice' => $notice,
-        ]));
+        return Response::html($this->render('confirm', array_merge(
+            $this->confirmLangContext($lang, '/bestaetigen/vorschau', $extraQuery),
+            [
+                'record' => [
+                    'token' => 'vorschau',
+                    'callsign' => (string) $sampleFields['to_radio'],
+                    'confirmed_at' => null,
+                    'uploaded_at' => null,
+                ],
+                'preview_mode' => true,
+                'sample_fields' => $sampleFields,
+                'station_id' => $effectiveStationId,
+                'card_url' => $this->localUrl('/bestaetigen/vorschau/karte' . $cardSuffix),
+                'form_action' => $this->localUrl('/bestaetigen/vorschau?' . http_build_query($formQuery)),
+                'card_portrait' => Cards::isPortrait($designPath),
+                'error' => null,
+                'notice' => $notice,
+            ]
+        )));
     }
 
     private function confirmPreviewCard(array $query): Response
@@ -590,22 +628,27 @@ final class Application
         ]);
     }
 
-    private function confirmPage(string $token): Response
+    private function confirmPage(string $token, array $query = [], ?string $acceptLanguage = null): Response
     {
+        $lang = $this->resolveConfirmLang($query, [], $acceptLanguage);
+        $messages = ConfirmI18n::messages($lang);
+        $routePath = '/bestaetigen/' . rawurlencode($token);
+        $langContext = $this->confirmLangContext($lang, $routePath);
         $record = $this->store->getByToken($token);
         if ($record === null) {
-            return Response::html($this->render('confirm', [
+            return Response::html($this->render('confirm', array_merge($langContext, [
                 'record' => null,
-                'error' => 'Dieser Bestätigungslink ist ungültig.',
+                'error' => $messages['err_invalid_link'],
                 'notice' => null,
-            ]));
+            ])));
         }
-        return Response::html($this->render('confirm', [
+        return Response::html($this->render('confirm', array_merge($langContext, [
             'record' => $record,
+            'form_action' => $this->localUrl($routePath . '?' . http_build_query(['lang' => $lang])),
             'card_portrait' => $this->recordCardIsPortrait($record),
             'error' => null,
             'notice' => null,
-        ]));
+        ])));
     }
 
     private function confirmCard(string $token): Response
@@ -617,15 +660,24 @@ final class Application
         return Response::bytes($this->store->cardBytes((string) $record['card_name']), 'image/png');
     }
 
-    private function confirmReceipt(string $token, array $files): Response
-    {
+    private function confirmReceipt(
+        string $token,
+        array $query = [],
+        array $post = [],
+        array $files = [],
+        ?string $acceptLanguage = null,
+    ): Response {
+        $lang = $this->resolveConfirmLang($query, $post, $acceptLanguage);
+        $messages = ConfirmI18n::messages($lang);
+        $routePath = '/bestaetigen/' . rawurlencode($token);
+        $langContext = $this->confirmLangContext($lang, $routePath);
         $record = $this->store->getByToken($token);
         if ($record === null) {
-            return Response::html($this->render('confirm', [
+            return Response::html($this->render('confirm', array_merge($langContext, [
                 'record' => null,
-                'error' => 'Dieser Bestätigungslink ist ungültig.',
+                'error' => $messages['err_invalid_link'],
                 'notice' => null,
-            ]));
+            ])));
         }
         $error = null;
         $notice = null;
@@ -633,7 +685,7 @@ final class Application
             $card = $files['card'] ?? null;
             if (is_array($card) && ($card['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && ($card['name'] ?? '') !== '') {
                 $content = (string) file_get_contents($card['tmp_name']);
-                $this->validateUpload($card['type'] ?? null, $content);
+                $this->validateUpload($card['type'] ?? null, $content, $messages);
                 $this->store->saveUpload($token, (string) $card['name'], $content);
             }
             if (empty($record['confirmed_at'])) {
@@ -645,17 +697,18 @@ final class Application
                 ]);
                 $this->store->markConfirmed($token);
             }
-            $notice = 'Empfang bestätigt. Vielen Dank.';
+            $notice = $messages['notice_confirmed'];
         } catch (\Throwable $exc) {
             $error = $exc->getMessage();
         }
         $record = $this->store->getByToken($token);
-        return Response::html($this->render('confirm', [
+        return Response::html($this->render('confirm', array_merge($langContext, [
             'record' => $record,
+            'form_action' => $this->localUrl($routePath . '?' . http_build_query(['lang' => $lang])),
             'card_portrait' => $record !== null ? $this->recordCardIsPortrait($record) : false,
             'error' => $error,
             'notice' => $notice,
-        ]));
+        ])));
     }
 
     private function recordCardIsPortrait(array $record): bool
@@ -705,10 +758,12 @@ final class Application
         return (string) ob_get_clean();
     }
 
-    private function validateUpload(?string $contentType, string $content): void
+    /** @param array<string, string>|null $messages */
+    private function validateUpload(?string $contentType, string $content, ?array $messages = null): void
     {
+        $t = $messages ?? ConfirmI18n::messages(ConfirmI18n::DEFAULT_LANG);
         if (strlen($content) > 8 * 1024 * 1024) {
-            throw new \RuntimeException('Die Datei ist größer als 8 MB.');
+            throw new \RuntimeException($t['err_upload_too_large']);
         }
         $allowed = ['image/png', 'image/jpeg', 'image/webp'];
         $detected = $contentType;
@@ -717,10 +772,10 @@ final class Application
             $detected = $finfo->buffer($content) ?: $contentType;
         }
         if (!in_array($detected, $allowed, true) && !in_array((string) $contentType, $allowed, true)) {
-            throw new \RuntimeException('Bitte ein Bild im Format PNG, JPEG oder WebP hochladen.');
+            throw new \RuntimeException($t['err_upload_format']);
         }
         if (@imagecreatefromstring($content) === false) {
-            throw new \RuntimeException('Die hochgeladene Datei ist kein gültiges Bild.');
+            throw new \RuntimeException($t['err_upload_invalid_image']);
         }
     }
 

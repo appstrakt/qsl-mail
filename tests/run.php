@@ -1534,5 +1534,89 @@ check(
     'Gültige konfigurierte HTTPS-Domain-Basis-URL wird für Bestätigungslinks übernommen'
 );
 
+check(
+    count(QslMail\ConfirmI18n::LANGUAGES) === 9
+    && QslMail\ConfirmI18n::resolve(null, 'ja-JP,ja;q=0.9,en;q=0.8') === 'ja'
+    && QslMail\ConfirmI18n::resolve(null, 'ko-KR,zh-CN;q=0.9,en;q=0.5') === 'zh'
+    && QslMail\ConfirmI18n::resolve(null, 'pt-BR;q=0.8,fr-FR;q=0.9') === 'fr'
+    && QslMail\ConfirmI18n::resolve(null, 'ru-RU;q=0,es-ES;q=0.7') === 'es'
+    && QslMail\ConfirmI18n::resolve(null, 'sv-SE,fi;q=0.8') === 'de'
+    && QslMail\ConfirmI18n::resolve('it', 'ja-JP,ja;q=0.9') === 'it',
+    'ConfirmI18n wählt Query-Sprache vor Accept-Language mit q-Gewichten und Fallback Deutsch'
+);
+$deKeys = array_keys(QslMail\ConfirmI18n::messages('de'));
+$allLangsComplete = true;
+foreach (QslMail\ConfirmI18n::LANGUAGES as $code => $meta) {
+    if ($meta['dir'] !== 'ltr' || array_keys(QslMail\ConfirmI18n::messages($code)) !== $deKeys) {
+        $allLangsComplete = false;
+    }
+}
+check($allLangsComplete, 'Alle neun Bestätigungssprachen sind vollständig übersetzt und LTR');
+
+$i18nInvalidRu = $confirmPrevApp->handle('GET', '/bestaetigen/unbekannt-token', [], [], [], 'ru-RU,ru;q=0.9,en;q=0.5');
+check(
+    str_contains($i18nInvalidRu->body, '<html lang="ru" dir="ltr">')
+    && str_contains($i18nInvalidRu->body, 'Эта ссылка подтверждения недействительна.')
+    && str_contains($i18nInvalidRu->body, '?lang=zh')
+    && str_contains($i18nInvalidRu->body, '?lang=ja'),
+    'Ungültiger Bestätigungslink nutzt Accept-Language und zeigt Sprachumschalter'
+);
+
+$i18nPrevJa = $confirmPrevApp->handle('GET', '/bestaetigen/vorschau', ['station_id' => '1', 'lang' => 'ja'], [], [], 'de-DE,de;q=0.9');
+check(
+    str_contains($i18nPrevJa->body, '<html lang="ja" dir="ltr">')
+    && str_contains($i18nPrevJa->body, 'QSLカードの受領確認')
+    && str_contains($i18nPrevJa->body, '受領を確認する')
+    && str_contains($i18nPrevJa->body, 'name="lang" value="ja"'),
+    'Bestätigungs-Vorschau respektiert lang-Query auf Japanisch'
+);
+
+$i18nPrevPostZh = $confirmPrevApp->handle('POST', '/bestaetigen/vorschau', ['station_id' => '1', 'lang' => 'zh'], ['lang' => 'zh'], [], 'en-US');
+check(
+    str_contains($i18nPrevPostZh->body, '<html lang="zh-Hans" dir="ltr">')
+    && str_contains($i18nPrevPostZh->body, '预览模式：未保存任何数据')
+    && $confirmPrevFake->patched === []
+    && $confirmPrevApp->store->getByToken('vorschau') === null,
+    'POST auf Bestätigungs-Vorschau behält vereinfachtes Chinesisch und speichert nichts'
+);
+
+$i18nSendDir = tempDir();
+$i18nSendConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'https://do4xy.de/qsl-mail/',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: $i18nSendDir,
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$i18nSent = [];
+$i18nSendApp = new Application(
+    $i18nSendConfig,
+    new FakeWavelog(qsos: [$tplQso]),
+    new SmtpMailer($i18nSendConfig, static function (array $message) use (&$i18nSent): void {
+        $i18nSent[] = $message;
+    }),
+);
+$i18nSendApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['501']]);
+preg_match('#/bestaetigen/([A-Za-z0-9_-]+)#', (string) ($i18nSent[0]['text'] ?? ''), $i18nTokMatch);
+$i18nToken = $i18nTokMatch[1] ?? '';
+$i18nRealGet = $i18nSendApp->handle('GET', '/bestaetigen/' . $i18nToken, ['lang' => 'zh'], [], [], 'en-US');
+check(
+    str_contains($i18nRealGet->body, '<html lang="zh-Hans" dir="ltr">')
+    && str_contains($i18nRealGet->body, '确认收到 QSL 卡片')
+    && str_contains($i18nRealGet->body, '发给 <strong>DL1SEP</strong> 的卡片。')
+    && str_contains($i18nRealGet->body, 'action="/bestaetigen/' . $i18nToken . '?lang=zh"'),
+    'Echte Bestätigungsseite zeigt Mandarin und behält lang-Query im Formular'
+);
+$i18nRealPost = $i18nSendApp->handle('POST', '/bestaetigen/' . $i18nToken, ['lang' => 'ja'], ['lang' => 'ja'], [], 'de-DE');
+check(
+    str_contains($i18nRealPost->body, '<html lang="ja" dir="ltr">')
+    && str_contains($i18nRealPost->body, '受領を確認しました。ありがとうございます。')
+    && str_contains($i18nRealPost->body, '受領は確認済みです。')
+    && str_contains($i18nRealPost->body, 'カードをアップロード'),
+    'POST auf echter Bestätigungsseite bleibt in gewählter Sprache und zeigt bestätigten Zustand'
+);
+
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);
