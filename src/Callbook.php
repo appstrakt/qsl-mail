@@ -28,6 +28,33 @@ final class Callbook
         }
         return null;
     }
+
+    public static function findCallsignXmlText(string $xml, string $name): ?string
+    {
+        $previous = libxml_use_internal_errors(true);
+        $doc = simplexml_load_string($xml);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        if ($doc === false) {
+            return null;
+        }
+        $wanted = strtolower($name);
+        $nodes = $doc->xpath('//*') ?: [];
+        foreach ($nodes as $node) {
+            if (strtolower($node->getName()) !== 'callsign') {
+                continue;
+            }
+            foreach ($node->children() as $child) {
+                if (strtolower($child->getName()) === $wanted) {
+                    $text = trim((string) $child);
+                    if ($text !== '') {
+                        return $text;
+                    }
+                }
+            }
+        }
+        return null;
+    }
 }
 
 final class QrzClient
@@ -49,6 +76,13 @@ final class QrzClient
     }
 
     public function lookupEmail(string $callsign): ?string
+    {
+        $contact = $this->lookupContact($callsign);
+        return $contact['email'] ?? null;
+    }
+
+    /** @return array{email:?string,first_name:string,last_name:string}|null */
+    public function lookupContact(string $callsign): ?array
     {
         $attempt = 0;
         while (true) {
@@ -81,8 +115,8 @@ final class QrzClient
         return $key;
     }
 
-    /** @return string|null|false false means the session timed out and the lookup should be retried */
-    private function lookup(string $session, string $callsign): string|null|false
+    /** @return array{email:?string,first_name:string,last_name:string}|null|false false means the session timed out and the lookup should be retried */
+    private function lookup(string $session, string $callsign): array|null|false
     {
         $url = self::LOGIN_URL . '?s=' . rawurlencode($session) . '&callsign=' . rawurlencode($callsign);
         $response = $this->http->request('GET', $url, timeout: $this->timeout);
@@ -96,7 +130,14 @@ final class QrzClient
         if ($error !== null && str_contains(strtolower($error), 'not found')) {
             return null;
         }
-        return Callbook::findXmlText($response->body, 'email');
+        $email = Callbook::findCallsignXmlText($response->body, 'email') ?? Callbook::findXmlText($response->body, 'email');
+        $firstName = Callbook::findCallsignXmlText($response->body, 'fname') ?? '';
+        $lastName = Callbook::findCallsignXmlText($response->body, 'name') ?? '';
+        return [
+            'email' => $email,
+            'first_name' => $firstName,
+            'last_name' => $lastName,
+        ];
     }
 }
 

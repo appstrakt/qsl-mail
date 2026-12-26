@@ -29,6 +29,8 @@ final class Store
                 qso_id INTEGER NOT NULL,
                 station_id INTEGER NOT NULL,
                 callsign TEXT NOT NULL,
+                first_name TEXT NOT NULL DEFAULT \'\',
+                last_name TEXT NOT NULL DEFAULT \'\',
                 email TEXT NOT NULL,
                 email_source TEXT,
                 sent_at TEXT NOT NULL,
@@ -39,12 +41,24 @@ final class Store
                 qso_json TEXT NOT NULL
             )'
         );
+        $this->ensureColumn('sends', 'first_name', 'TEXT NOT NULL DEFAULT \'\'');
+        $this->ensureColumn('sends', 'last_name', 'TEXT NOT NULL DEFAULT \'\'');
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS callbook_lookups (
                 qso_id INTEGER PRIMARY KEY,
                 callsign TEXT NOT NULL,
                 email TEXT,
                 email_source TEXT,
+                looked_up_at TEXT NOT NULL
+            )'
+        );
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS contact_names (
+                qso_id INTEGER PRIMARY KEY,
+                callsign TEXT NOT NULL,
+                first_name TEXT NOT NULL DEFAULT \'\',
+                last_name TEXT NOT NULL DEFAULT \'\',
+                source TEXT,
                 looked_up_at TEXT NOT NULL
             )'
         );
@@ -84,6 +98,55 @@ final class Store
                 updated_at = excluded.updated_at'
         );
         $stmt->execute([$key, $value, gmdate('c')]);
+    }
+
+    public function contactNames(int $qsoId): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT qso_id, callsign, first_name, last_name, source, looked_up_at FROM contact_names WHERE qso_id = ?');
+        $stmt->execute([$qsoId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ($row === false) {
+            return null;
+        }
+        return [
+            'qso_id' => (int) $row['qso_id'],
+            'callsign' => (string) ($row['callsign'] ?? ''),
+            'first_name' => (string) ($row['first_name'] ?? ''),
+            'last_name' => (string) ($row['last_name'] ?? ''),
+            'source' => $row['source'] === null ? null : (string) $row['source'],
+            'looked_up_at' => (string) ($row['looked_up_at'] ?? ''),
+        ];
+    }
+
+    public function saveContactNames(int $qsoId, string $callsign, string $firstName, string $lastName, ?string $source): void
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO contact_names (qso_id, callsign, first_name, last_name, source, looked_up_at)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT(qso_id) DO UPDATE SET
+                callsign = excluded.callsign,
+                first_name = excluded.first_name,
+                last_name = excluded.last_name,
+                source = excluded.source,
+                looked_up_at = excluded.looked_up_at'
+        );
+        $stmt->execute([
+            $qsoId,
+            $callsign,
+            Mapping::text($firstName),
+            Mapping::text($lastName),
+            $source,
+            gmdate('c'),
+        ]);
+    }
+
+    private function ensureColumn(string $table, string $column, string $definition): void
+    {
+        $stmt = $this->pdo->query('PRAGMA table_info(' . $table . ')');
+        $columns = $stmt ? $stmt->fetchAll(\PDO::FETCH_COLUMN, 1) : [];
+        if (!in_array($column, $columns, true)) {
+            $this->pdo->exec('ALTER TABLE ' . $table . ' ADD COLUMN ' . $column . ' ' . $definition);
+        }
     }
 
     public function cardOptions(int $qsoId): ?array
@@ -171,19 +234,23 @@ final class Store
         ?string $emailSource,
         string $cardPng,
         array $qso,
+        string $firstName = '',
+        string $lastName = '',
     ): array {
         $token = rtrim(strtr(base64_encode(random_bytes(24)), '+/', '-_'), '=');
         $cardName = $token . '.png';
         file_put_contents($this->cardDir . '/' . $cardName, $cardPng);
         $stmt = $this->pdo->prepare(
-            'INSERT INTO sends (token, qso_id, station_id, callsign, email, email_source, sent_at, card_name, qso_json)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO sends (token, qso_id, station_id, callsign, first_name, last_name, email, email_source, sent_at, card_name, qso_json)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $token,
             $qsoId,
             $stationId,
             $callsign,
+            Mapping::text($firstName),
+            Mapping::text($lastName),
             $email,
             $emailSource,
             gmdate('c'),

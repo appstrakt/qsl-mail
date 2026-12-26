@@ -15,8 +15,11 @@ final class FakeWavelog implements WavelogApi
     /** @var array<int, list<string>> */
     public array $confirmations = [];
     public int $confirmationCalls = 0;
+    /** @var array<string, array{first_name:string,last_name:string,transient_error?:bool}> */
+    public array $callsignLookups = [];
+    public int $lookupCalls = 0;
 
-    public function __construct(?array $stations = null, array $qsos = [], bool $supported = true, array $confirmations = [])
+    public function __construct(?array $stations = null, array $qsos = [], bool $supported = true, array $confirmations = [], array $callsignLookups = [])
     {
         $this->stations = $stations ?? [[
             'id' => 1,
@@ -35,6 +38,7 @@ final class FakeWavelog implements WavelogApi
             $this->qsos[(int) $qso['id']] = $qso;
         }
         $this->confirmations = $confirmations;
+        $this->callsignLookups = $callsignLookups;
     }
 
     public function listStations(): array
@@ -113,6 +117,21 @@ final class FakeWavelog implements WavelogApi
     public function confirmationListTruncated(): bool
     {
         return false;
+    }
+
+    public function lookupCallsignNames(string $callsign, ?float $timeout = null): ?array
+    {
+        $this->lookupCalls++;
+        $key = strtoupper(trim($callsign));
+        if (!isset($this->callsignLookups[$key])) {
+            return null;
+        }
+        $entry = $this->callsignLookups[$key];
+        return [
+            'first_name' => (string) ($entry['first_name'] ?? ''),
+            'last_name' => (string) ($entry['last_name'] ?? ''),
+            'transient_error' => !empty($entry['transient_error']),
+        ];
     }
 
     public function getQso(int $qsoId): array

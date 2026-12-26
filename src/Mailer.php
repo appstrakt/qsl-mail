@@ -24,12 +24,17 @@ final class SmtpMailer implements Mailer
         string $theirCall,
         string $confirmUrl,
         string $cardPng,
+        string $firstName = '',
+        string $lastName = '',
     ): array {
-        $text = "Hallo {$theirCall},\n\n"
+        $firstName = Mapping::text($firstName);
+        $lastName = Mapping::text($lastName);
+        $salutation = $firstName !== '' ? "{$firstName} ({$theirCall})" : $theirCall;
+        $text = "Hallo {$salutation},\n\n"
             . "anbei die QSL-Karte von {$stationCall}.\n"
             . "Bitte den Empfang hier bestätigen und optional die eigene Karte hochladen:\n"
             . "{$confirmUrl}\n\n"
-            . "Hello {$theirCall},\n\n"
+            . "Hello {$salutation},\n\n"
             . "please find the QSL card from {$stationCall} attached.\n"
             . "Confirm receipt and optionally upload your card:\n"
             . "{$confirmUrl}\n\n"
@@ -37,6 +42,8 @@ final class SmtpMailer implements Mailer
         return [
             'from' => $fromAddr,
             'to' => $toAddr,
+            'first_name' => $firstName,
+            'last_name' => $lastName,
             'subject' => "QSL {$stationCall} <> {$theirCall}",
             'text' => $text,
             'attachment_name' => "qsl-{$stationCall}-{$theirCall}.png",

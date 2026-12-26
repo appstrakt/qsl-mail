@@ -81,6 +81,8 @@ $assetBase = (string) ($assetBase ?? '');
               <tr>
                 <th></th>
                 <th>Rufzeichen</th>
+                <th>Vorname</th>
+                <th>Nachname</th>
                 <th>Datum / Zeit UTC</th>
                 <th>Band</th>
                 <th>Mode</th>
@@ -102,7 +104,14 @@ $assetBase = (string) ($assetBase ?? '');
                   <input type="checkbox" name="qso_id[]" value="<?= $h($qsoId) ?>" aria-label="<?= $h($row['qso']['call'] ?? '') ?> zum Versand auswählen">
                   <?php endif; ?>
                 </td>
-                <td><?= $h($row['qso']['call'] ?? '') ?></td>
+                <td>
+                  <?= $h($row['qso']['call'] ?? '') ?>
+                  <?php if (($row['fields']['first_name'] ?? '') === '' && ($row['fields']['last_name'] ?? '') === '' && !empty($row['fields']['full_name'])): ?>
+                  <div class="muted"><?= $h($row['fields']['full_name']) ?></div>
+                  <?php endif; ?>
+                </td>
+                <td><?= ($row['fields']['first_name'] ?? '') !== '' ? $h($row['fields']['first_name']) : '—' ?></td>
+                <td><?= ($row['fields']['last_name'] ?? '') !== '' ? $h($row['fields']['last_name']) : '—' ?></td>
                 <td class="nowrap"><?= $h($row['fields']['date_utc']) ?> <?= $h($row['fields']['time_utc']) ?></td>
                 <td><?= $h($row['fields']['band_mhz']) ?></td>
                 <td><?= $h($row['fields']['mode']) ?></td>

@@ -1062,5 +1062,184 @@ check(
     'Hinweis erscheint wenn alle offenen QSOs durch den Filter ausgeblendet sind'
 );
 
+$combinedNameQso = sampleQso();
+$combinedNameQso['name'] = 'Max Mustermann';
+$combinedFields = Mapping::cardFields($combinedNameQso, $station);
+check(
+    $combinedFields['first_name'] === ''
+    && $combinedFields['last_name'] === ''
+    && $combinedFields['full_name'] === 'Max Mustermann',
+    'Zusammengesetzter Wavelog-Name (COL_NAME) wird nicht in Vor- und Nachname aufgeteilt'
+);
+$separateFields = Mapping::cardFields($combinedNameQso, $station, null, ['first_name' => 'Thomas', 'last_name' => 'Sachs']);
+check(
+    $separateFields['first_name'] === 'Thomas'
+    && $separateFields['last_name'] === 'Sachs',
+    'Getrennte Vor- und Nachnamen werden separat in den Kartenfeldern geführt'
+);
+
+final class LookupHttp implements HttpClient
+{
+    /** @var list<string> */
+    public array $urls = [];
+
+    public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
+    {
+        $this->urls[] = $url;
+        if (str_contains($url, 'callsign=DL1SEP')) {
+            return new HttpResponse(200, json_encode([
+                'data' => [
+                    'callsign' => 'DL1SEP',
+                    'name' => 'Thomas Sachs',
+                    'callbook' => [
+                        'source' => 'QRZ',
+                        'fname' => 'Thomas',
+                        'name_last' => 'Sachs',
+                        'name' => 'Thomas Sachs',
+                    ],
+                ],
+            ], JSON_THROW_ON_ERROR));
+        }
+        if (str_contains($url, 'callsign=DL2COMB')) {
+            return new HttpResponse(200, json_encode([
+                'data' => [
+                    'callsign' => 'DL2COMB',
+                    'name' => 'Erika Musterfrau',
+                    'callbook' => [
+                        'source' => 'HamQTH',
+                        'name' => 'Erika Musterfrau',
+                    ],
+                ],
+            ], JSON_THROW_ON_ERROR));
+        }
+        return new HttpResponse(403, '{"error":{"code":"insufficient_scope","message":"Missing lookup:read"}}');
+    }
+}
+
+$lookupHttp = new LookupHttp();
+$lookupClient = new WavelogClient('https://wavelog.test', 'wl2_test', $lookupHttp);
+$sepLookup = $lookupClient->lookupCallsignNames('DL1SEP');
+check(
+    ($sepLookup['first_name'] ?? '') === 'Thomas'
+    && ($sepLookup['last_name'] ?? '') === 'Sachs'
+    && str_contains($lookupHttp->urls[0] ?? '', '/lookup?')
+    && str_contains($lookupHttp->urls[0] ?? '', 'callsign=DL1SEP')
+    && str_contains($lookupHttp->urls[0] ?? '', 'detail=full')
+    && str_contains($lookupHttp->urls[0] ?? '', 'callbook=true'),
+    'WavelogClient liest Vor- und Nachname aus lookup callbook.fname und callbook.name_last'
+);
+$combLookup = $lookupClient->lookupCallsignNames('DL2COMB');
+check(
+    $combLookup !== null && $combLookup['first_name'] === '' && $combLookup['last_name'] === '',
+    'WavelogClient teilt einen gemeinsamen callbook.name nicht in Vor- und Nachname auf'
+);
+check($lookupClient->lookupCallsignNames('DL3NOPE') === null, 'WavelogClient behandelt fehlenden lookup:read-Scope fehlertolerant');
+
+$qrzContactHttp = new ScriptedCallbookHttp(static function (string $url): string {
+    if (str_contains($url, 'username=')) {
+        return '<QRZDatabase><Session><Key>k123</Key></Session></QRZDatabase>';
+    }
+    return '<QRZDatabase><Meta><name>Ignorieren</name></Meta><Callsign><call>DL1SEP</call><fname>Thomas</fname><name>Sachs</name><email>thomas@example.org</email></Callsign></QRZDatabase>';
+});
+$qrzContactClient = new QslMail\QrzClient('user', 'secret', $qrzContactHttp);
+$qrzContact = $qrzContactClient->lookupContact('DL1SEP');
+check(
+    ($qrzContact['first_name'] ?? '') === 'Thomas'
+    && ($qrzContact['last_name'] ?? '') === 'Sachs'
+    && ($qrzContact['email'] ?? '') === 'thomas@example.org',
+    'QrzClient liest fname, name (Nachname) und email gezielt aus dem Callsign-Element'
+);
+
+$nameDataDir = tempDir();
+$nameConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'http://testserver',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: $nameDataDir,
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$qsoSep = sampleQso();
+$qsoSep['id'] = 401;
+$qsoSep['call'] = 'DL1SEP';
+$qsoSep['name'] = 'Thomas Sachs';
+$qsoSep['email'] = 'dl1sep@example.org';
+$qsoComb = sampleQso();
+$qsoComb['id'] = 402;
+$qsoComb['call'] = 'DL2COMB';
+$qsoComb['name'] = 'Erika Musterfrau';
+$qsoComb['email'] = 'dl2comb@example.org';
+$nameSent = [];
+$nameFake = new FakeWavelog(
+    qsos: [$qsoSep, $qsoComb],
+    callsignLookups: [
+        'DL1SEP' => ['first_name' => 'Thomas', 'last_name' => 'Sachs'],
+        'DL2COMB' => ['first_name' => '', 'last_name' => ''],
+    ],
+);
+$nameApp = new Application(
+    $nameConfig,
+    $nameFake,
+    new SmtpMailer($nameConfig, static function (array $message) use (&$nameSent): void {
+        $nameSent[] = $message;
+    }),
+);
+$namePage = $nameApp->handle('GET', '/');
+check(
+    str_contains($namePage->body, '<th>Vorname</th>')
+    && str_contains($namePage->body, '<th>Nachname</th>')
+    && str_contains($namePage->body, '<td>Thomas</td>')
+    && str_contains($namePage->body, '<td>Sachs</td>')
+    && str_contains($namePage->body, 'Erika Musterfrau')
+    && !str_contains($namePage->body, '<td>Erika</td>')
+    && !str_contains($namePage->body, '<td>Musterfrau</td>'),
+    'Übersicht zeigt Vor- und Nachname getrennt ohne gemeinsame Namen aufzuteilen'
+);
+
+$lookupsAfterFirstLoad = $nameFake->lookupCalls;
+$nameReloaded = new Application(
+    $nameConfig,
+    $nameFake,
+    new SmtpMailer($nameConfig, static function (array $message) use (&$nameSent): void {
+        $nameSent[] = $message;
+    }),
+);
+$nameReloaded->handle('GET', '/');
+check($nameFake->lookupCalls === $lookupsAfterFirstLoad, 'Getrennte Vor- und Nachnamen bleiben lokal gespeichert ohne erneuten Lookup');
+
+$namePreview = $nameReloaded->handle('GET', '/vorschau/401', ['station_id' => '1']);
+check(
+    $namePreview->status === 200
+    && str_contains($namePreview->body, 'Vorname: Thomas')
+    && str_contains($namePreview->body, 'Nachname: Sachs'),
+    'Vorschauseite zeigt Vor- und Nachname getrennt'
+);
+
+$nameSend = $nameReloaded->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['401', '402']]);
+check($nameSend->status === 303 && count($nameSent) === 2, 'Versand mit Vor- und Nachnamen sendet beide Mails');
+check(
+    ($nameSent[0]['first_name'] ?? '') === 'Thomas'
+    && ($nameSent[0]['last_name'] ?? '') === 'Sachs'
+    && str_contains((string) ($nameSent[0]['text'] ?? ''), 'Hallo Thomas (DL1SEP),')
+    && str_contains((string) ($nameSent[0]['text'] ?? ''), 'Hello Thomas (DL1SEP),'),
+    'E-Mail übernimmt Vor- und Nachname und begrüßt mit Vornamen'
+);
+check(
+    ($nameSent[1]['first_name'] ?? '') === ''
+    && ($nameSent[1]['last_name'] ?? '') === ''
+    && str_contains((string) ($nameSent[1]['text'] ?? ''), 'Hallo DL2COMB,'),
+    'E-Mail ohne getrennte Namensfelder bleibt bei der Rufzeichen-Anrede'
+);
+$sendRecordSep = $nameReloaded->store->latestByQso(401);
+$sendRecordComb = $nameReloaded->store->latestByQso(402);
+check(
+    ($sendRecordSep['first_name'] ?? '') === 'Thomas'
+    && ($sendRecordSep['last_name'] ?? '') === 'Sachs'
+    && ($sendRecordComb['first_name'] ?? '') === ''
+    && ($sendRecordComb['last_name'] ?? '') === '',
+    'Versand-Speicher hält Vor- und Nachname in getrennten Spalten'
+);
+
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

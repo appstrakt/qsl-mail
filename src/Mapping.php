@@ -95,7 +95,21 @@ final class Mapping
         return is_string($collapsed) ? trim($collapsed) : $text;
     }
 
-    public static function cardFields(array $qso, array $station, ?array $options = null): array
+    /** @return array{first_name:string,last_name:string} */
+    public static function extractSeparateNames(?array $source): array
+    {
+        if ($source === null) {
+            return ['first_name' => '', 'last_name' => ''];
+        }
+        $first = self::text($source['first_name'] ?? ($source['fname'] ?? ''));
+        $last = self::text($source['last_name'] ?? ($source['name_last'] ?? ''));
+        return [
+            'first_name' => $first,
+            'last_name' => $last,
+        ];
+    }
+
+    public static function cardFields(array $qso, array $station, ?array $options = null, ?array $contact = null): array
     {
         [$dateUtc, $timeUtc] = self::parseQsoDatetime($qso['qso_date'] ?? '');
         $received = self::qslAlreadyReceived($qso);
@@ -103,8 +117,15 @@ final class Mapping
         $pseQsl = ($options !== null && isset($options['pse_qsl'])) ? (bool) $options['pse_qsl'] : !$received;
         $tnxQsl = ($options !== null && isset($options['tnx_qsl'])) ? (bool) $options['tnx_qsl'] : $received;
         $comment = ($options !== null && isset($options['comment'])) ? self::normalizeComment($options['comment']) : '';
+        $qsoNames = self::extractSeparateNames($qso);
+        $contactNames = self::extractSeparateNames($contact);
+        $firstName = $contactNames['first_name'] !== '' ? $contactNames['first_name'] : $qsoNames['first_name'];
+        $lastName = $contactNames['last_name'] !== '' ? $contactNames['last_name'] : $qsoNames['last_name'];
         return [
             'to_radio' => strtoupper(self::text($qso['call'] ?? '')),
+            'first_name' => $firstName,
+            'last_name' => $lastName,
+            'full_name' => self::text($qso['name'] ?? ''),
             'via' => self::text($qso['qsl_via'] ?? ''),
             'date_utc' => $dateUtc,
             'time_utc' => $timeUtc,

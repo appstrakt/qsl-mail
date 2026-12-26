@@ -24,6 +24,13 @@ $cardUrl = $basePath . '/vorschau/' . (int) ($qso['id'] ?? 0) . '/karte?station_
   <main class="preview-page">
     <section class="panel">
       <h2>Karte für <?= $h($fields['to_radio'] ?? '') ?></h2>
+      <?php if (($fields['first_name'] ?? '') !== '' || ($fields['last_name'] ?? '') !== ''): ?>
+      <p class="muted">
+        <?php if (($fields['first_name'] ?? '') !== ''): ?>Vorname: <?= $h($fields['first_name']) ?><?php endif; ?>
+        <?php if (($fields['first_name'] ?? '') !== '' && ($fields['last_name'] ?? '') !== ''): ?> &middot; <?php endif; ?>
+        <?php if (($fields['last_name'] ?? '') !== ''): ?>Nachname: <?= $h($fields['last_name']) ?><?php endif; ?>
+      </p>
+      <?php endif; ?>
       <p class="muted">
         <?= $h($formatLabel) ?> &middot; <?= $h($fields['date_utc'] ?? '') ?> <?= $h($fields['time_utc'] ?? '') ?> UTC
         <?php if (!empty($fields['band_mhz'])): ?> &middot; <?= $h($fields['band_mhz']) ?> MHz<?php endif; ?>

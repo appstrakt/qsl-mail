@@ -16,6 +16,10 @@ final class Application
     private $hamqthLookup;
     private ?QrzClient $qrzClient = null;
     private ?HamQthClient $hamqthClient = null;
+    /** @var array<string, array{email:?string,first_name:string,last_name:string}> */
+    private array $qrzContacts = [];
+    /** @var array<string, array{first_name:string,last_name:string,transient_error:bool}|null> */
+    private array $wavelogNameLookups = [];
     private bool $callbookFailed = false;
     private bool $lookupFailed = false;
 
@@ -37,7 +41,13 @@ final class Application
         }
         if ($qrzLookup === null && $config->qrzConfigured()) {
             $this->qrzClient = new QrzClient($config->qrzUsername, $config->qrzPassword);
-            $qrzLookup = [$this->qrzClient, 'lookupEmail'];
+            $qrzLookup = function (string $callsign): ?string {
+                $contact = $this->qrzClient?->lookupContact($callsign);
+                if ($contact !== null) {
+                    $this->qrzContacts[strtoupper(trim($callsign))] = $contact;
+                }
+                return $contact['email'] ?? null;
+            };
         }
         if ($hamqthLookup === null && $config->hamqthConfigured()) {
             $this->hamqthClient = new HamQthClient($config->hamqthUsername, $config->hamqthPassword);
@@ -325,13 +335,14 @@ final class Application
             if ($emailPending) {
                 $pending = true;
             }
+            $contact = $this->resolveContactNames($qso, true, $deadline);
             $rows[] = [
                 'qso' => $qso,
                 'email' => $email,
                 'email_source' => $source,
                 'email_pending' => $emailPending,
                 'send' => $this->store->latestByQso((int) $qso['id']),
-                'fields' => $this->cardFieldsFor($qso, $station),
+                'fields' => $this->cardFieldsFor($qso, $station, $contact),
             ];
         }
         if ($pending) {
@@ -379,10 +390,11 @@ final class Application
         $station = $client->getStation($stationId);
         $qso = $client->getQso($qsoId);
         $designPath = $this->store->designPath($stationId, $this->config->defaultDesign);
+        $contact = $this->resolveContactNames($qso, true, null);
         return Response::html($this->render('preview', [
             'station' => $station,
             'qso' => $qso,
-            'fields' => $this->cardFieldsFor($qso, $station),
+            'fields' => $this->cardFieldsFor($qso, $station, $contact),
             'design_portrait' => Cards::isPortrait($designPath),
         ]));
     }
@@ -449,7 +461,9 @@ final class Application
                     $skipped[] = $call;
                     continue;
                 }
-                $png = Cards::render($design, $this->cardFieldsFor($qso, $station));
+                $contact = $this->resolveContactNames($qso, true, null);
+                $fields = $this->cardFieldsFor($qso, $station, $contact);
+                $png = Cards::render($design, $fields);
                 $record = $this->store->createSend(
                     (int) $qso['id'],
                     $stationId,
@@ -458,6 +472,8 @@ final class Application
                     $source,
                     $png,
                     $qso,
+                    $fields['first_name'],
+                    $fields['last_name'],
                 );
                 $confirmUrl = $this->config->publicBaseUrl . '/bestaetigen/' . $record['token'];
                 $message = SmtpMailer::build(
@@ -467,6 +483,8 @@ final class Application
                     $call,
                     $confirmUrl,
                     $png,
+                    $fields['first_name'],
+                    $fields['last_name'],
                 );
                 $this->mailer?->send($message);
                 $client->patchQso((int) $qso['id'], [
@@ -691,11 +709,89 @@ final class Application
         return [$email, $source];
     }
 
-    private function cardFieldsFor(array $qso, array $station): array
+    private function cardFieldsFor(array $qso, array $station, ?array $contact = null): array
     {
         $qsoId = (int) ($qso['id'] ?? 0);
         $options = $qsoId > 0 ? $this->store->cardOptions($qsoId) : null;
-        return Mapping::cardFields($qso, $station, $options);
+        if ($contact === null && $qsoId > 0) {
+            $contact = $this->store->contactNames($qsoId);
+        }
+        return Mapping::cardFields($qso, $station, $options, $contact);
+    }
+
+    /** @return array{first_name:string,last_name:string} */
+    private function resolveContactNames(array $qso, bool $allowLookup = true, ?float $deadline = null): array
+    {
+        $direct = Mapping::extractSeparateNames($qso);
+        if ($direct['first_name'] !== '' || $direct['last_name'] !== '') {
+            return $direct;
+        }
+        $qsoId = (int) ($qso['id'] ?? 0);
+        if ($qsoId > 0) {
+            $cached = $this->store->contactNames($qsoId);
+            if ($cached !== null) {
+                return [
+                    'first_name' => $cached['first_name'],
+                    'last_name' => $cached['last_name'],
+                ];
+            }
+        }
+        $callsign = strtoupper(Mapping::text($qso['call'] ?? ''));
+        if (!$allowLookup || $callsign === '') {
+            return ['first_name' => '', 'last_name' => ''];
+        }
+        if ($deadline !== null && ($deadline - microtime(true)) < 0.2) {
+            return ['first_name' => '', 'last_name' => ''];
+        }
+        $timeout = $deadline !== null ? min(20.0, max(0.5, $deadline - microtime(true))) : null;
+        if (array_key_exists($callsign, $this->wavelogNameLookups)) {
+            $wavelogResult = $this->wavelogNameLookups[$callsign];
+        } else {
+            $wavelogResult = $this->wavelog?->lookupCallsignNames($callsign, $timeout);
+            if ($wavelogResult === null || empty($wavelogResult['transient_error'])) {
+                $this->wavelogNameLookups[$callsign] = $wavelogResult;
+            }
+        }
+        if ($wavelogResult !== null && empty($wavelogResult['transient_error'])) {
+            $firstName = $wavelogResult['first_name'];
+            $lastName = $wavelogResult['last_name'];
+            if ($firstName !== '' || $lastName !== '') {
+                if ($qsoId > 0) {
+                    $this->store->saveContactNames($qsoId, $callsign, $firstName, $lastName, 'wavelog');
+                }
+                return ['first_name' => $firstName, 'last_name' => $lastName];
+            }
+            if ($this->qrzClient === null) {
+                if ($qsoId > 0) {
+                    $this->store->saveContactNames($qsoId, $callsign, '', '', 'wavelog');
+                }
+                return ['first_name' => '', 'last_name' => ''];
+            }
+        }
+        if ($this->qrzClient !== null) {
+            $contact = $this->qrzContacts[$callsign] ?? null;
+            if ($contact === null) {
+                if ($deadline !== null && ($deadline - microtime(true)) < 0.2) {
+                    return ['first_name' => '', 'last_name' => ''];
+                }
+                try {
+                    $this->qrzClient->setTimeout($timeout);
+                    $contact = $this->qrzClient->lookupContact($callsign);
+                    if ($contact !== null) {
+                        $this->qrzContacts[$callsign] = $contact;
+                    }
+                } catch (\Throwable) {
+                    return ['first_name' => '', 'last_name' => ''];
+                }
+            }
+            $firstName = Mapping::text($contact['first_name'] ?? '');
+            $lastName = Mapping::text($contact['last_name'] ?? '');
+            if ($qsoId > 0) {
+                $this->store->saveContactNames($qsoId, $callsign, $firstName, $lastName, 'qrz');
+            }
+            return ['first_name' => $firstName, 'last_name' => $lastName];
+        }
+        return ['first_name' => '', 'last_name' => ''];
     }
 
     private function persistPostedCardOptions(array $post): int

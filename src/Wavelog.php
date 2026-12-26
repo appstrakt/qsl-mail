@@ -29,6 +29,12 @@ interface WavelogApi
         ?string $qsoUntil = null,
     ): array;
     public function confirmationListTruncated(): bool;
+    /**
+     * Looks up separate contact fields via GET /api/v2/lookup?callsign=...&detail=full&callbook=true.
+     *
+     * @return array{first_name:string,last_name:string,transient_error:bool}|null
+     */
+    public function lookupCallsignNames(string $callsign, ?float $timeout = null): ?array;
     public function getQso(int $qsoId): array;
     public function patchQso(int $qsoId, array $fields): array;
 }
@@ -42,6 +48,7 @@ final class WavelogClient implements WavelogApi
     private ?string $apiPrefix = null;
     private bool $qsoListTruncated = false;
     private bool $confirmationListTruncated = false;
+    private bool $lookupForbidden = false;
     /** @var callable():float */
     private $clock;
 
@@ -278,6 +285,55 @@ final class WavelogClient implements WavelogApi
             $page++;
         }
         return $byQso;
+    }
+
+    /** @return array{first_name:string,last_name:string,transient_error:bool}|null */
+    public function lookupCallsignNames(string $callsign, ?float $timeout = null): ?array
+    {
+        if ($this->lookupForbidden) {
+            return null;
+        }
+        $call = strtoupper(trim($callsign));
+        if ($call === '') {
+            return null;
+        }
+        try {
+            $payload = $this->request('GET', 'lookup', [
+                'callsign' => $call,
+                'detail' => 'full',
+                'callbook' => 'true',
+            ], timeout: $timeout);
+        } catch (WavelogError $exc) {
+            if ($exc->statusCode === 403) {
+                $this->lookupForbidden = true;
+                return null;
+            }
+            if ($exc->statusCode === 404) {
+                return null;
+            }
+            return [
+                'first_name' => '',
+                'last_name' => '',
+                'transient_error' => true,
+            ];
+        }
+        $data = is_array($payload['data'] ?? null) ? $payload['data'] : $payload;
+        $callbook = is_array($data['callbook'] ?? null) ? $data['callbook'] : [];
+        $names = Mapping::extractSeparateNames($callbook);
+        if ($names['first_name'] === '' && $names['last_name'] === '') {
+            $names = Mapping::extractSeparateNames($data);
+        }
+        $cbError = strtolower(trim((string) ($callbook['error'] ?? '')));
+        $transientError = $cbError !== ''
+            && $names['first_name'] === ''
+            && $names['last_name'] === ''
+            && !str_contains($cbError, 'not found')
+            && !str_contains($cbError, 'not configured');
+        return [
+            'first_name' => $names['first_name'],
+            'last_name' => $names['last_name'],
+            'transient_error' => $transientError,
+        ];
     }
 
     public function getQso(int $qsoId): array
