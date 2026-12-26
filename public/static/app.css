@@ -61,6 +61,8 @@ th, td { text-align: left; padding: 0.5rem 0.45rem; border-bottom: 1px solid var
 th { color: var(--muted); font-weight: 600; white-space: nowrap; }
 .table-wrap { overflow-x: auto; }
 .nowrap { white-space: nowrap; }
+.callsign { font-weight: 700; display: block; }
+.contact-name { font-size: 0.85rem; margin-top: 0.15rem; }
 .card-checks { display: flex; gap: 0.7rem; align-items: center; flex-wrap: nowrap; padding-top: 0.2rem; }
 .inline-check {
   display: inline-flex;

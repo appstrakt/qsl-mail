@@ -1187,14 +1187,16 @@ $nameApp = new Application(
 );
 $namePage = $nameApp->handle('GET', '/');
 check(
-    str_contains($namePage->body, '<th>Vorname</th>')
-    && str_contains($namePage->body, '<th>Nachname</th>')
-    && str_contains($namePage->body, '<td>Thomas</td>')
-    && str_contains($namePage->body, '<td>Sachs</td>')
+    !str_contains($namePage->body, '<th>Vorname</th>')
+    && !str_contains($namePage->body, '<th>Nachname</th>')
+    && str_contains($namePage->body, '<strong class="callsign">DL1SEP</strong>')
+    && str_contains($namePage->body, '<strong class="callsign">DL2COMB</strong>')
+    && str_contains($namePage->body, '<span class="first-name">Thomas</span>')
+    && str_contains($namePage->body, '<span class="last-name">Sachs</span>')
     && str_contains($namePage->body, 'Erika Musterfrau')
-    && !str_contains($namePage->body, '<td>Erika</td>')
-    && !str_contains($namePage->body, '<td>Musterfrau</td>'),
-    'Übersicht zeigt Vor- und Nachname getrennt ohne gemeinsame Namen aufzuteilen'
+    && !str_contains($namePage->body, '<span class="first-name">Erika</span>')
+    && !str_contains($namePage->body, '<span class="last-name">Musterfrau</span>'),
+    'Übersicht zeigt Rufzeichen fett und Namen immer darunter ohne gemeinsame Namen aufzuteilen'
 );
 
 $lookupsAfterFirstLoad = $nameFake->lookupCalls;

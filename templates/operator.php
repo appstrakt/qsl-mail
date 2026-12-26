@@ -81,8 +81,6 @@ $assetBase = (string) ($assetBase ?? '');
               <tr>
                 <th></th>
                 <th>Rufzeichen</th>
-                <th>Vorname</th>
-                <th>Nachname</th>
                 <th>Datum / Zeit UTC</th>
                 <th>Band</th>
                 <th>Mode</th>
@@ -104,14 +102,23 @@ $assetBase = (string) ($assetBase ?? '');
                   <input type="checkbox" name="qso_id[]" value="<?= $h($qsoId) ?>" aria-label="<?= $h($row['qso']['call'] ?? '') ?> zum Versand auswählen">
                   <?php endif; ?>
                 </td>
+                <?php
+                $firstName = (string) ($row['fields']['first_name'] ?? '');
+                $lastName = (string) ($row['fields']['last_name'] ?? '');
+                $fullName = (string) ($row['fields']['full_name'] ?? '');
+                ?>
                 <td>
-                  <?= $h($row['qso']['call'] ?? '') ?>
-                  <?php if (($row['fields']['first_name'] ?? '') === '' && ($row['fields']['last_name'] ?? '') === '' && !empty($row['fields']['full_name'])): ?>
-                  <div class="muted"><?= $h($row['fields']['full_name']) ?></div>
+                  <strong class="callsign"><?= $h($row['qso']['call'] ?? '') ?></strong>
+                  <?php if ($firstName !== '' || $lastName !== ''): ?>
+                  <div class="muted contact-name">
+                    <?php if ($firstName !== ''): ?><span class="first-name"><?= $h($firstName) ?></span><?php endif; ?>
+                    <?php if ($firstName !== '' && $lastName !== ''): ?> <?php endif; ?>
+                    <?php if ($lastName !== ''): ?><span class="last-name"><?= $h($lastName) ?></span><?php endif; ?>
+                  </div>
+                  <?php elseif ($fullName !== ''): ?>
+                  <div class="muted contact-name"><?= $h($fullName) ?></div>
                   <?php endif; ?>
                 </td>
-                <td><?= ($row['fields']['first_name'] ?? '') !== '' ? $h($row['fields']['first_name']) : '—' ?></td>
-                <td><?= ($row['fields']['last_name'] ?? '') !== '' ? $h($row['fields']['last_name']) : '—' ?></td>
                 <td class="nowrap"><?= $h($row['fields']['date_utc']) ?> <?= $h($row['fields']['time_utc']) ?></td>
                 <td><?= $h($row['fields']['band_mhz']) ?></td>
                 <td><?= $h($row['fields']['mode']) ?></td>
