@@ -58,6 +58,20 @@ $assetBase = (string) ($assetBase ?? '');
     <section class="panel">
       <h2>Offene QSOs</h2>
       <p class="muted">Angezeigt werden Verbindungen, deren Papier-QSL noch nicht gesendet und nicht ignoriert ist.</p>
+      <form method="get" action="<?= $h($basePath) ?>/" class="filter-bar">
+        <input type="hidden" name="station_id" value="<?= $h($station['id']) ?>">
+        <input type="hidden" name="filter_submitted" value="1">
+        <label class="inline-check filter-toggle">
+          <input type="checkbox" name="hide_electronic" value="1"<?= !empty($hide_electronic) ? ' checked' : '' ?> onchange="this.form.submit()">
+          Bereits elektronisch bestätigte QSOs ausblenden (LoTW, eQSL, Club Log, QRZ)
+        </label>
+        <noscript><button type="submit" class="secondary">Filter anwenden</button></noscript>
+        <?php if (!empty($hide_electronic)): ?>
+          <span class="filter-badge">
+            <?= (int) ($hidden_electronic_count ?? 0) ?> elektronisch bestätigt ausgeblendet
+          </span>
+        <?php endif; ?>
+      </form>
       <?php if (!empty($rows)): ?>
       <form method="post" action="<?= $h($basePath) ?>/senden" id="qso-form" data-save-url="<?= $h($basePath) ?>/kartenfelder">
         <input type="hidden" name="station_id" value="<?= $h($station['id']) ?>">
@@ -260,7 +274,11 @@ $assetBase = (string) ($assetBase ?? '');
       })();
       </script>
       <?php else: ?>
+      <?php if (!empty($hide_electronic) && !empty($hidden_electronic_count)): ?>
+      <p>Alle offenen QSOs dieser Station sind durch den Filter ausgeblendet (<?= (int) $hidden_electronic_count ?> bereits elektronisch bestätigt).</p>
+      <?php else: ?>
       <p>Für diese Station gibt es keine offenen QSL-Karten.</p>
+      <?php endif; ?>
       <?php endif; ?>
     </section>
     <?php endif; ?>

@@ -57,6 +57,33 @@ final class Store
                 updated_at TEXT NOT NULL
             )'
         );
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )'
+        );
+    }
+
+    public function getSetting(string $key, ?string $default = null): ?string
+    {
+        $stmt = $this->pdo->prepare('SELECT value FROM settings WHERE key = ?');
+        $stmt->execute([$key]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? $default : (string) $row['value'];
+    }
+
+    public function setSetting(string $key, string $value): void
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO settings (key, value, updated_at)
+             VALUES (?, ?, ?)
+             ON CONFLICT(key) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at'
+        );
+        $stmt->execute([$key, $value, gmdate('c')]);
     }
 
     public function cardOptions(int $qsoId): ?array

@@ -837,5 +837,230 @@ check(
     'Bestätigungskarte entspricht exakt dem versendeten E-Mail-Anhang'
 );
 
+check(
+    Selection::normalizeConfirmationType('LoTW') === 'lotw'
+    && Selection::normalizeConfirmationType('eQSL') === 'eqsl'
+    && Selection::normalizeConfirmationType('Clublog') === 'clublog'
+    && Selection::normalizeConfirmationType('QRZ.com') === 'qrz'
+    && Selection::normalizeConfirmationType('QSL Card') === null,
+    'Elektronische Bestätigungstypen erkennen LoTW, eQSL, Clublog und QRZ.com, aber keine Papier-QSL'
+);
+$filteredSelection = Selection::excludeElectronicallyConfirmed(
+    [
+        ['id' => 1, 'call' => 'DL1OPEN', 'qsl_rcvd' => 'N'],
+        ['id' => 2, 'call' => 'DL2LOTW', 'qsl_rcvd' => 'N'],
+        ['id' => 3, 'call' => 'DL3EQSL', 'eqsl_qsl_rcvd' => 'Y'],
+        ['id' => 4, 'call' => 'DL4CLUB', 'clublog_qso_download_status' => 'Y'],
+        ['id' => 5, 'call' => 'DL5QRZ', 'qrzcom_qso_download_status' => 'Y'],
+        ['id' => 6, 'call' => 'DL6PAPER', 'qsl_rcvd' => 'Y'],
+    ],
+    [2 => ['lotw']],
+);
+check(
+    array_column($filteredSelection, 'id') === [1, 6],
+    'Selection blendet LoTW, eQSL, Club Log und QRZ aus und behält offene sowie Papier-QSL'
+);
+
+final class ConfirmationHttp implements HttpClient
+{
+    /** @var list<string> */
+    public array $urls = [];
+
+    public function __construct(private bool $forbidConfirmation = false)
+    {
+    }
+
+    public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
+    {
+        $this->urls[] = $url;
+        if (str_contains($url, '/confirmation')) {
+            if ($this->forbidConfirmation) {
+                return new HttpResponse(403, '{"error":{"code":"insufficient_scope","message":"Missing confirmation:read"}}');
+            }
+            if (str_contains($url, 'page=1')) {
+                return new HttpResponse(200, json_encode([
+                    'data' => [
+                        ['qso_id' => 201, 'type' => 'LoTW'],
+                        ['qso_id' => 202, 'type' => 'eQSL'],
+                        ['qso_id' => 206, 'type' => 'QSL Card'],
+                    ],
+                    'meta' => ['has_more' => true],
+                ], JSON_THROW_ON_ERROR));
+            }
+            return new HttpResponse(200, json_encode([
+                'data' => [
+                    ['qso_id' => 203, 'type' => 'Clublog'],
+                    ['qso_id' => 204, 'type' => 'QRZ.com'],
+                ],
+                'meta' => ['has_more' => false],
+            ], JSON_THROW_ON_ERROR));
+        }
+        if (str_contains($url, '/qso') && str_contains($url, 'qsl_filter=')) {
+            return new HttpResponse(200, json_encode([
+                'data' => [
+                    ['id' => 201, 'call' => 'DL2LOTW'],
+                    ['id' => 204, 'call' => 'DL5QRZ'],
+                ],
+                'meta' => ['has_more' => false],
+            ], JSON_THROW_ON_ERROR));
+        }
+        return new HttpResponse(200, '{"data":[]}');
+    }
+}
+
+$confHttp = new ConfirmationHttp(false);
+$confClient = new WavelogClient('https://wavelog.test', 'wl2_test', $confHttp);
+$confMap = $confClient->listElectronicConfirmations(1, Selection::ELECTRONIC_CONFIRMATION_TYPES, '2026-06-01', '2026-06-05');
+check(
+    ($confMap[201] ?? []) === ['lotw']
+    && ($confMap[202] ?? []) === ['eqsl']
+    && ($confMap[203] ?? []) === ['clublog']
+    && ($confMap[204] ?? []) === ['qrz']
+    && !isset($confMap[206])
+    && str_contains($confHttp->urls[0] ?? '', '/confirmation?')
+    && str_contains($confHttp->urls[0] ?? '', 'type=lotw%2Ceqsl%2Cclublog%2Cqrz')
+    && str_contains($confHttp->urls[0] ?? '', 'qso_since=2026-06-01')
+    && str_contains($confHttp->urls[0] ?? '', 'qso_until=2026-06-05'),
+    'WavelogClient liest elektronische Bestätigungen über /api/v2/confirmation'
+);
+
+$fallbackHttp = new ConfirmationHttp(true);
+$fallbackClient = new WavelogClient('https://wavelog.test', 'wl2_test', $fallbackHttp);
+$fallbackMap = $fallbackClient->listElectronicConfirmations(1, Selection::ELECTRONIC_CONFIRMATION_TYPES, '2026-06-01', '2026-06-05');
+check(
+    isset($fallbackMap[201], $fallbackMap[204])
+    && str_contains($fallbackHttp->urls[1] ?? '', '/qso?')
+    && str_contains($fallbackHttp->urls[1] ?? '', 'qsl_filter=lotw%2Ceqsl%2Cclublog%2Cqrz'),
+    'WavelogClient fällt bei 403 auf /api/v2/qso?qsl_filter=lotw,eqsl,clublog,qrz zurück'
+);
+
+$filterDataDir = tempDir();
+$filterConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'http://testserver',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: $filterDataDir,
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$makeFilterQso = static function (int $id, string $call, string $qslRcvd = 'N'): array {
+    $qso = sampleQso();
+    $qso['id'] = $id;
+    $qso['call'] = $call;
+    $qso['qsl_rcvd'] = $qslRcvd;
+    $qso['email'] = strtolower($call) . '@example.org';
+    return $qso;
+};
+$filterQsos = [
+    $makeFilterQso(201, 'DL1OPEN'),
+    $makeFilterQso(202, 'DL2LOTW'),
+    $makeFilterQso(203, 'DL3EQSL'),
+    $makeFilterQso(204, 'DL4CLUB'),
+    $makeFilterQso(205, 'DL5QRZ'),
+    $makeFilterQso(206, 'DL6PAPER', 'Y'),
+];
+$filterFake = new FakeWavelog(
+    qsos: $filterQsos,
+    confirmations: [
+        202 => ['LoTW'],
+        203 => ['eQSL'],
+        204 => ['Clublog'],
+        205 => ['QRZ.com'],
+        206 => ['QSL Card'],
+    ],
+);
+$filterApp = new Application(
+    $filterConfig,
+    $filterFake,
+    new SmtpMailer($filterConfig, static function (array $message): void {
+    }),
+);
+$filterOffPage = $filterApp->handle('GET', '/');
+check(
+    str_contains($filterOffPage->body, 'DL1OPEN')
+    && str_contains($filterOffPage->body, 'DL2LOTW')
+    && str_contains($filterOffPage->body, 'DL3EQSL')
+    && str_contains($filterOffPage->body, 'DL4CLUB')
+    && str_contains($filterOffPage->body, 'DL5QRZ')
+    && str_contains($filterOffPage->body, 'DL6PAPER')
+    && $filterFake->confirmationCalls === 0,
+    'Ohne Filter zeigt die Übersicht alle offenen QSOs ohne Zusatzabfrage'
+);
+
+$filterApp->store->saveCardOptions(202, true, true, 'Bleibt gespeichert');
+$filterOnPage = $filterApp->handle('GET', '/', ['station_id' => '1', 'filter_submitted' => '1', 'hide_electronic' => '1']);
+check(
+    str_contains($filterOnPage->body, 'DL1OPEN')
+    && str_contains($filterOnPage->body, 'DL6PAPER')
+    && !str_contains($filterOnPage->body, 'DL2LOTW')
+    && !str_contains($filterOnPage->body, 'DL3EQSL')
+    && !str_contains($filterOnPage->body, 'DL4CLUB')
+    && !str_contains($filterOnPage->body, 'DL5QRZ')
+    && str_contains($filterOnPage->body, 'name="hide_electronic" value="1" checked')
+    && str_contains($filterOnPage->body, '4 elektronisch bestätigt ausgeblendet')
+    && $filterFake->patches === []
+    && count($filterFake->qsos) === 6,
+    'Filter blendet LoTW, eQSL, Club Log und QRZ aus ohne QSOs zu löschen oder Status zu ändern'
+);
+
+$filterSaveFields = $filterApp->handle('POST', '/kartenfelder', [], [
+    'station_id' => '1',
+    'card_present' => ['201' => '1'],
+    'pse_qsl' => ['201' => '1'],
+    'tnx_qsl' => ['201' => '1'],
+    'comment' => ['201' => 'Trotz Filter gespeichert'],
+]);
+check($filterSaveFields->status === 303, 'Kartenfelder lassen sich bei aktivem Filter speichern');
+
+$filterReloadedApp = new Application(
+    $filterConfig,
+    $filterFake,
+    new SmtpMailer($filterConfig, static function (array $message): void {
+    }),
+);
+$filterReloadedPage = $filterReloadedApp->handle('GET', '/');
+check(
+    str_contains($filterReloadedPage->body, 'name="hide_electronic" value="1" checked')
+    && str_contains($filterReloadedPage->body, 'DL1OPEN')
+    && !str_contains($filterReloadedPage->body, 'DL2LOTW')
+    && str_contains($filterReloadedPage->body, 'name="pse_qsl[201]" value="1" checked')
+    && str_contains($filterReloadedPage->body, 'name="tnx_qsl[201]" value="1" checked')
+    && str_contains($filterReloadedPage->body, 'name="comment[201]" value="Trotz Filter gespeichert"'),
+    'Filtereinstellung sowie PSE/TNX-Häkchen und Kommentar bleiben beim Neuladen erhalten'
+);
+
+$filterDisablePage = $filterReloadedApp->handle('GET', '/', ['station_id' => '1', 'filter_submitted' => '1']);
+check(
+    str_contains($filterDisablePage->body, 'DL2LOTW')
+    && str_contains($filterDisablePage->body, 'name="comment[202]" value="Bleibt gespeichert"')
+    && str_contains($filterDisablePage->body, 'name="hide_electronic" value="1" onchange='),
+    'Abschalten des Filters blendet alle QSOs mitsamt gespeicherter Kartenfelder wieder ein'
+);
+
+$allConfirmedFake = new FakeWavelog(
+    qsos: [$makeFilterQso(301, 'DL9ONLY')],
+    confirmations: [301 => ['LoTW']],
+);
+$allConfirmedApp = new Application(
+    new Config(
+        wavelogUrl: 'https://wavelog.test',
+        wavelogToken: 'wl2_test',
+        publicBaseUrl: 'http://testserver',
+        smtpHost: 'smtp.test',
+        smtpFrom: 'qsl@example.org',
+        dataDir: tempDir(),
+        defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    ),
+    $allConfirmedFake,
+    new SmtpMailer($filterConfig, static function (array $message): void {
+    }),
+);
+$allHiddenPage = $allConfirmedApp->handle('GET', '/', ['station_id' => '1', 'filter_submitted' => '1', 'hide_electronic' => '1']);
+check(
+    str_contains($allHiddenPage->body, 'Alle offenen QSOs dieser Station sind durch den Filter ausgeblendet (1 bereits elektronisch bestätigt).'),
+    'Hinweis erscheint wenn alle offenen QSOs durch den Filter ausgeblendet sind'
+);
+
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

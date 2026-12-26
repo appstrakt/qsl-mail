@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace QslMail\Tests;
 
+use QslMail\Selection;
 use QslMail\WavelogApi;
 use QslMail\WavelogError;
 
@@ -11,8 +12,11 @@ final class FakeWavelog implements WavelogApi
     public array $stations;
     public array $qsos = [];
     public array $patches = [];
+    /** @var array<int, list<string>> */
+    public array $confirmations = [];
+    public int $confirmationCalls = 0;
 
-    public function __construct(?array $stations = null, array $qsos = [], bool $supported = true)
+    public function __construct(?array $stations = null, array $qsos = [], bool $supported = true, array $confirmations = [])
     {
         $this->stations = $stations ?? [[
             'id' => 1,
@@ -30,6 +34,7 @@ final class FakeWavelog implements WavelogApi
         foreach ($qsos as $qso) {
             $this->qsos[(int) $qso['id']] = $qso;
         }
+        $this->confirmations = $confirmations;
     }
 
     public function listStations(): array
@@ -69,6 +74,43 @@ final class FakeWavelog implements WavelogApi
     }
 
     public function qsoListTruncated(): bool
+    {
+        return false;
+    }
+
+    public function listElectronicConfirmations(
+        int $stationId,
+        array $types = Selection::ELECTRONIC_CONFIRMATION_TYPES,
+        ?string $qsoSince = null,
+        ?string $qsoUntil = null,
+    ): array {
+        $this->confirmationCalls++;
+        $allowed = array_flip($types);
+        $result = [];
+        foreach ($this->qsos as $id => $qso) {
+            if ((int) ($qso['station_id'] ?? 1) !== $stationId) {
+                continue;
+            }
+            $matched = [];
+            foreach ($this->confirmations[$id] ?? [] as $rawType) {
+                $norm = Selection::normalizeConfirmationType((string) $rawType);
+                if ($norm !== null && isset($allowed[$norm])) {
+                    $matched[$norm] = true;
+                }
+            }
+            foreach (Selection::ELECTRONIC_CONFIRMATION_FIELDS as $type => $field) {
+                if (isset($allowed[$type]) && strtoupper(trim((string) ($qso[$field] ?? ''))) === 'Y') {
+                    $matched[$type] = true;
+                }
+            }
+            if ($matched !== []) {
+                $result[$id] = array_keys($matched);
+            }
+        }
+        return $result;
+    }
+
+    public function confirmationListTruncated(): bool
     {
         return false;
     }

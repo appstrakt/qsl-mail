@@ -18,6 +18,17 @@ interface WavelogApi
     public function ensureSupportedVersion(?array $stations = null): void;
     public function listQsos(int $stationId): array;
     public function qsoListTruncated(): bool;
+    /**
+     * @param list<string> $types
+     * @return array<int, list<string>>
+     */
+    public function listElectronicConfirmations(
+        int $stationId,
+        array $types = Selection::ELECTRONIC_CONFIRMATION_TYPES,
+        ?string $qsoSince = null,
+        ?string $qsoUntil = null,
+    ): array;
+    public function confirmationListTruncated(): bool;
     public function getQso(int $qsoId): array;
     public function patchQso(int $qsoId, array $fields): array;
 }
@@ -30,6 +41,7 @@ final class WavelogClient implements WavelogApi
 
     private ?string $apiPrefix = null;
     private bool $qsoListTruncated = false;
+    private bool $confirmationListTruncated = false;
     /** @var callable():float */
     private $clock;
 
@@ -48,6 +60,11 @@ final class WavelogClient implements WavelogApi
     public function qsoListTruncated(): bool
     {
         return $this->qsoListTruncated;
+    }
+
+    public function confirmationListTruncated(): bool
+    {
+        return $this->confirmationListTruncated;
     }
 
     public function listStations(): array
@@ -111,6 +128,156 @@ final class WavelogClient implements WavelogApi
             $page++;
         }
         return $rows;
+    }
+
+    /**
+     * @param list<string> $types
+     * @return array<int, list<string>>
+     */
+    public function listElectronicConfirmations(
+        int $stationId,
+        array $types = Selection::ELECTRONIC_CONFIRMATION_TYPES,
+        ?string $qsoSince = null,
+        ?string $qsoUntil = null,
+    ): array {
+        $this->confirmationListTruncated = false;
+        $allowed = array_values(array_intersect(
+            array_map(static fn(string $item): string => strtolower(trim($item)), $types),
+            Selection::ELECTRONIC_CONFIRMATION_TYPES,
+        ));
+        if ($allowed === []) {
+            return [];
+        }
+        try {
+            return $this->fetchConfirmationsEndpoint($stationId, $allowed, $qsoSince, $qsoUntil);
+        } catch (WavelogError $exc) {
+            if ($exc->statusCode === 403 || $exc->statusCode === 404) {
+                return $this->fetchFilteredQsoConfirmations($stationId, $allowed, $qsoSince, $qsoUntil);
+            }
+            throw $exc;
+        }
+    }
+
+    /**
+     * @param list<string> $types
+     * @return array<int, list<string>>
+     */
+    private function fetchConfirmationsEndpoint(
+        int $stationId,
+        array $types,
+        ?string $qsoSince,
+        ?string $qsoUntil,
+    ): array {
+        $byQso = [];
+        $page = 1;
+        $started = ($this->clock)();
+        while (true) {
+            if ($page > $this->maxQsoPages) {
+                $this->confirmationListTruncated = true;
+                break;
+            }
+            $remaining = $this->qsoListSeconds - (($this->clock)() - $started);
+            if ($remaining < 0.5) {
+                $this->confirmationListTruncated = true;
+                break;
+            }
+            $params = [
+                'station_id' => $stationId,
+                'type' => implode(',', $types),
+                'page' => $page,
+                'per_page' => 1000,
+            ];
+            if ($qsoSince !== null && $qsoSince !== '') {
+                $params['qso_since'] = $qsoSince;
+            }
+            if ($qsoUntil !== null && $qsoUntil !== '') {
+                $params['qso_until'] = $qsoUntil;
+            }
+            $payload = $this->request('GET', 'confirmation', $params, timeout: min(20.0, $remaining));
+            $chunk = $payload['data'] ?? [];
+            if (is_array($chunk)) {
+                foreach ($chunk as $row) {
+                    if (!is_array($row)) {
+                        continue;
+                    }
+                    $qsoId = (int) ($row['qso_id'] ?? 0);
+                    $type = Selection::normalizeConfirmationType((string) ($row['type'] ?? ''));
+                    if ($qsoId > 0 && $type !== null && in_array($type, $types, true)) {
+                        $byQso[$qsoId][$type] = true;
+                    }
+                }
+            }
+            $meta = $payload['meta'] ?? [];
+            if (empty($meta['has_more'])) {
+                break;
+            }
+            $page++;
+        }
+        $result = [];
+        foreach ($byQso as $qsoId => $set) {
+            $result[$qsoId] = array_keys($set);
+        }
+        return $result;
+    }
+
+    /**
+     * Fallback via GET /api/v2/qso?qsl_filter=lotw,eqsl,clublog,qrz when a token lacks confirmation:read.
+     *
+     * @param list<string> $types
+     * @return array<int, list<string>>
+     */
+    private function fetchFilteredQsoConfirmations(
+        int $stationId,
+        array $types,
+        ?string $qsoSince,
+        ?string $qsoUntil,
+    ): array {
+        $this->confirmationListTruncated = false;
+        $byQso = [];
+        $page = 1;
+        $started = ($this->clock)();
+        while (true) {
+            if ($page > $this->maxQsoPages) {
+                $this->confirmationListTruncated = true;
+                break;
+            }
+            $remaining = $this->qsoListSeconds - (($this->clock)() - $started);
+            if ($remaining < 0.5) {
+                $this->confirmationListTruncated = true;
+                break;
+            }
+            $params = [
+                'station_id' => $stationId,
+                'qsl_filter' => implode(',', $types),
+                'page' => $page,
+                'per_page' => 500,
+            ];
+            if ($qsoSince !== null && $qsoSince !== '') {
+                $params['qso_since'] = $qsoSince;
+            }
+            if ($qsoUntil !== null && $qsoUntil !== '') {
+                $params['qso_until'] = $qsoUntil;
+            }
+            $payload = $this->request('GET', 'qso', $params, timeout: min(20.0, $remaining));
+            $chunk = $payload['data'] ?? [];
+            if (is_array($chunk)) {
+                foreach ($chunk as $row) {
+                    if (!is_array($row)) {
+                        continue;
+                    }
+                    $qsoId = (int) ($row['id'] ?? 0);
+                    if ($qsoId > 0) {
+                        $byQso[$qsoId] = ['electronic'];
+                    }
+                }
+            }
+            $meta = $payload['meta'] ?? [];
+            if (empty($meta['has_more'])) {
+                break;
+            }
+            $page++;
+        }
+        return $byQso;
     }
 
     public function getQso(int $qsoId): array

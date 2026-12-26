@@ -88,6 +88,27 @@ th { color: var(--muted); font-weight: 600; white-space: nowrap; }
 .card-comment:focus { outline: 2px solid var(--navy); outline-offset: 1px; border-color: var(--navy); }
 .save-state { font-size: 0.78rem; min-height: 1em; margin-top: 0.2rem; }
 .actions { align-items: center; gap: 0.75rem; }
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.75rem 0 1rem;
+  padding: 0.65rem 0.85rem;
+  background: #f8f6f0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.filter-toggle { font-size: 0.92rem; font-weight: 500; white-space: normal; }
+.filter-badge {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--navy);
+  background: #e9edf8;
+  border: 1px solid #c6d0ee;
+  border-radius: 999px;
+  padding: 0.2rem 0.65rem;
+}
 .muted { color: var(--muted); }
 .missing { color: var(--bad); font-weight: 600; }
 .preview { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }

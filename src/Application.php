@@ -5,6 +5,8 @@ namespace QslMail;
 
 final class Application
 {
+    private const SETTING_HIDE_ELECTRONIC = 'hide_electronic_confirmed';
+
     public Store $store;
     public string $basePath = '';
     public string $assetBase = '';
@@ -96,6 +98,8 @@ final class Application
                 'error' => $exc->getMessage(),
                 'notice' => null,
                 'design_custom' => false,
+                'hide_electronic' => false,
+                'hidden_electronic_count' => 0,
             ]), 200);
         }
 
@@ -227,8 +231,9 @@ final class Application
         $notice = isset($query['notice']) ? (string) $query['notice'] : null;
         $error = isset($query['error']) ? (string) $query['error'] : null;
         $stationId = isset($query['station_id']) ? (int) $query['station_id'] : null;
+        $hideElectronic = $this->resolveHideElectronicFilter($query);
         try {
-            $context = $this->loadStationContext($stationId);
+            $context = $this->loadStationContext($stationId, $hideElectronic);
         } catch (WavelogError $exc) {
             return Response::html($this->render('operator', [
                 'stations' => [],
@@ -237,6 +242,8 @@ final class Application
                 'error' => $exc->getMessage(),
                 'notice' => $notice,
                 'design_custom' => false,
+                'hide_electronic' => $hideElectronic,
+                'hidden_electronic_count' => 0,
             ]));
         }
         $station = $context['station'];
@@ -250,13 +257,19 @@ final class Application
         return Response::html($this->render('operator', $context));
     }
 
-    private function loadStationContext(?int $stationId): array
+    private function loadStationContext(?int $stationId, bool $hideElectronic = false): array
     {
         $client = $this->requireWavelog();
         $stations = $client->listStations();
         $client->ensureSupportedVersion($stations);
         if ($stations === []) {
-            return ['stations' => [], 'station' => null, 'rows' => []];
+            return [
+                'stations' => [],
+                'station' => null,
+                'rows' => [],
+                'hide_electronic' => $hideElectronic,
+                'hidden_electronic_count' => 0,
+            ];
         }
         if ($stationId === null || $stationId === 0) {
             $active = $stations[0];
@@ -277,15 +290,37 @@ final class Application
         }
         $station ??= $client->getStation($stationId);
         $qsos = $client->listQsos((int) $station['id']);
-        $notice = null;
+        $notes = [];
         if ($client->qsoListTruncated()) {
-            $notice = 'Es wurden nicht alle QSOs geladen, weil das Seitenlimit oder das Zeitlimit erreicht wurde.';
+            $notes[] = 'Es wurden nicht alle QSOs geladen, weil das Seitenlimit oder das Zeitlimit erreicht wurde.';
+        }
+        $openQsos = Selection::selectOpenQsos($qsos);
+        $hiddenElectronicCount = 0;
+        $errors = [];
+        if ($hideElectronic && $openQsos !== []) {
+            [$qsoSince, $qsoUntil] = self::qsoDateRange($openQsos);
+            try {
+                $confirmations = $client->listElectronicConfirmations(
+                    (int) $station['id'],
+                    Selection::ELECTRONIC_CONFIRMATION_TYPES,
+                    $qsoSince,
+                    $qsoUntil,
+                );
+                if ($client->confirmationListTruncated()) {
+                    $notes[] = 'Es wurden nicht alle elektronischen Bestätigungen geladen, weil das Seitenlimit oder das Zeitlimit erreicht wurde.';
+                }
+                $filtered = Selection::excludeElectronicallyConfirmed($openQsos, $confirmations);
+                $hiddenElectronicCount = count($openQsos) - count($filtered);
+                $openQsos = $filtered;
+            } catch (WavelogError $exc) {
+                $errors[] = 'Elektronische Bestätigungen konnten nicht geladen werden: ' . $exc->getMessage();
+            }
         }
         $rows = [];
         $deadline = microtime(true) + $this->callbookBudgetSeconds;
         $pending = false;
         $this->callbookFailed = false;
-        foreach (Selection::selectOpenQsos($qsos) as $qso) {
+        foreach ($openQsos as $qso) {
             [$email, $source, $emailPending] = $this->emailForStartPage($qso, $deadline);
             if ($emailPending) {
                 $pending = true;
@@ -299,14 +334,21 @@ final class Application
                 'fields' => $this->cardFieldsFor($qso, $station),
             ];
         }
-        $error = null;
         if ($pending) {
-            $notice = trim(($notice ? $notice . ' ' : '') . 'Die Adresssuche ist noch nicht für alle QSOs abgeschlossen.');
+            $notes[] = 'Die Adresssuche ist noch nicht für alle QSOs abgeschlossen.';
         }
         if ($this->callbookFailed) {
-            $error = 'Die Adresssuche ist fehlgeschlagen.';
+            $errors[] = 'Die Adresssuche ist fehlgeschlagen.';
         }
-        return ['stations' => $stations, 'station' => $station, 'rows' => $rows, 'notice' => $notice, 'error' => $error];
+        return [
+            'stations' => $stations,
+            'station' => $station,
+            'rows' => $rows,
+            'notice' => $notes === [] ? null : implode(' ', $notes),
+            'error' => $errors === [] ? null : implode(' ', $errors),
+            'hide_electronic' => $hideElectronic,
+            'hidden_electronic_count' => $hiddenElectronicCount,
+        ];
     }
 
     private function replaceDesign(array $post, array $files): Response
@@ -696,6 +738,39 @@ final class Application
             $saved++;
         }
         return $saved;
+    }
+
+    private function resolveHideElectronicFilter(array $query): bool
+    {
+        if (array_key_exists('hide_electronic', $query) || self::toBool($query['filter_submitted'] ?? false)) {
+            $enabled = self::toBool($query['hide_electronic'] ?? false);
+            $this->store->setSetting(self::SETTING_HIDE_ELECTRONIC, $enabled ? '1' : '0');
+            return $enabled;
+        }
+        return self::toBool($this->store->getSetting(self::SETTING_HIDE_ELECTRONIC, '0'));
+    }
+
+    /**
+     * @param list<array<string, mixed>> $qsos
+     * @return array{0:?string,1:?string}
+     */
+    private static function qsoDateRange(array $qsos): array
+    {
+        $min = null;
+        $max = null;
+        foreach ($qsos as $qso) {
+            [$date] = Mapping::parseQsoDatetime($qso['qso_date'] ?? '');
+            if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+                return [null, null];
+            }
+            if ($min === null || $date < $min) {
+                $min = $date;
+            }
+            if ($max === null || $date > $max) {
+                $max = $date;
+            }
+        }
+        return [$min, $max];
     }
 
     private static function toBool(mixed $value): bool
