@@ -5,6 +5,12 @@ namespace QslMail;
 
 final class Cards
 {
+    public const A6_DPI = 300;
+    public const A6_LONG_MM = 148;
+    public const A6_SHORT_MM = 105;
+    public const A6_LONG_PX = 1748;
+    public const A6_SHORT_PX = 1240;
+
     private const TEMPLATE_W = 1536;
     private const TEMPLATE_H = 1024;
     private const FIELD_BOXES = [
@@ -20,21 +26,30 @@ final class Cards
     private const TNX_BOX = [205, 948, 230, 972];
     private const FOOTER_TEXT = [860, 946, 1395, 972];
 
+    /** @return array{0:int,1:int} */
+    public static function a6Dimensions(int $width, int $height): array
+    {
+        return $width >= $height
+            ? [self::A6_LONG_PX, self::A6_SHORT_PX]
+            : [self::A6_SHORT_PX, self::A6_LONG_PX];
+    }
+
     public static function render(string $designPath, array $fields): string
     {
         $raw = file_get_contents($designPath);
         if ($raw === false) {
             throw new \RuntimeException('Kartendesign konnte nicht gelesen werden');
         }
-        $image = imagecreatefromstring($raw);
-        if ($image === false) {
+        $source = imagecreatefromstring($raw);
+        if ($source === false) {
             throw new \RuntimeException('Kartendesign ist kein gültiges Bild');
         }
-        imagealphablending($image, true);
+        $image = self::toA6($source);
         $width = imagesx($image);
         $height = imagesy($image);
+        $scale = min($width / self::TEMPLATE_W, $height / self::TEMPLATE_H);
         $font = self::fontPath();
-        $fontSize = max(14, (int) (22 * $height / self::TEMPLATE_H));
+        $fontSize = max(14, (int) round(22 * $scale));
         $color = imagecolorallocate($image, 12, 28, 92);
 
         foreach (self::FIELD_BOXES as $key => $box) {
@@ -55,7 +70,7 @@ final class Cards
             $footer = self::scaleBox(self::FOOTER_TEXT, $width, $height);
             $fill = imagecolorallocate($image, 252, 249, 246);
             imagefilledrectangle($image, $footer[0], $footer[1], $footer[2], $footer[3], $fill);
-            $footerSize = max(13, (int) (18 * $height / self::TEMPLATE_H));
+            $footerSize = max(13, (int) round(18 * $scale));
             self::drawCentered($image, $footer, implode('  ·  ', $parts), $font, $footerSize, $color);
         }
 
@@ -67,14 +82,48 @@ final class Cards
 
     public static function toPng(string $bytes): string
     {
-        $image = imagecreatefromstring($bytes);
-        if ($image === false) {
+        $source = imagecreatefromstring($bytes);
+        if ($source === false) {
             throw new \RuntimeException('Kartendesign konnte nicht gelesen werden');
         }
+        $srcW = imagesx($source);
+        $srcH = imagesy($source);
+        [$targetW, $targetH] = self::a6Dimensions($srcW, $srcH);
+        $res = imageresolution($source);
+        if (
+            str_starts_with($bytes, "\x89PNG")
+            && $srcW === $targetW
+            && $srcH === $targetH
+            && is_array($res)
+            && ($res[0] ?? 0) === self::A6_DPI
+            && ($res[1] ?? 0) === self::A6_DPI
+        ) {
+            return $bytes;
+        }
+        $image = self::toA6($source);
         ob_start();
         imagepng($image);
         $png = (string) ob_get_clean();
         return $png;
+    }
+
+    private static function toA6(\GdImage $source): \GdImage
+    {
+        $srcW = imagesx($source);
+        $srcH = imagesy($source);
+        [$targetW, $targetH] = self::a6Dimensions($srcW, $srcH);
+        if ($srcW === $targetW && $srcH === $targetH) {
+            imagealphablending($source, true);
+            imageresolution($source, self::A6_DPI, self::A6_DPI);
+            return $source;
+        }
+        $canvas = imagecreatetruecolor($targetW, $targetH);
+        $white = imagecolorallocate($canvas, 255, 255, 255);
+        imagefilledrectangle($canvas, 0, 0, $targetW - 1, $targetH - 1, $white);
+        imagealphablending($canvas, true);
+        imagecopyresampled($canvas, $source, 0, 0, 0, 0, $targetW, $targetH, $srcW, $srcH);
+        imageresolution($canvas, self::A6_DPI, self::A6_DPI);
+        return $canvas;
     }
 
     private static function fontPath(): ?string
@@ -98,10 +147,10 @@ final class Cards
         $sx = $width / self::TEMPLATE_W;
         $sy = $height / self::TEMPLATE_H;
         return [
-            (int) ($box[0] * $sx),
-            (int) ($box[1] * $sy),
-            (int) ($box[2] * $sx),
-            (int) ($box[3] * $sy),
+            (int) round($box[0] * $sx),
+            (int) round($box[1] * $sy),
+            (int) round($box[2] * $sx),
+            (int) round($box[3] * $sy),
         ];
     }
 
@@ -152,14 +201,15 @@ final class Cards
         return abs($bbox[2] - $bbox[0]);
     }
 
-    private static function drawCheck($image, array $box, int $color): void
+    private static function drawCheck(\GdImage $image, array $box, int $color): void
     {
         [$x0, $y0, $x1, $y1] = $box;
-        $pad = max(2, intdiv($x1 - $x0, 7));
-        $thickness = max(3, intdiv($x1 - $x0, 5));
+        $side = max(1, min($x1 - $x0, $y1 - $y0));
+        $pad = max(2, intdiv($side, 7));
+        $thickness = max(3, intdiv($side, 5));
         imagesetthickness($image, $thickness);
-        imageline($image, $x0 + $pad, (int) ($y0 + ($y1 - $y0) * 0.55), (int) ($x0 + ($x1 - $x0) * 0.40), $y1 - $pad, $color);
-        imageline($image, (int) ($x0 + ($x1 - $x0) * 0.40), $y1 - $pad, $x1 - $pad, $y0 + $pad, $color);
+        imageline($image, $x0 + $pad, (int) round($y0 + ($y1 - $y0) * 0.55), (int) round($x0 + ($x1 - $x0) * 0.40), $y1 - $pad, $color);
+        imageline($image, (int) round($x0 + ($x1 - $x0) * 0.40), $y1 - $pad, $x1 - $pad, $y0 + $pad, $color);
         imagesetthickness($image, 1);
     }
 

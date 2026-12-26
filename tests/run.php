@@ -50,14 +50,67 @@ function sampleQso(): array
     ];
 }
 
-function pngBytes(): string
+function pngBytes(int $width = 32, int $height = 20): string
 {
-    $image = imagecreatetruecolor(32, 20);
+    $image = imagecreatetruecolor($width, $height);
     $color = imagecolorallocate($image, 20, 40, 120);
-    imagefilledrectangle($image, 0, 0, 31, 19, $color);
+    imagefilledrectangle($image, 0, 0, $width - 1, $height - 1, $color);
     ob_start();
     imagepng($image);
     return (string) ob_get_clean();
+}
+
+function checkA6Png(string $png, bool $landscape, string $label): void
+{
+    check(str_starts_with($png, "\x89PNG") && strlen($png) > 1000, $label . ' ist PNG');
+    $img = @imagecreatefromstring($png);
+    check($img !== false, $label . ' kann als Bild gelesen werden');
+    if ($img === false) {
+        return;
+    }
+    $w = imagesx($img);
+    $h = imagesy($img);
+    $expectedW = $landscape ? Cards::A6_LONG_PX : Cards::A6_SHORT_PX;
+    $expectedH = $landscape ? Cards::A6_SHORT_PX : Cards::A6_LONG_PX;
+    check($w === $expectedW && $h === $expectedH, $label . " hat DIN-A6-Pixelmaße ({$expectedW}x{$expectedH})");
+    $res = imageresolution($img);
+    $dpiX = is_array($res) ? (int) ($res[0] ?? 0) : 0;
+    $dpiY = is_array($res) ? (int) ($res[1] ?? 0) : 0;
+    check($dpiX === Cards::A6_DPI && $dpiY === Cards::A6_DPI, $label . ' hat 300 DPI');
+    if ($dpiX > 0 && $dpiY > 0) {
+        $mmW = $w / $dpiX * 25.4;
+        $mmH = $h / $dpiY * 25.4;
+        $expectedMmW = $landscape ? (float) Cards::A6_LONG_MM : (float) Cards::A6_SHORT_MM;
+        $expectedMmH = $landscape ? (float) Cards::A6_SHORT_MM : (float) Cards::A6_LONG_MM;
+        check(
+            abs($mmW - $expectedMmW) < 0.1 && abs($mmH - $expectedMmH) < 0.1,
+            $label . " hat DIN-A6-Maße ({$expectedMmW}x{$expectedMmH} mm)"
+        );
+    }
+}
+
+function boxChangedPixels(string $basePng, string $renderedPng, array $box): int
+{
+    $a = imagecreatefromstring($basePng);
+    $b = imagecreatefromstring($renderedPng);
+    if ($a === false || $b === false) {
+        return 0;
+    }
+    $sx = imagesx($b) / 1536;
+    $sy = imagesy($b) / 1024;
+    $x0 = (int) round($box[0] * $sx);
+    $y0 = (int) round($box[1] * $sy);
+    $x1 = (int) round($box[2] * $sx);
+    $y1 = (int) round($box[3] * $sy);
+    $changed = 0;
+    for ($y = $y0; $y <= $y1; $y++) {
+        for ($x = $x0; $x <= $x1; $x++) {
+            if (imagecolorat($a, $x, $y) !== imagecolorat($b, $x, $y)) {
+                $changed++;
+            }
+        }
+    }
+    return $changed;
 }
 
 function tempDir(): string
@@ -108,8 +161,32 @@ $tnx = Mapping::cardFields([
 ], $station);
 check($tnx['mode'] === 'CW' && $tnx['tnx_qsl'] === true && $tnx['pse_qsl'] === false && $tnx['band_mhz'] === '7', 'TNX QSL nach Empfang');
 
+$designA6 = Cards::toPng((string) file_get_contents(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png'));
+checkA6Png($designA6, true, 'DO4XY-Vorlage');
+
 $png = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $fields);
-check(str_starts_with($png, "\x89PNG") && strlen($png) > 1000, 'Karte wird als PNG gerendert');
+checkA6Png($png, true, 'Gerenderte DO4XY-Karte');
+foreach ([
+    'To Radio' => [42, 872, 270, 918],
+    'Via' => [294, 872, 436, 918],
+    'Date UTC' => [460, 872, 794, 918],
+    'Time UTC' => [818, 872, 1003, 918],
+    'Band' => [1028, 872, 1170, 918],
+    'Mode' => [1195, 872, 1332, 918],
+    'RST' => [1356, 872, 1492, 918],
+    'PSE QSL' => [48, 948, 73, 972],
+] as $label => $box) {
+    check(boxChangedPixels($designA6, $png, $box) > 20, "Feld {$label} wird sichtbar auf DIN A6 gerendert");
+}
+$tnxPng = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $tnx);
+checkA6Png($tnxPng, true, 'Gerenderte TNX-Karte');
+check(boxChangedPixels($designA6, $tnxPng, [205, 948, 230, 972]) > 20, 'Feld TNX QSL wird sichtbar auf DIN A6 gerendert');
+
+$portraitPath = tempnam(sys_get_temp_dir(), 'qsl-portrait');
+file_put_contents($portraitPath, pngBytes(200, 300));
+$portraitPng = Cards::render($portraitPath, $fields);
+checkA6Png($portraitPng, false, 'Hochformat-Karte');
+@unlink($portraitPath);
 
 check(Selection::needsQslCard(['qsl_sent' => null]), 'offen ohne Status');
 check(Selection::needsQslCard(['qsl_sent' => 'N']), 'offen bei N');
@@ -327,8 +404,17 @@ check($lookups['qrz'] === ['DL1ABC'] && $lookups['hamqth'] === [], 'HamQTH wird 
 $indexPage = $app->handle('GET', '/index.php');
 check($indexPage->status === 200 && str_contains($indexPage->body, 'DL1ABC'), 'index.php zeigt die Operator-Startseite');
 
+$designResp = $app->handle('GET', '/design/1');
+check($designResp->status === 200 && ($designResp->headers['Content-Type'] ?? '') === 'image/png', 'Design-Vorschau liefert PNG');
+checkA6Png($designResp->body, true, 'Design-Vorschau');
+
+$previewResp = $app->handle('GET', '/vorschau/42', ['station_id' => '1']);
+check($previewResp->status === 200 && ($previewResp->headers['Content-Type'] ?? '') === 'image/png', 'Karten-Vorschau liefert PNG');
+checkA6Png($previewResp->body, true, 'Karten-Vorschau');
+
 $send = $app->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42']]);
 check($send->status === 303 && $sent !== [], 'Versand legt Mail an');
+checkA6Png((string) ($sent[0]['attachment'] ?? ''), true, 'E-Mail-Anhang');
 check(($sent[0]['to'] ?? '') === 'dl1abc@qrz.test', 'Mail geht an gefundene Adresse');
 check(str_contains($sent[0]['text'] ?? '', '/bestaetigen/'), 'Mail enthält Bestätigungslink');
 preg_match('#/bestaetigen/([A-Za-z0-9_-]+)#', $sent[0]['text'], $tokenMatch);
@@ -337,6 +423,28 @@ check($fake->patches[0][0] === 42 && $fake->patches[0][1]['qsl_sent'] === 'Y' &&
 
 $confirm = $app->handle('GET', '/bestaetigen/' . $token);
 check($confirm->status === 200 && str_contains($confirm->body, 'Empfang bestätigen'), 'Bestätigungsseite');
+$confirmCardResp = $app->handle('GET', '/bestaetigen/' . $token . '/karte');
+check($confirmCardResp->status === 200 && ($confirmCardResp->headers['Content-Type'] ?? '') === 'image/png', 'Bestätigungskarte liefert PNG');
+checkA6Png($confirmCardResp->body, true, 'Bestätigungskarte');
+
+$portraitEnv = new Harness(sampleQso());
+$portraitUpload = tempnam(sys_get_temp_dir(), 'qsl-design-p');
+file_put_contents($portraitUpload, pngBytes(200, 300));
+$portraitSave = $portraitEnv->app->handle('POST', '/design', [], ['station_id' => '1'], [
+    'design' => [
+        'name' => 'hochformat.png',
+        'type' => 'image/png',
+        'tmp_name' => $portraitUpload,
+        'error' => UPLOAD_ERR_OK,
+        'size' => filesize($portraitUpload),
+    ],
+]);
+check($portraitSave->status === 303, 'Hochformat-Design wird gespeichert');
+$portraitDesignResp = $portraitEnv->app->handle('GET', '/design/1');
+checkA6Png($portraitDesignResp->body, false, 'Gespeichertes Hochformat-Design');
+$portraitPreviewResp = $portraitEnv->app->handle('GET', '/vorschau/42', ['station_id' => '1']);
+checkA6Png($portraitPreviewResp->body, false, 'Hochformat-Vorschau');
+@unlink($portraitUpload);
 $confirmViaIndex = $app->handle('GET', '/index.php/bestaetigen/' . $token);
 check($confirmViaIndex->status === 200 && str_contains($confirmViaIndex->body, 'Empfang bestätigen'), 'Bestätigungsseite über index.php');
 $publicHtaccess = (string) file_get_contents(QSLMAIL_ROOT . '/public/.htaccess');

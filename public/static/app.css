@@ -61,7 +61,7 @@ th, td { text-align: left; padding: 0.5rem 0.4rem; border-bottom: 1px solid var(
 th { color: var(--muted); font-weight: 600; }
 .muted { color: var(--muted); }
 .missing { color: var(--bad); font-weight: 600; }
-.preview { max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
+.preview { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
 .design { max-width: 360px; }
 .confirm-card { max-width: 720px; margin: 0 auto; }
 footer.note { color: var(--muted); font-size: 0.85rem; margin-top: 1rem; }

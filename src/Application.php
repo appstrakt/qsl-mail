@@ -319,7 +319,7 @@ final class Application
     private function showDesign(int $stationId): Response
     {
         $path = $this->store->designPath($stationId, $this->config->defaultDesign);
-        return Response::bytes((string) file_get_contents($path), 'image/png');
+        return Response::bytes(Cards::toPng((string) file_get_contents($path)), 'image/png');
     }
 
     private function preview(int $qsoId, int $stationId): Response

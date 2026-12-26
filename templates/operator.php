@@ -43,7 +43,7 @@ $assetBase = (string) ($assetBase ?? '');
       <h2>Kartendesign <?= $h($station['callsign'] ?? '') ?></h2>
       <p class="muted">
         <?= !empty($design_custom) ? 'Eigenes Design für dieses Stationsprofil.' : 'Vorgabe: DO4XY-Karte.' ?>
-        Kopfzeile und Locator kommen aus dem Wavelog-Stationsprofil.
+        Format: DIN A6 (148 × 105 mm quer bzw. 105 × 148 mm hoch). Kopfzeile und Locator kommen aus dem Wavelog-Stationsprofil.
       </p>
       <img class="preview design" src="<?= $h($basePath) ?>/design/<?= $h($station['id']) ?>" alt="Aktuelles Kartendesign">
       <form method="post" action="<?= $h($basePath) ?>/design" enctype="multipart/form-data" class="row" style="margin-top:0.8rem">
