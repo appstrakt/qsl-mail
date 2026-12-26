@@ -61,7 +61,10 @@ final class Application
                 return $this->showDesign((int) $match[1]);
             }
             if ($method === 'GET' && preg_match('#^/vorschau/(\d+)$#', $path, $match)) {
-                return $this->preview((int) $match[1], (int) ($query['station_id'] ?? 0));
+                return $this->previewPage((int) $match[1], (int) ($query['station_id'] ?? 0));
+            }
+            if ($method === 'GET' && preg_match('#^/vorschau/(\d+)/karte$#', $path, $match)) {
+                return $this->previewCard((int) $match[1], (int) ($query['station_id'] ?? 0));
             }
             if ($method === 'POST' && $path === '/senden') {
                 return $this->sendCards($post);
@@ -238,6 +241,9 @@ final class Application
         $context['notice'] = $notes === [] ? null : implode(' ', $notes);
         $context['error'] = $error ?: ($context['error'] ?? null);
         $context['design_custom'] = $station ? $this->store->hasCustomDesign((int) $station['id']) : false;
+        $context['design_portrait'] = $station
+            ? Cards::isPortrait($this->store->designPath((int) $station['id'], $this->config->defaultDesign))
+            : false;
         return Response::html($this->render('operator', $context));
     }
 
@@ -322,7 +328,21 @@ final class Application
         return Response::bytes(Cards::toPng((string) file_get_contents($path)), 'image/png');
     }
 
-    private function preview(int $qsoId, int $stationId): Response
+    private function previewPage(int $qsoId, int $stationId): Response
+    {
+        $client = $this->requireWavelog();
+        $station = $client->getStation($stationId);
+        $qso = $client->getQso($qsoId);
+        $designPath = $this->store->designPath($stationId, $this->config->defaultDesign);
+        return Response::html($this->render('preview', [
+            'station' => $station,
+            'qso' => $qso,
+            'fields' => Mapping::cardFields($qso, $station),
+            'design_portrait' => Cards::isPortrait($designPath),
+        ]));
+    }
+
+    private function previewCard(int $qsoId, int $stationId): Response
     {
         $client = $this->requireWavelog();
         $station = $client->getStation($stationId);
@@ -421,6 +441,7 @@ final class Application
         }
         return Response::html($this->render('confirm', [
             'record' => $record,
+            'card_portrait' => $this->recordCardIsPortrait($record),
             'error' => null,
             'notice' => null,
         ]));
@@ -470,9 +491,19 @@ final class Application
         $record = $this->store->getByToken($token);
         return Response::html($this->render('confirm', [
             'record' => $record,
+            'card_portrait' => $record !== null ? $this->recordCardIsPortrait($record) : false,
             'error' => $error,
             'notice' => $notice,
         ]));
+    }
+
+    private function recordCardIsPortrait(array $record): bool
+    {
+        if (empty($record['card_name'])) {
+            return false;
+        }
+        $path = $this->store->cardDir . '/' . (string) $record['card_name'];
+        return is_file($path) && Cards::isPortrait($path);
     }
 
     private function showUpload(string $token): Response

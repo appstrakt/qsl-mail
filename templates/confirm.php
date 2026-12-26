@@ -24,7 +24,7 @@ $assetBase = (string) ($assetBase ?? '');
     <?php if (!empty($record)): ?>
     <section class="panel">
       <p>Karte für <strong><?= $h($record['callsign']) ?></strong>.</p>
-      <img class="preview" src="<?= $h($basePath) ?>/bestaetigen/<?= $h($record['token']) ?>/karte" alt="QSL-Karte">
+      <img class="preview card-a6<?= !empty($card_portrait) ? ' card-a6-portrait' : '' ?>" src="<?= $h($basePath) ?>/bestaetigen/<?= $h($record['token']) ?>/karte" alt="QSL-Karte">
       <?php if (!empty($record['confirmed_at'])): ?>
         <p>Der Empfang ist bestätigt.</p>
       <?php endif; ?>

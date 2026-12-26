@@ -76,7 +76,7 @@ function checkA6Png(string $png, bool $landscape, string $label): void
     $res = imageresolution($img);
     $dpiX = is_array($res) ? (int) ($res[0] ?? 0) : 0;
     $dpiY = is_array($res) ? (int) ($res[1] ?? 0) : 0;
-    check($dpiX === Cards::A6_DPI && $dpiY === Cards::A6_DPI, $label . ' hat 300 DPI');
+    check($dpiX === Cards::A6_DPI && $dpiY === Cards::A6_DPI, $label . ' hat ' . Cards::A6_DPI . ' DPI');
     if ($dpiX > 0 && $dpiY > 0) {
         $mmW = $w / $dpiX * 25.4;
         $mmH = $h / $dpiY * 25.4;
@@ -161,6 +161,21 @@ $tnx = Mapping::cardFields([
 ], $station);
 check($tnx['mode'] === 'CW' && $tnx['tnx_qsl'] === true && $tnx['pse_qsl'] === false && $tnx['band_mhz'] === '7', 'TNX QSL nach Empfang');
 
+$bundledFont = QSLMAIL_ROOT . '/assets/fonts/DejaVuSans-Bold.ttf';
+check(is_file($bundledFont), 'Freie TTF-Schrift liegt im Repo');
+check(Cards::fontPath() === $bundledFont, 'Cards::fontPath() nutzt zuerst die gebündelte TTF-Schrift');
+check(
+    Cards::footerText($fields) === "Kelkheim  \u{00B7}  Germany  \u{00B7}  Locator: JO40FE",
+    'Footer-Text verwendet sauberen UTF-8-Mittelpunkt'
+);
+$bitmapFooter = Cards::bitmapSafeText(Cards::footerText($fields));
+check(
+    str_contains($bitmapFooter, "\xB7") && !str_contains($bitmapFooter, "\xC2"),
+    'Bitmap-Fallback kodiert Mittelpunkt ohne UTF-8-Mojibake (kein Â·)'
+);
+
+check(Cards::A6_DPI === 150 && Cards::A6_LONG_PX === 874 && Cards::A6_SHORT_PX === 620, 'DIN-A6-Konstanten sind 150 DPI (874x620)');
+
 $designA6 = Cards::toPng((string) file_get_contents(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png'));
 checkA6Png($designA6, true, 'DO4XY-Vorlage');
 
@@ -176,11 +191,11 @@ foreach ([
     'RST' => [1356, 872, 1492, 918],
     'PSE QSL' => [48, 948, 73, 972],
 ] as $label => $box) {
-    check(boxChangedPixels($designA6, $png, $box) > 20, "Feld {$label} wird sichtbar auf DIN A6 gerendert");
+    check(boxChangedPixels($designA6, $png, $box) > 10, "Feld {$label} wird sichtbar auf DIN A6 gerendert");
 }
 $tnxPng = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $tnx);
 checkA6Png($tnxPng, true, 'Gerenderte TNX-Karte');
-check(boxChangedPixels($designA6, $tnxPng, [205, 948, 230, 972]) > 20, 'Feld TNX QSL wird sichtbar auf DIN A6 gerendert');
+check(boxChangedPixels($designA6, $tnxPng, [205, 948, 230, 972]) > 10, 'Feld TNX QSL wird sichtbar auf DIN A6 gerendert');
 
 $portraitPath = tempnam(sys_get_temp_dir(), 'qsl-portrait');
 file_put_contents($portraitPath, pngBytes(200, 300));
@@ -404,13 +419,26 @@ check($lookups['qrz'] === ['DL1ABC'] && $lookups['hamqth'] === [], 'HamQTH wird 
 $indexPage = $app->handle('GET', '/index.php');
 check($indexPage->status === 200 && str_contains($indexPage->body, 'DL1ABC'), 'index.php zeigt die Operator-Startseite');
 
+$appCss = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css');
+check(str_contains($appCss, '148mm') && str_contains($appCss, '105mm'), 'CSS begrenzt Kartenanzeige auf DIN A6 (148mm / 105mm)');
+
 $designResp = $app->handle('GET', '/design/1');
 check($designResp->status === 200 && ($designResp->headers['Content-Type'] ?? '') === 'image/png', 'Design-Vorschau liefert PNG');
 checkA6Png($designResp->body, true, 'Design-Vorschau');
+check(str_contains($page->body, 'card-a6') && !str_contains($page->body, 'card-a6-portrait'), 'Operator-Seite begrenzt Design-Vorschau auf DIN A6 quer');
 
-$previewResp = $app->handle('GET', '/vorschau/42', ['station_id' => '1']);
-check($previewResp->status === 200 && ($previewResp->headers['Content-Type'] ?? '') === 'image/png', 'Karten-Vorschau liefert PNG');
-checkA6Png($previewResp->body, true, 'Karten-Vorschau');
+$previewPageResp = $app->handle('GET', '/vorschau/42', ['station_id' => '1']);
+check($previewPageResp->status === 200 && str_starts_with($previewPageResp->headers['Content-Type'] ?? '', 'text/html'), 'Vorschau-Link liefert HTML-Seite statt Roh-PNG');
+check(
+    str_contains($previewPageResp->body, 'card-a6')
+    && str_contains($previewPageResp->body, '/vorschau/42/karte?station_id=1')
+    && str_contains($previewPageResp->body, 'DL1ABC'),
+    'Vorschauseite zeigt Karte im DIN-A6-Rahmen'
+);
+
+$previewResp = $app->handle('GET', '/vorschau/42/karte', ['station_id' => '1']);
+check($previewResp->status === 200 && ($previewResp->headers['Content-Type'] ?? '') === 'image/png', 'Karten-Vorschau-Bild liefert PNG');
+checkA6Png($previewResp->body, true, 'Karten-Vorschau-Bild');
 
 $send = $app->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42']]);
 check($send->status === 303 && $sent !== [], 'Versand legt Mail an');
@@ -423,6 +451,7 @@ check($fake->patches[0][0] === 42 && $fake->patches[0][1]['qsl_sent'] === 'Y' &&
 
 $confirm = $app->handle('GET', '/bestaetigen/' . $token);
 check($confirm->status === 200 && str_contains($confirm->body, 'Empfang bestätigen'), 'Bestätigungsseite');
+check(str_contains($confirm->body, 'card-a6'), 'Bestätigungsseite begrenzt Karte auf DIN A6');
 $confirmCardResp = $app->handle('GET', '/bestaetigen/' . $token . '/karte');
 check($confirmCardResp->status === 200 && ($confirmCardResp->headers['Content-Type'] ?? '') === 'image/png', 'Bestätigungskarte liefert PNG');
 checkA6Png($confirmCardResp->body, true, 'Bestätigungskarte');
@@ -440,10 +469,14 @@ $portraitSave = $portraitEnv->app->handle('POST', '/design', [], ['station_id' =
     ],
 ]);
 check($portraitSave->status === 303, 'Hochformat-Design wird gespeichert');
+$portraitOperatorResp = $portraitEnv->app->handle('GET', '/');
+check(str_contains($portraitOperatorResp->body, 'card-a6-portrait'), 'Operator-Seite markiert Hochformat-Design');
 $portraitDesignResp = $portraitEnv->app->handle('GET', '/design/1');
 checkA6Png($portraitDesignResp->body, false, 'Gespeichertes Hochformat-Design');
-$portraitPreviewResp = $portraitEnv->app->handle('GET', '/vorschau/42', ['station_id' => '1']);
-checkA6Png($portraitPreviewResp->body, false, 'Hochformat-Vorschau');
+$portraitPreviewPage = $portraitEnv->app->handle('GET', '/vorschau/42', ['station_id' => '1']);
+check($portraitPreviewPage->status === 200 && str_contains($portraitPreviewPage->body, 'card-a6-portrait'), 'Hochformat-Vorschauseite nutzt Hochformat-A6-Klasse');
+$portraitPreviewResp = $portraitEnv->app->handle('GET', '/vorschau/42/karte', ['station_id' => '1']);
+checkA6Png($portraitPreviewResp->body, false, 'Hochformat-Vorschau-Bild');
 @unlink($portraitUpload);
 $confirmViaIndex = $app->handle('GET', '/index.php/bestaetigen/' . $token);
 check($confirmViaIndex->status === 200 && str_contains($confirmViaIndex->body, 'Empfang bestätigen'), 'Bestätigungsseite über index.php');
@@ -486,6 +519,13 @@ check(str_contains($subPage->body, 'href="/qsl-mail/public/static/app.css"'), 'C
 check(str_contains($subPage->body, 'action="/qsl-mail/public/"'), 'Stationswahl nutzt den Unterpfad');
 check(str_contains($subPage->body, 'src="/qsl-mail/public/design/'), 'Design nutzt den Unterpfad');
 check(str_contains($subPage->body, 'href="/qsl-mail/public/vorschau/'), 'Vorschau nutzt den Unterpfad');
+$subPreview = $sub->app->handle('GET', Application::stripBase('/qsl-mail/public/vorschau/42', '/qsl-mail/public'), ['station_id' => '1']);
+check(
+    $subPreview->status === 200
+    && str_contains($subPreview->body, 'src="/qsl-mail/public/vorschau/42/karte?station_id=1"')
+    && str_contains($subPreview->body, 'href="/qsl-mail/public/?station_id=1"'),
+    'Vorschauseite im Unterordner nutzt den Unterpfad'
+);
 $subSend = $sub->app->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42']]);
 check(str_starts_with($subSend->headers['Location'] ?? '', '/qsl-mail/public/?'), 'Weiterleitung bleibt im Unterpfad');
 check(str_contains($sub->sent[0]['text'] ?? '', '/bestaetigen/'), 'Bestätigungslink bleibt über public_base_url');

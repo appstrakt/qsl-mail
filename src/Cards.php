@@ -5,11 +5,11 @@ namespace QslMail;
 
 final class Cards
 {
-    public const A6_DPI = 300;
+    public const A6_DPI = 150;
     public const A6_LONG_MM = 148;
     public const A6_SHORT_MM = 105;
-    public const A6_LONG_PX = 1748;
-    public const A6_SHORT_PX = 1240;
+    public const A6_LONG_PX = 874;
+    public const A6_SHORT_PX = 620;
 
     private const TEMPLATE_W = 1536;
     private const TEMPLATE_H = 1024;
@@ -34,6 +34,25 @@ final class Cards
             : [self::A6_SHORT_PX, self::A6_LONG_PX];
     }
 
+    public static function isPortrait(string $path): bool
+    {
+        $info = @getimagesize($path);
+        if (is_array($info) && isset($info[0], $info[1])) {
+            return (int) $info[1] > (int) $info[0];
+        }
+        $raw = @file_get_contents($path);
+        return is_string($raw) && self::isPortraitBytes($raw);
+    }
+
+    public static function isPortraitBytes(string $bytes): bool
+    {
+        $info = @getimagesizefromstring($bytes);
+        if (is_array($info) && isset($info[0], $info[1])) {
+            return (int) $info[1] > (int) $info[0];
+        }
+        return false;
+    }
+
     public static function render(string $designPath, array $fields): string
     {
         $raw = file_get_contents($designPath);
@@ -49,11 +68,12 @@ final class Cards
         $height = imagesy($image);
         $scale = min($width / self::TEMPLATE_W, $height / self::TEMPLATE_H);
         $font = self::fontPath();
-        $fontSize = max(14, (int) round(22 * $scale));
+        $fontSize = max(9, (int) round(20 * $scale));
+        $padX = max(4, (int) round(10 * $scale));
         $color = imagecolorallocate($image, 12, 28, 92);
 
         foreach (self::FIELD_BOXES as $key => $box) {
-            self::drawCentered($image, self::scaleBox($box, $width, $height), (string) ($fields[$key] ?? ''), $font, $fontSize, $color);
+            self::drawCentered($image, self::scaleBox($box, $width, $height), (string) ($fields[$key] ?? ''), $font, $fontSize, $color, $padX);
         }
         if (!empty($fields['pse_qsl'])) {
             self::drawCheck($image, self::scaleBox(self::PSE_BOX, $width, $height), $color);
@@ -62,16 +82,13 @@ final class Cards
             self::drawCheck($image, self::scaleBox(self::TNX_BOX, $width, $height), $color);
         }
 
-        $city = trim((string) ($fields['station_city'] ?? ''));
-        $grid = trim((string) ($fields['station_gridsquare'] ?? ''));
-        $country = self::countryLabel(trim((string) ($fields['station_country'] ?? '')));
-        $parts = array_values(array_filter([$city, $country, $grid !== '' ? 'Locator: ' . $grid : '']));
-        if ($parts !== []) {
+        $footerLine = self::footerText($fields);
+        if ($footerLine !== '') {
             $footer = self::scaleBox(self::FOOTER_TEXT, $width, $height);
             $fill = imagecolorallocate($image, 252, 249, 246);
             imagefilledrectangle($image, $footer[0], $footer[1], $footer[2], $footer[3], $fill);
-            $footerSize = max(13, (int) round(18 * $scale));
-            self::drawCentered($image, $footer, implode('  ·  ', $parts), $font, $footerSize, $color);
+            $footerSize = max(8, (int) round(16 * $scale));
+            self::drawCentered($image, $footer, $footerLine, $font, $footerSize, $color, $padX);
         }
 
         ob_start();
@@ -107,6 +124,44 @@ final class Cards
         return $png;
     }
 
+    public static function fontPath(): ?string
+    {
+        if (!function_exists('imagettftext') || !function_exists('imagettfbbox')) {
+            return null;
+        }
+        foreach ([
+            QSLMAIL_ROOT . '/assets/fonts/DejaVuSans-Bold.ttf',
+            '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+            '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+            '/System/Library/Fonts/Supplemental/Arial Bold.ttf',
+            '/System/Library/Fonts/Supplemental/Arial.ttf',
+            '/Library/Fonts/Arial Unicode.ttf',
+        ] as $path) {
+            if (is_file($path)) {
+                return $path;
+            }
+        }
+        return null;
+    }
+
+    public static function footerText(array $fields): string
+    {
+        $city = trim((string) ($fields['station_city'] ?? ''));
+        $grid = trim((string) ($fields['station_gridsquare'] ?? ''));
+        $country = self::countryLabel(trim((string) ($fields['station_country'] ?? '')));
+        $parts = array_values(array_filter([$city, $country, $grid !== '' ? 'Locator: ' . $grid : '']));
+        return implode("  \u{00B7}  ", $parts);
+    }
+
+    public static function bitmapSafeText(string $text): string
+    {
+        $replaced = str_replace(["\u{2026}", "\u{2013}", "\u{2014}"], ['...', '-', '-'], $text);
+        if (function_exists('mb_convert_encoding')) {
+            return mb_convert_encoding($replaced, 'ISO-8859-1', 'UTF-8');
+        }
+        return str_replace("\u{00B7}", "\xB7", $replaced);
+    }
+
     private static function toA6(\GdImage $source): \GdImage
     {
         $srcW = imagesx($source);
@@ -126,22 +181,6 @@ final class Cards
         return $canvas;
     }
 
-    private static function fontPath(): ?string
-    {
-        foreach ([
-            '/System/Library/Fonts/Supplemental/Arial Bold.ttf',
-            '/System/Library/Fonts/Supplemental/Arial.ttf',
-            '/Library/Fonts/Arial Unicode.ttf',
-            '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
-            '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
-        ] as $path) {
-            if (is_file($path)) {
-                return $path;
-            }
-        }
-        return null;
-    }
-
     private static function scaleBox(array $box, int $width, int $height): array
     {
         $sx = $width / self::TEMPLATE_W;
@@ -154,29 +193,37 @@ final class Cards
         ];
     }
 
-    private static function drawCentered($image, array $box, string $text, ?string $font, int $size, int $color): void
+    private static function drawCentered(\GdImage $image, array $box, string $text, ?string $font, int $size, int $color, int $padX = 6): void
     {
         if ($text === '') {
             return;
         }
         [$x0, $y0, $x1, $y1] = $box;
-        $maxWidth = max(8, $x1 - $x0 - 12);
-        $fitted = self::fitText($text, $font, $size, $maxWidth);
-        if ($fitted === '') {
-            return;
-        }
+        $maxWidth = max(8, ($x1 - $x0) - $padX);
         if ($font !== null) {
+            $minSize = max(7, $size - 3);
+            while ($size > $minSize && self::textWidth($text, $font, $size) > $maxWidth) {
+                $size--;
+            }
+            $fitted = self::fitText($text, $font, $size, $maxWidth);
+            if ($fitted === '') {
+                return;
+            }
             $bbox = imagettfbbox($size, 0, $font, $fitted);
             $textWidth = abs($bbox[2] - $bbox[0]);
-            $textHeight = abs($bbox[7] - $bbox[1]);
-            $x = (int) ($x0 + (($x1 - $x0) - $textWidth) / 2);
-            $y = (int) ($y0 + (($y1 - $y0) + $textHeight) / 2);
+            $x = (int) round($x0 + (($x1 - $x0) - $textWidth) / 2 - $bbox[0]);
+            $y = (int) round($y0 + (($y1 - $y0) - ($bbox[1] + $bbox[7])) / 2);
             imagettftext($image, $size, 0, $x, $y, $color, $font, $fitted);
             return;
         }
+        $safe = self::bitmapSafeText($text);
+        $fitted = self::fitText($safe, null, $size, $maxWidth);
+        if ($fitted === '') {
+            return;
+        }
         $textWidth = imagefontwidth(5) * strlen($fitted);
-        $x = (int) ($x0 + (($x1 - $x0) - $textWidth) / 2);
-        $y = (int) ($y0 + (($y1 - $y0) - imagefontheight(5)) / 2);
+        $x = (int) round($x0 + (($x1 - $x0) - $textWidth) / 2);
+        $y = (int) round($y0 + (($y1 - $y0) - imagefontheight(5)) / 2);
         imagestring($image, 5, $x, $y, $fitted, $color);
     }
 
@@ -185,11 +232,12 @@ final class Cards
         if (self::textWidth($text, $font, $size) <= $maxWidth) {
             return $text;
         }
+        $ellipsis = $font === null ? '...' : "\u{2026}";
         $trimmed = $text;
-        while ($trimmed !== '' && self::textWidth($trimmed . '…', $font, $size) > $maxWidth) {
-            $trimmed = mb_substr($trimmed, 0, -1);
+        while ($trimmed !== '' && self::textWidth($trimmed . $ellipsis, $font, $size) > $maxWidth) {
+            $trimmed = $font === null ? substr($trimmed, 0, -1) : mb_substr($trimmed, 0, -1);
         }
-        return $trimmed === '' ? '' : $trimmed . '…';
+        return $trimmed === '' ? '' : $trimmed . $ellipsis;
     }
 
     private static function textWidth(string $text, ?string $font, int $size): int
@@ -206,7 +254,7 @@ final class Cards
         [$x0, $y0, $x1, $y1] = $box;
         $side = max(1, min($x1 - $x0, $y1 - $y0));
         $pad = max(2, intdiv($side, 7));
-        $thickness = max(3, intdiv($side, 5));
+        $thickness = max(2, intdiv($side, 6));
         imagesetthickness($image, $thickness);
         imageline($image, $x0 + $pad, (int) round($y0 + ($y1 - $y0) * 0.55), (int) round($x0 + ($x1 - $x0) * 0.40), $y1 - $pad, $color);
         imageline($image, (int) round($x0 + ($x1 - $x0) * 0.40), $y1 - $pad, $x1 - $pad, $y0 + $pad, $color);
