@@ -66,6 +66,9 @@ final class Application
             if ($method === 'GET' && preg_match('#^/vorschau/(\d+)/karte$#', $path, $match)) {
                 return $this->previewCard((int) $match[1], (int) ($query['station_id'] ?? 0));
             }
+            if ($method === 'POST' && $path === '/kartenfelder') {
+                return $this->saveCardOptions($post);
+            }
             if ($method === 'POST' && $path === '/senden') {
                 return $this->sendCards($post);
             }
@@ -293,7 +296,7 @@ final class Application
                 'email_source' => $source,
                 'email_pending' => $emailPending,
                 'send' => $this->store->latestByQso((int) $qso['id']),
-                'fields' => Mapping::cardFields($qso, $station),
+                'fields' => $this->cardFieldsFor($qso, $station),
             ];
         }
         $error = null;
@@ -337,7 +340,7 @@ final class Application
         return Response::html($this->render('preview', [
             'station' => $station,
             'qso' => $qso,
-            'fields' => Mapping::cardFields($qso, $station),
+            'fields' => $this->cardFieldsFor($qso, $station),
             'design_portrait' => Cards::isPortrait($designPath),
         ]));
     }
@@ -349,14 +352,31 @@ final class Application
         $qso = $client->getQso($qsoId);
         $png = Cards::render(
             $this->store->designPath($stationId, $this->config->defaultDesign),
-            Mapping::cardFields($qso, $station)
+            $this->cardFieldsFor($qso, $station)
         );
-        return Response::bytes($png, 'image/png');
+        return new Response(200, $png, [
+            'Content-Type' => 'image/png',
+            'Cache-Control' => 'no-store',
+        ]);
+    }
+
+    private function saveCardOptions(array $post): Response
+    {
+        $stationId = (int) ($post['station_id'] ?? 0);
+        $saved = $this->persistPostedCardOptions($post);
+        if (self::toBool($post['ajax'] ?? false)) {
+            return Response::bytes(
+                json_encode(['ok' => true, 'saved' => $saved], JSON_THROW_ON_ERROR),
+                'application/json; charset=UTF-8'
+            );
+        }
+        return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&notice=' . rawurlencode('Kartenfelder gespeichert')));
     }
 
     private function sendCards(array $post): Response
     {
         $stationId = (int) ($post['station_id'] ?? 0);
+        $this->persistPostedCardOptions($post);
         $selected = $post['qso_id'] ?? [];
         if (!is_array($selected)) {
             $selected = [$selected];
@@ -387,7 +407,7 @@ final class Application
                     $skipped[] = $call;
                     continue;
                 }
-                $png = Cards::render($design, Mapping::cardFields($qso, $station));
+                $png = Cards::render($design, $this->cardFieldsFor($qso, $station));
                 $record = $this->store->createSend(
                     (int) $qso['id'],
                     $stationId,
@@ -627,6 +647,64 @@ final class Application
             );
         }
         return [$email, $source];
+    }
+
+    private function cardFieldsFor(array $qso, array $station): array
+    {
+        $qsoId = (int) ($qso['id'] ?? 0);
+        $options = $qsoId > 0 ? $this->store->cardOptions($qsoId) : null;
+        return Mapping::cardFields($qso, $station, $options);
+    }
+
+    private function persistPostedCardOptions(array $post): int
+    {
+        $present = is_array($post['card_present'] ?? null) ? $post['card_present'] : [];
+        $pseMap = is_array($post['pse_qsl'] ?? null) ? $post['pse_qsl'] : [];
+        $tnxMap = is_array($post['tnx_qsl'] ?? null) ? $post['tnx_qsl'] : [];
+        $commentMap = is_array($post['comment'] ?? null) ? $post['comment'] : [];
+
+        $ids = [];
+        foreach ([$present, $pseMap, $tnxMap, $commentMap] as $map) {
+            foreach (array_keys($map) as $rawId) {
+                $id = (int) $rawId;
+                if ($id > 0) {
+                    $ids[$id] = true;
+                }
+            }
+        }
+        $saved = 0;
+        foreach (array_keys($ids) as $qsoId) {
+            $key = (string) $qsoId;
+            $hasPresent = array_key_exists($qsoId, $present) || array_key_exists($key, $present);
+            $existing = $this->store->cardOptions($qsoId);
+
+            $pseRaw = $pseMap[$qsoId] ?? ($pseMap[$key] ?? null);
+            $tnxRaw = $tnxMap[$qsoId] ?? ($tnxMap[$key] ?? null);
+            $commentRaw = $commentMap[$qsoId] ?? ($commentMap[$key] ?? null);
+
+            $pse = $pseRaw !== null
+                ? self::toBool($pseRaw)
+                : ($hasPresent ? false : ($existing['pse_qsl'] ?? null));
+            $tnx = $tnxRaw !== null
+                ? self::toBool($tnxRaw)
+                : ($hasPresent ? false : ($existing['tnx_qsl'] ?? null));
+            $comment = $commentRaw !== null
+                ? Mapping::normalizeComment($commentRaw)
+                : ($hasPresent ? '' : ($existing['comment'] ?? ''));
+
+            $this->store->saveCardOptions($qsoId, $pse, $tnx, $comment);
+            $saved++;
+        }
+        return $saved;
+    }
+
+    private static function toBool(mixed $value): bool
+    {
+        if (is_bool($value)) {
+            return $value;
+        }
+        $normalized = strtolower(trim((string) $value));
+        return in_array($normalized, ['1', 'true', 'yes', 'on'], true);
     }
 
     private function safeLookup(?callable $fn): ?callable

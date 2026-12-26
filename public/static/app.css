@@ -25,7 +25,7 @@ header {
 }
 header h1 { margin: 0; font-size: 1.4rem; }
 header p { margin: 0.3rem 0 0; opacity: 0.85; }
-main { padding: 1.25rem 1.5rem 2.5rem; max-width: 1200px; margin: 0 auto; }
+main { padding: 1.25rem 1.5rem 2.5rem; max-width: 1360px; margin: 0 auto; }
 .banner {
   padding: 0.75rem 1rem;
   border-radius: 8px;
@@ -56,9 +56,38 @@ button, .button {
   display: inline-block;
 }
 button.secondary, .button.secondary { background: #5d584e; }
-table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
-th, td { text-align: left; padding: 0.5rem 0.4rem; border-bottom: 1px solid var(--line); vertical-align: top; }
-th { color: var(--muted); font-weight: 600; }
+table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+th, td { text-align: left; padding: 0.5rem 0.45rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.table-wrap { overflow-x: auto; }
+.nowrap { white-space: nowrap; }
+.card-checks { display: flex; gap: 0.7rem; align-items: center; flex-wrap: nowrap; padding-top: 0.2rem; }
+.inline-check {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--text);
+  font-size: 0.88rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.inline-check input[type="checkbox"] { margin: 0; }
+.card-comment {
+  font: inherit;
+  font-size: 0.88rem;
+  width: 100%;
+  min-width: 220px;
+  max-width: 280px;
+  padding: 0.32rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--text);
+}
+.card-comment:focus { outline: 2px solid var(--navy); outline-offset: 1px; border-color: var(--navy); }
+.save-state { font-size: 0.78rem; min-height: 1em; margin-top: 0.2rem; }
+.actions { align-items: center; gap: 0.75rem; }
 .muted { color: var(--muted); }
 .missing { color: var(--bad); font-weight: 600; }
 .preview { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }

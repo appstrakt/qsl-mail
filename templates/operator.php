@@ -59,66 +59,206 @@ $assetBase = (string) ($assetBase ?? '');
       <h2>Offene QSOs</h2>
       <p class="muted">Angezeigt werden Verbindungen, deren Papier-QSL noch nicht gesendet und nicht ignoriert ist.</p>
       <?php if (!empty($rows)): ?>
-      <form method="post" action="<?= $h($basePath) ?>/senden">
+      <form method="post" action="<?= $h($basePath) ?>/senden" id="qso-form" data-save-url="<?= $h($basePath) ?>/kartenfelder">
         <input type="hidden" name="station_id" value="<?= $h($station['id']) ?>">
-        <table>
-          <thead>
-            <tr>
-              <th></th>
-              <th>Rufzeichen</th>
-              <th>Datum / Zeit UTC</th>
-              <th>Band</th>
-              <th>Mode</th>
-              <th>RST</th>
-              <th>E-Mail</th>
-              <th>Bestätigung</th>
-              <th>Upload</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <?php foreach ($rows as $row): ?>
-            <tr>
-              <td>
-                <?php if (!empty($row['email'])): ?>
-                <input type="checkbox" name="qso_id[]" value="<?= $h($row['qso']['id']) ?>">
-                <?php endif; ?>
-              </td>
-              <td><?= $h($row['qso']['call'] ?? '') ?></td>
-              <td><?= $h($row['fields']['date_utc']) ?> <?= $h($row['fields']['time_utc']) ?></td>
-              <td><?= $h($row['fields']['band_mhz']) ?></td>
-              <td><?= $h($row['fields']['mode']) ?></td>
-              <td><?= $h($row['fields']['rst']) ?></td>
-              <td>
-                <?php if (!empty($row['email'])): ?>
-                  <?= $h($row['email']) ?>
-                  <div class="muted">Quelle: <?= $h($sources[$row['email_source']] ?? $row['email_source']) ?></div>
-                <?php elseif (!empty($row['email_pending'])): ?>
-                  <span class="missing">Adresssuche offen</span>
-                <?php else: ?>
-                  <span class="missing">keine E-Mail</span>
-                <?php endif; ?>
-              </td>
-              <td>
-                <?php if (!empty($row['send']['confirmed_at'])): ?>bestätigt
-                <?php elseif (!empty($row['send'])): ?>offen
-                <?php else: ?>—<?php endif; ?>
-              </td>
-              <td>
-                <?php if (!empty($row['send']['uploaded_at'])): ?>
-                  <a href="<?= $h($basePath) ?>/uploads/<?= $h($row['send']['token']) ?>">Karte ansehen</a>
-                <?php elseif (!empty($row['send'])): ?>noch kein Upload
-                <?php else: ?>—<?php endif; ?>
-              </td>
-              <td><a href="<?= $h($basePath) ?>/vorschau/<?= $h($row['qso']['id']) ?>?station_id=<?= $h($station['id']) ?>">Vorschau</a></td>
-            </tr>
-            <?php endforeach; ?>
-          </tbody>
-        </table>
-        <p style="margin-top:1rem">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th></th>
+                <th>Rufzeichen</th>
+                <th>Datum / Zeit UTC</th>
+                <th>Band</th>
+                <th>Mode</th>
+                <th>RST</th>
+                <th>PSE / TNX QSL</th>
+                <th>Kommentar</th>
+                <th>E-Mail</th>
+                <th>Bestätigung</th>
+                <th>Upload</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php foreach ($rows as $row): ?>
+              <?php $qsoId = (int) ($row['qso']['id'] ?? 0); ?>
+              <tr data-qso-id="<?= $h($qsoId) ?>">
+                <td>
+                  <?php if (!empty($row['email'])): ?>
+                  <input type="checkbox" name="qso_id[]" value="<?= $h($qsoId) ?>" aria-label="<?= $h($row['qso']['call'] ?? '') ?> zum Versand auswählen">
+                  <?php endif; ?>
+                </td>
+                <td><?= $h($row['qso']['call'] ?? '') ?></td>
+                <td class="nowrap"><?= $h($row['fields']['date_utc']) ?> <?= $h($row['fields']['time_utc']) ?></td>
+                <td><?= $h($row['fields']['band_mhz']) ?></td>
+                <td><?= $h($row['fields']['mode']) ?></td>
+                <td><?= $h($row['fields']['rst']) ?></td>
+                <td>
+                  <input type="hidden" name="card_present[<?= $h($qsoId) ?>]" value="1">
+                  <div class="card-checks">
+                    <label class="inline-check">
+                      <input type="checkbox" class="card-option-input" name="pse_qsl[<?= $h($qsoId) ?>]" value="1"<?= !empty($row['fields']['pse_qsl']) ? ' checked' : '' ?>>
+                      PSE QSL
+                    </label>
+                    <label class="inline-check">
+                      <input type="checkbox" class="card-option-input" name="tnx_qsl[<?= $h($qsoId) ?>]" value="1"<?= !empty($row['fields']['tnx_qsl']) ? ' checked' : '' ?>>
+                      TNX QSL
+                    </label>
+                  </div>
+                </td>
+                <td>
+                  <input type="text" class="card-comment card-option-input" name="comment[<?= $h($qsoId) ?>]" value="<?= $h($row['fields']['comment'] ?? '') ?>" placeholder="Kommentar neben TNX QSL" maxlength="120" aria-label="Kommentar für <?= $h($row['qso']['call'] ?? '') ?>">
+                  <div class="save-state muted" aria-live="polite"></div>
+                </td>
+                <td>
+                  <?php if (!empty($row['email'])): ?>
+                    <?= $h($row['email']) ?>
+                    <div class="muted">Quelle: <?= $h($sources[$row['email_source']] ?? $row['email_source']) ?></div>
+                  <?php elseif (!empty($row['email_pending'])): ?>
+                    <span class="missing">Adresssuche offen</span>
+                  <?php else: ?>
+                    <span class="missing">keine E-Mail</span>
+                  <?php endif; ?>
+                </td>
+                <td>
+                  <?php if (!empty($row['send']['confirmed_at'])): ?>bestätigt
+                  <?php elseif (!empty($row['send'])): ?>offen
+                  <?php else: ?>—<?php endif; ?>
+                </td>
+                <td>
+                  <?php if (!empty($row['send']['uploaded_at'])): ?>
+                    <a href="<?= $h($basePath) ?>/uploads/<?= $h($row['send']['token']) ?>">Karte ansehen</a>
+                  <?php elseif (!empty($row['send'])): ?>noch kein Upload
+                  <?php else: ?>—<?php endif; ?>
+                </td>
+                <td><a class="preview-link" href="<?= $h($basePath) ?>/vorschau/<?= $h($qsoId) ?>?station_id=<?= $h($station['id']) ?>">Vorschau</a></td>
+              </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+        <p class="row actions" style="margin-top:1rem">
           <button type="submit">Ausgewählte Karten senden</button>
+          <button type="submit" class="secondary" formaction="<?= $h($basePath) ?>/kartenfelder">Kartenfelder speichern</button>
         </p>
       </form>
+      <script>
+      (() => {
+        const form = document.getElementById('qso-form');
+        if (!form || !window.fetch) {
+          return;
+        }
+        const saveUrl = form.dataset.saveUrl || '/kartenfelder';
+        const stationInput = form.querySelector('input[name="station_id"]');
+        const stationId = stationInput ? stationInput.value : '';
+        const timers = new Map();
+        const inFlight = new Map();
+        const dirty = new Set();
+
+        function saveRow(row) {
+          const qsoId = row.dataset.qsoId;
+          if (!qsoId) {
+            return Promise.resolve();
+          }
+          const existingTimer = timers.get(qsoId);
+          if (existingTimer) {
+            clearTimeout(existingTimer);
+            timers.delete(qsoId);
+          }
+          dirty.delete(qsoId);
+          const pse = row.querySelector('input[name="pse_qsl[' + qsoId + ']"]');
+          const tnx = row.querySelector('input[name="tnx_qsl[' + qsoId + ']"]');
+          const comment = row.querySelector('input[name="comment[' + qsoId + ']"]');
+          const status = row.querySelector('.save-state');
+
+          const body = new URLSearchParams();
+          body.set('station_id', stationId);
+          body.set('ajax', '1');
+          body.set('card_present[' + qsoId + ']', '1');
+          if (pse && pse.checked) {
+            body.set('pse_qsl[' + qsoId + ']', '1');
+          }
+          if (tnx && tnx.checked) {
+            body.set('tnx_qsl[' + qsoId + ']', '1');
+          }
+          body.set('comment[' + qsoId + ']', comment ? comment.value : '');
+
+          if (status) {
+            status.textContent = 'Speichert…';
+          }
+          const req = fetch(saveUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+            body: body.toString(),
+          }).then((res) => {
+            if (!res.ok) {
+              throw new Error('HTTP ' + res.status);
+            }
+            if (status) {
+              status.textContent = 'Gespeichert';
+            }
+          }).catch(() => {
+            if (status) {
+              status.textContent = 'Speichern fehlgeschlagen';
+            }
+          }).finally(() => {
+            if (inFlight.get(qsoId) === req) {
+              inFlight.delete(qsoId);
+            }
+          });
+          inFlight.set(qsoId, req);
+          return req;
+        }
+
+        form.querySelectorAll('tr[data-qso-id]').forEach((row) => {
+          const qsoId = row.dataset.qsoId;
+          row.querySelectorAll('input[type="checkbox"].card-option-input').forEach((box) => {
+            box.addEventListener('change', () => {
+              saveRow(row);
+            });
+          });
+          const comment = row.querySelector('.card-comment');
+          if (comment) {
+            comment.addEventListener('input', () => {
+              dirty.add(qsoId);
+              const prev = timers.get(qsoId);
+              if (prev) {
+                clearTimeout(prev);
+              }
+              timers.set(qsoId, setTimeout(() => {
+                saveRow(row);
+              }, 450));
+            });
+            comment.addEventListener('blur', () => {
+              if (dirty.has(qsoId)) {
+                saveRow(row);
+              }
+            });
+            comment.addEventListener('keydown', (event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                saveRow(row);
+              }
+            });
+          }
+          const preview = row.querySelector('.preview-link');
+          if (preview) {
+            preview.addEventListener('click', (event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) {
+                return;
+              }
+              const pending = dirty.has(qsoId) ? saveRow(row) : inFlight.get(qsoId);
+              if (pending) {
+                event.preventDefault();
+                pending.finally(() => {
+                  window.location.href = preview.href;
+                });
+              }
+            });
+          }
+        });
+      })();
+      </script>
       <?php else: ?>
       <p>Für diese Station gibt es keine offenen QSL-Karten.</p>
       <?php endif; ?>

@@ -149,6 +149,7 @@ check($fields['via'] === 'DL9XYZ', 'Via');
 check($fields['date_utc'] === '2026-06-01' && $fields['time_utc'] === '14:05', 'Date/Time UTC');
 check($fields['band_mhz'] === '14.2' && $fields['mode'] === 'USB' && $fields['rst'] === '59', 'Band Mode RST');
 check($fields['pse_qsl'] === true && $fields['tnx_qsl'] === false, 'PSE QSL ohne Empfang');
+check($fields['comment'] === '', 'Kommentar ist ohne Vorgabe leer');
 check($fields['station_callsign'] === 'DO4XY' && $fields['station_city'] === 'Kelkheim' && $fields['station_gridsquare'] === 'JO40FE', 'Stationskopf');
 
 $tnx = Mapping::cardFields([
@@ -160,6 +161,25 @@ $tnx = Mapping::cardFields([
     'qsl_rcvd' => 'Y',
 ], $station);
 check($tnx['mode'] === 'CW' && $tnx['tnx_qsl'] === true && $tnx['pse_qsl'] === false && $tnx['band_mhz'] === '7', 'TNX QSL nach Empfang');
+
+$overridden = Mapping::cardFields(sampleQso(), $station, [
+    'pse_qsl' => true,
+    'tnx_qsl' => true,
+    'comment' => "  Vielen Dank\tfür das\nQSO, 73!  ",
+]);
+check(
+    $overridden['pse_qsl'] === true
+    && $overridden['tnx_qsl'] === true
+    && $overridden['comment'] === 'Vielen Dank für das QSO, 73!',
+    'Kartenfelder übernehmen PSE, TNX und normalisierten Kommentar'
+);
+$commentOnly = Mapping::cardFields(sampleQso(), $station, ['comment' => '73 de DO4XY']);
+check(
+    $commentOnly['pse_qsl'] === true
+    && $commentOnly['tnx_qsl'] === false
+    && $commentOnly['comment'] === '73 de DO4XY',
+    'Teilvorgabe ohne Häkchen behält bestehende PSE/TNX-Standardwerte'
+);
 
 $bundledFont = QSLMAIL_ROOT . '/assets/fonts/DejaVuSans-Bold.ttf';
 check(is_file($bundledFont), 'Freie TTF-Schrift liegt im Repo');
@@ -196,6 +216,22 @@ foreach ([
 $tnxPng = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $tnx);
 checkA6Png($tnxPng, true, 'Gerenderte TNX-Karte');
 check(boxChangedPixels($designA6, $tnxPng, [205, 948, 230, 972]) > 10, 'Feld TNX QSL wird sichtbar auf DIN A6 gerendert');
+check(boxChangedPixels($designA6, $png, [364, 947, 821, 977]) === 0, 'Leeres Kommentarfeld verändert die Vorlage nicht');
+
+$bothAndComment = $overridden;
+$bothPng = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $bothAndComment);
+checkA6Png($bothPng, true, 'Gerenderte Karte mit beiden Häkchen und Kommentar');
+check(boxChangedPixels($designA6, $bothPng, [48, 948, 73, 972]) > 10, 'PSE QSL wird bei beiden Häkchen sichtbar gerendert');
+check(boxChangedPixels($designA6, $bothPng, [205, 948, 230, 972]) > 10, 'TNX QSL wird bei beiden Häkchen sichtbar gerendert');
+check(boxChangedPixels($designA6, $bothPng, [364, 947, 821, 977]) > 10, 'Kommentarfeld rechts neben TNX QSL wird sichtbar auf DIN A6 gerendert');
+
+$uncheckedFields = Mapping::cardFields(sampleQso(), $station, ['pse_qsl' => false, 'tnx_qsl' => false, 'comment' => '']);
+$uncheckedPng = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $uncheckedFields);
+check(
+    boxChangedPixels($designA6, $uncheckedPng, [48, 948, 73, 972]) === 0
+    && boxChangedPixels($designA6, $uncheckedPng, [205, 948, 230, 972]) === 0,
+    'Abgewählte PSE- und TNX-Häkchen bleiben auf der Karte leer'
+);
 
 $portraitPath = tempnam(sys_get_temp_dir(), 'qsl-portrait');
 file_put_contents($portraitPath, pngBytes(200, 300));
@@ -519,6 +555,14 @@ check(str_contains($subPage->body, 'href="/qsl-mail/public/static/app.css"'), 'C
 check(str_contains($subPage->body, 'action="/qsl-mail/public/"'), 'Stationswahl nutzt den Unterpfad');
 check(str_contains($subPage->body, 'src="/qsl-mail/public/design/'), 'Design nutzt den Unterpfad');
 check(str_contains($subPage->body, 'href="/qsl-mail/public/vorschau/'), 'Vorschau nutzt den Unterpfad');
+check(str_contains($subPage->body, 'formaction="/qsl-mail/public/kartenfelder"'), 'Speichern der Kartenfelder nutzt den Unterpfad');
+$subSaveFields = $sub->app->handle('POST', '/kartenfelder', [], [
+    'station_id' => '1',
+    'card_present' => ['42' => '1'],
+    'pse_qsl' => ['42' => '1'],
+    'comment' => ['42' => '73!'],
+]);
+check(str_starts_with($subSaveFields->headers['Location'] ?? '', '/qsl-mail/public/?'), 'Kartenfelder-Weiterleitung bleibt im Unterpfad');
 $subPreview = $sub->app->handle('GET', Application::stripBase('/qsl-mail/public/vorschau/42', '/qsl-mail/public'), ['station_id' => '1']);
 check(
     $subPreview->status === 200
@@ -672,6 +716,126 @@ check(!str_contains($secondLoad->body, 'Adresssuche offen'), 'nach dem Fortsetze
 $thirdCalls = $cacheCalls;
 $cacheApp->handle('GET', '/');
 check($cacheCalls === $thirdCalls, 'gespeicherte Adressen werden ohne neue Suche verwendet');
+
+$optDataDir = tempDir();
+$optConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'http://testserver',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: $optDataDir,
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$optQsoPse = sampleQso();
+$optQsoPse['id'] = 101;
+$optQsoPse['call'] = 'DL1PSE';
+$optQsoPse['qsl_rcvd'] = 'N';
+$optQsoTnx = sampleQso();
+$optQsoTnx['id'] = 102;
+$optQsoTnx['call'] = 'DL2TNX';
+$optQsoTnx['qsl_rcvd'] = 'Y';
+$optSent = [];
+$optFake = new FakeWavelog(qsos: [$optQsoPse, $optQsoTnx]);
+$optApp = new Application(
+    $optConfig,
+    $optFake,
+    new SmtpMailer($optConfig, static function (array $message) use (&$optSent): void {
+        $optSent[] = $message;
+    }),
+    static fn(string $call): string => strtolower($call) . '@example.org',
+);
+$optInitial = $optApp->handle('GET', '/');
+check(
+    str_contains($optInitial->body, 'name="pse_qsl[101]" value="1" checked')
+    && str_contains($optInitial->body, 'name="tnx_qsl[101]" value="1">')
+    && str_contains($optInitial->body, 'name="pse_qsl[102]" value="1">')
+    && str_contains($optInitial->body, 'name="tnx_qsl[102]" value="1" checked'),
+    'Übersicht zeigt bestehende Standard-Häkchen für PSE QSL und TNX QSL'
+);
+
+$optSavedResp = $optApp->handle('POST', '/kartenfelder', [], [
+    'station_id' => '1',
+    'card_present' => ['101' => '1', '102' => '1'],
+    'pse_qsl' => ['101' => '1'],
+    'tnx_qsl' => ['101' => '1'],
+    'comment' => ['101' => 'Vielen Dank für das QSO, 73!', '102' => 'Mni tnx'],
+]);
+check($optSavedResp->status === 303 && str_contains($optSavedResp->headers['Location'] ?? '', 'Kartenfelder'), 'Kartenfelder lassen sich über /kartenfelder speichern');
+
+$optAjaxResp = $optApp->handle('POST', '/kartenfelder', [], [
+    'station_id' => '1',
+    'ajax' => '1',
+    'card_present' => ['102' => '1'],
+    'tnx_qsl' => ['102' => '1'],
+    'comment' => ['102' => 'Mni tnx, 73!'],
+]);
+check(
+    $optAjaxResp->status === 200
+    && str_starts_with($optAjaxResp->headers['Content-Type'] ?? '', 'application/json')
+    && str_contains($optAjaxResp->body, '"ok":true'),
+    'Kartenfelder-AJAX-Speicherung liefert JSON'
+);
+
+$optReloadedApp = new Application(
+    $optConfig,
+    $optFake,
+    new SmtpMailer($optConfig, static function (array $message) use (&$optSent): void {
+        $optSent[] = $message;
+    }),
+    static fn(string $call): string => strtolower($call) . '@example.org',
+);
+$optReloadedPage = $optReloadedApp->handle('GET', '/');
+check(
+    str_contains($optReloadedPage->body, 'name="pse_qsl[101]" value="1" checked')
+    && str_contains($optReloadedPage->body, 'name="tnx_qsl[101]" value="1" checked')
+    && str_contains($optReloadedPage->body, 'name="comment[101]" value="Vielen Dank für das QSO, 73!"')
+    && str_contains($optReloadedPage->body, 'name="pse_qsl[102]" value="1">')
+    && str_contains($optReloadedPage->body, 'name="tnx_qsl[102]" value="1" checked')
+    && str_contains($optReloadedPage->body, 'name="comment[102]" value="Mni tnx, 73!"'),
+    'Gespeicherte Häkchen und Kommentare bleiben beim erneuten Laden erhalten'
+);
+
+$optPreviewResp = $optReloadedApp->handle('GET', '/vorschau/101/karte', ['station_id' => '1']);
+check(
+    $optPreviewResp->status === 200
+    && ($optPreviewResp->headers['Cache-Control'] ?? '') === 'no-store'
+    && boxChangedPixels($designA6, $optPreviewResp->body, [48, 948, 73, 972]) > 10
+    && boxChangedPixels($designA6, $optPreviewResp->body, [205, 948, 230, 972]) > 10
+    && boxChangedPixels($designA6, $optPreviewResp->body, [364, 947, 821, 977]) > 10,
+    'Vorschaukarte rendert gespeicherte Häkchen und Kommentar'
+);
+
+$optSendResp = $optReloadedApp->handle('POST', '/senden', [], [
+    'station_id' => '1',
+    'qso_id' => ['101'],
+    'card_present' => ['101' => '1'],
+    'tnx_qsl' => ['101' => '1'],
+    'comment' => ['101' => 'Direkt beim Versand geändert'],
+]);
+check($optSendResp->status === 303 && count($optSent) === 1, 'Versand mit geänderten Kartenfeldern sendet E-Mail');
+$optAttachment = (string) ($optSent[0]['attachment'] ?? '');
+checkA6Png($optAttachment, true, 'E-Mail-Anhang mit geänderten Kartenfeldern');
+check(
+    boxChangedPixels($designA6, $optAttachment, [48, 948, 73, 972]) === 0
+    && boxChangedPixels($designA6, $optAttachment, [205, 948, 230, 972]) > 10
+    && boxChangedPixels($designA6, $optAttachment, [364, 947, 821, 977]) > 10,
+    'E-Mail-Anhang zeigt gesetztes TNX-Häkchen, abgewähltes PSE-Häkchen und Kommentar'
+);
+$optStored = $optReloadedApp->store->cardOptions(101);
+check(
+    $optStored !== null
+    && $optStored['pse_qsl'] === false
+    && $optStored['tnx_qsl'] === true
+    && $optStored['comment'] === 'Direkt beim Versand geändert',
+    'Beim Versand übergebene Kartenfelder bleiben lokal gespeichert'
+);
+preg_match('#/bestaetigen/([A-Za-z0-9_-]+)#', (string) ($optSent[0]['text'] ?? ''), $optTokenMatch);
+$optConfirmCard = $optReloadedApp->handle('GET', '/bestaetigen/' . ($optTokenMatch[1] ?? '') . '/karte');
+check(
+    $optConfirmCard->status === 200 && $optConfirmCard->body === $optAttachment,
+    'Bestätigungskarte entspricht exakt dem versendeten E-Mail-Anhang'
+);
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

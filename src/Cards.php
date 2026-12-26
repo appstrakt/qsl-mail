@@ -24,6 +24,7 @@ final class Cards
     ];
     private const PSE_BOX = [48, 948, 73, 972];
     private const TNX_BOX = [205, 948, 230, 972];
+    private const COMMENT_BOX = [364, 947, 821, 977];
     private const FOOTER_TEXT = [860, 946, 1395, 972];
 
     /** @return array{0:int,1:int} */
@@ -80,6 +81,11 @@ final class Cards
         }
         if (!empty($fields['tnx_qsl'])) {
             self::drawCheck($image, self::scaleBox(self::TNX_BOX, $width, $height), $color);
+        }
+        $comment = Mapping::normalizeComment($fields['comment'] ?? '');
+        if ($comment !== '') {
+            $commentSize = max(8, (int) round(16 * $scale));
+            self::drawCentered($image, self::scaleBox(self::COMMENT_BOX, $width, $height), $comment, $font, $commentSize, $color, $padX);
         }
 
         $footerLine = self::footerText($fields);

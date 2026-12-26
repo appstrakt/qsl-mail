@@ -85,11 +85,24 @@ final class Mapping
         return in_array(strtoupper(self::text($qso['qsl_rcvd'] ?? '')), ['Y', 'V'], true);
     }
 
-    public static function cardFields(array $qso, array $station): array
+    public static function normalizeComment(mixed $value): string
+    {
+        $text = self::text($value);
+        if ($text === '') {
+            return '';
+        }
+        $collapsed = preg_replace('/\s+/u', ' ', $text);
+        return is_string($collapsed) ? trim($collapsed) : $text;
+    }
+
+    public static function cardFields(array $qso, array $station, ?array $options = null): array
     {
         [$dateUtc, $timeUtc] = self::parseQsoDatetime($qso['qso_date'] ?? '');
         $received = self::qslAlreadyReceived($qso);
         $mode = self::text($qso['submode'] ?? '') ?: self::text($qso['mode'] ?? '');
+        $pseQsl = ($options !== null && isset($options['pse_qsl'])) ? (bool) $options['pse_qsl'] : !$received;
+        $tnxQsl = ($options !== null && isset($options['tnx_qsl'])) ? (bool) $options['tnx_qsl'] : $received;
+        $comment = ($options !== null && isset($options['comment'])) ? self::normalizeComment($options['comment']) : '';
         return [
             'to_radio' => strtoupper(self::text($qso['call'] ?? '')),
             'via' => self::text($qso['qsl_via'] ?? ''),
@@ -98,8 +111,9 @@ final class Mapping
             'band_mhz' => self::formatBandMhz($qso['freq'] ?? '', $qso['band'] ?? ''),
             'mode' => strtoupper($mode),
             'rst' => self::text($qso['rst_sent'] ?? ''),
-            'pse_qsl' => !$received,
-            'tnx_qsl' => $received,
+            'pse_qsl' => $pseQsl,
+            'tnx_qsl' => $tnxQsl,
+            'comment' => $comment,
             'station_callsign' => strtoupper(self::text($station['callsign'] ?? '')),
             'station_city' => self::text($station['city'] ?? ''),
             'station_gridsquare' => strtoupper(self::text($station['gridsquare'] ?? '')),

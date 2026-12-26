@@ -48,6 +48,52 @@ final class Store
                 looked_up_at TEXT NOT NULL
             )'
         );
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS card_options (
+                qso_id INTEGER PRIMARY KEY,
+                pse_qsl INTEGER,
+                tnx_qsl INTEGER,
+                comment TEXT NOT NULL DEFAULT \'\',
+                updated_at TEXT NOT NULL
+            )'
+        );
+    }
+
+    public function cardOptions(int $qsoId): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT qso_id, pse_qsl, tnx_qsl, comment, updated_at FROM card_options WHERE qso_id = ?');
+        $stmt->execute([$qsoId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ($row === false) {
+            return null;
+        }
+        return [
+            'qso_id' => (int) $row['qso_id'],
+            'pse_qsl' => $row['pse_qsl'] === null ? null : ((int) $row['pse_qsl'] !== 0),
+            'tnx_qsl' => $row['tnx_qsl'] === null ? null : ((int) $row['tnx_qsl'] !== 0),
+            'comment' => (string) ($row['comment'] ?? ''),
+            'updated_at' => (string) ($row['updated_at'] ?? ''),
+        ];
+    }
+
+    public function saveCardOptions(int $qsoId, ?bool $pseQsl, ?bool $tnxQsl, string $comment): void
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO card_options (qso_id, pse_qsl, tnx_qsl, comment, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(qso_id) DO UPDATE SET
+                pse_qsl = excluded.pse_qsl,
+                tnx_qsl = excluded.tnx_qsl,
+                comment = excluded.comment,
+                updated_at = excluded.updated_at'
+        );
+        $stmt->execute([
+            $qsoId,
+            $pseQsl === null ? null : ($pseQsl ? 1 : 0),
+            $tnxQsl === null ? null : ($tnxQsl ? 1 : 0),
+            Mapping::normalizeComment($comment),
+            gmdate('c'),
+        ]);
     }
 
     public function callbookLookup(int $qsoId): ?array
