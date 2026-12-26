@@ -6,6 +6,7 @@ namespace QslMail;
 final class Application
 {
     private const SETTING_HIDE_ELECTRONIC = 'hide_electronic_confirmed';
+    private const SETTING_SELECTED_TEMPLATE = 'selected_mail_template_id';
 
     public Store $store;
     public string $basePath = '';
@@ -81,6 +82,15 @@ final class Application
             if ($method === 'POST' && $path === '/kartenfelder') {
                 return $this->saveCardOptions($post);
             }
+            if ($method === 'GET' && $path === '/vorlagen') {
+                return $this->mailTemplatesPage($query);
+            }
+            if ($method === 'POST' && $path === '/vorlagen/speichern') {
+                return $this->saveMailTemplate($post);
+            }
+            if ($method === 'POST' && $path === '/vorlagen/loeschen') {
+                return $this->deleteMailTemplate($post);
+            }
             if ($method === 'POST' && $path === '/senden') {
                 return $this->sendCards($post);
             }
@@ -101,6 +111,7 @@ final class Application
                 return Response::bytes($css, 'text/css; charset=UTF-8');
             }
         } catch (WavelogError $exc) {
+            $templates = $this->store->listMailTemplates();
             return Response::html($this->render('operator', [
                 'stations' => [],
                 'station' => null,
@@ -110,6 +121,8 @@ final class Application
                 'design_custom' => false,
                 'hide_electronic' => false,
                 'hidden_electronic_count' => 0,
+                'mail_templates' => $templates,
+                'selected_template_id' => $this->resolveSelectedTemplateId($query),
             ]), 200);
         }
 
@@ -242,6 +255,8 @@ final class Application
         $error = isset($query['error']) ? (string) $query['error'] : null;
         $stationId = isset($query['station_id']) ? (int) $query['station_id'] : null;
         $hideElectronic = $this->resolveHideElectronicFilter($query);
+        $mailTemplates = $this->store->listMailTemplates();
+        $selectedTemplateId = $this->resolveSelectedTemplateId($query);
         try {
             $context = $this->loadStationContext($stationId, $hideElectronic);
         } catch (WavelogError $exc) {
@@ -254,6 +269,8 @@ final class Application
                 'design_custom' => false,
                 'hide_electronic' => $hideElectronic,
                 'hidden_electronic_count' => 0,
+                'mail_templates' => $mailTemplates,
+                'selected_template_id' => $selectedTemplateId,
             ]));
         }
         $station = $context['station'];
@@ -264,6 +281,8 @@ final class Application
         $context['design_portrait'] = $station
             ? Cards::isPortrait($this->store->designPath((int) $station['id'], $this->config->defaultDesign))
             : false;
+        $context['mail_templates'] = $mailTemplates;
+        $context['selected_template_id'] = $selectedTemplateId;
         return Response::html($this->render('operator', $context));
     }
 
@@ -451,6 +470,7 @@ final class Application
         $sent = 0;
         $skipped = [];
         $failed = [];
+        $template = $this->resolveSendTemplate($post);
         $design = $this->store->designPath($stationId, $this->config->defaultDesign);
         foreach ($selected as $qsoId) {
             try {
@@ -474,6 +494,7 @@ final class Application
                     $qso,
                     $fields['first_name'],
                     $fields['last_name'],
+                    (int) $template['id'],
                 );
                 $confirmUrl = $this->config->publicBaseUrl . '/bestaetigen/' . $record['token'];
                 $message = SmtpMailer::build(
@@ -485,6 +506,8 @@ final class Application
                     $png,
                     $fields['first_name'],
                     $fields['last_name'],
+                    $template,
+                    $fields,
                 );
                 $this->mailer?->send($message);
                 $client->patchQso((int) $qso['id'], [
@@ -844,6 +867,170 @@ final class Application
             return $enabled;
         }
         return self::toBool($this->store->getSetting(self::SETTING_HIDE_ELECTRONIC, '0'));
+    }
+
+    private function resolveSelectedTemplateId(array $query): int
+    {
+        $requested = (int) ($query['template_id'] ?? 0);
+        if ($requested > 0 && $this->store->getMailTemplate($requested) !== null) {
+            return $requested;
+        }
+        $stored = (int) ($this->store->getSetting(self::SETTING_SELECTED_TEMPLATE, '0') ?? '0');
+        if ($stored > 0 && $this->store->getMailTemplate($stored) !== null) {
+            return $stored;
+        }
+        return (int) $this->store->defaultMailTemplate()['id'];
+    }
+
+    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,updated_at:string} */
+    private function resolveSendTemplate(array $post): array
+    {
+        $requested = (int) ($post['template_id'] ?? 0);
+        if ($requested > 0) {
+            $found = $this->store->getMailTemplate($requested);
+            if ($found !== null) {
+                $this->store->setSetting(self::SETTING_SELECTED_TEMPLATE, (string) $found['id']);
+                return $found;
+            }
+        }
+        $stored = (int) ($this->store->getSetting(self::SETTING_SELECTED_TEMPLATE, '0') ?? '0');
+        if ($stored > 0) {
+            $found = $this->store->getMailTemplate($stored);
+            if ($found !== null) {
+                return $found;
+            }
+        }
+        return $this->store->defaultMailTemplate();
+    }
+
+    private function mailTemplatesPage(array $query): Response
+    {
+        $templates = $this->store->listMailTemplates();
+        $stationId = (int) ($query['station_id'] ?? 0);
+        $station = $this->tryLoadStation($stationId);
+        $effectiveStationId = $station !== null ? (int) ($station['id'] ?? $stationId) : $stationId;
+        $isNew = self::toBool($query['neu'] ?? false);
+        $requestedId = (int) ($query['id'] ?? 0);
+
+        if ($isNew) {
+            $editing = [
+                'id' => 0,
+                'name' => '',
+                'subject' => MailTemplates::DEFAULT_SUBJECT,
+                'body' => MailTemplates::DEFAULT_BODY,
+                'is_default' => false,
+                'updated_at' => '',
+            ];
+        } else {
+            $editing = $requestedId > 0 ? $this->store->getMailTemplate($requestedId) : null;
+            $editing ??= $this->store->defaultMailTemplate();
+        }
+
+        $sampleFields = MailTemplates::sampleFields($station);
+        $sampleConfirmUrl = rtrim($this->config->publicBaseUrl, '/') . '/bestaetigen/beispiel-token';
+        $sampleVariables = MailTemplates::variablesFromFields($sampleFields, $sampleConfirmUrl);
+        $stationCall = $sampleVariables['{{station}}'] !== '' ? $sampleVariables['{{station}}'] : 'DO4XY';
+        $sampleAttachment = "qsl-{$stationCall}-{$sampleVariables['{{rufzeichen}}']}.png";
+        $previewCardUrl = $this->localUrl('/design/' . max(0, $effectiveStationId));
+        $renderedPreview = MailTemplates::render($editing, $sampleVariables, $sampleAttachment, $previewCardUrl);
+
+        return Response::html($this->render('mail_templates', [
+            'templates' => $templates,
+            'editing' => $editing,
+            'is_new' => $isNew,
+            'station_id' => $effectiveStationId,
+            'station' => $station,
+            'variables' => MailTemplates::variableDefinitions(),
+            'sample_variables' => $sampleVariables,
+            'sample_attachment' => $sampleAttachment,
+            'preview_card_url' => $previewCardUrl,
+            'preview' => $renderedPreview,
+            'notice' => isset($query['notice']) ? (string) $query['notice'] : null,
+            'error' => isset($query['error']) ? (string) $query['error'] : null,
+        ]));
+    }
+
+    private function saveMailTemplate(array $post): Response
+    {
+        $stationId = (int) ($post['station_id'] ?? 0);
+        $saveAsNew = self::toBool($post['save_as_new'] ?? false);
+        $id = $saveAsNew ? null : ((int) ($post['id'] ?? 0) ?: null);
+        $name = (string) ($post['name'] ?? '');
+        $subject = (string) ($post['subject'] ?? '');
+        $body = (string) ($post['body'] ?? '');
+        $makeDefault = self::toBool($post['is_default'] ?? false);
+
+        try {
+            $saved = $this->store->saveMailTemplate($id, $name, $subject, $body, $makeDefault);
+        } catch (\InvalidArgumentException $exc) {
+            $params = ['error' => $exc->getMessage()];
+            if ($stationId > 0) {
+                $params['station_id'] = $stationId;
+            }
+            if ($id !== null) {
+                $params['id'] = $id;
+            } else {
+                $params['neu'] = '1';
+            }
+            return Response::redirect($this->localUrl('/vorlagen?' . http_build_query($params)));
+        }
+
+        if ($makeDefault) {
+            $this->store->setSetting(self::SETTING_SELECTED_TEMPLATE, (string) $saved['id']);
+        }
+        $params = [
+            'id' => $saved['id'],
+            'notice' => $id === null ? 'E-Mail-Vorlage angelegt' : 'E-Mail-Vorlage gespeichert',
+        ];
+        if ($stationId > 0) {
+            $params['station_id'] = $stationId;
+        }
+        return Response::redirect($this->localUrl('/vorlagen?' . http_build_query($params)));
+    }
+
+    private function deleteMailTemplate(array $post): Response
+    {
+        $stationId = (int) ($post['station_id'] ?? 0);
+        $id = (int) ($post['id'] ?? 0);
+        $deleted = $this->store->deleteMailTemplate($id);
+        $params = [];
+        if ($stationId > 0) {
+            $params['station_id'] = $stationId;
+        }
+        if ($deleted) {
+            $selected = (int) ($this->store->getSetting(self::SETTING_SELECTED_TEMPLATE, '0') ?? '0');
+            if ($selected === $id) {
+                $this->store->setSetting(self::SETTING_SELECTED_TEMPLATE, (string) $this->store->defaultMailTemplate()['id']);
+            }
+            $params['notice'] = 'E-Mail-Vorlage gelöscht';
+        } else {
+            if ($id > 0) {
+                $params['id'] = $id;
+            }
+            $params['error'] = 'Die letzte E-Mail-Vorlage kann nicht gelöscht werden.';
+        }
+        return Response::redirect($this->localUrl('/vorlagen?' . http_build_query($params)));
+    }
+
+    private function tryLoadStation(int $stationId): ?array
+    {
+        if ($this->wavelog === null) {
+            return null;
+        }
+        try {
+            if ($stationId > 0) {
+                return $this->wavelog->getStation($stationId);
+            }
+            $stations = $this->wavelog->listStations();
+            foreach ($stations as $item) {
+                if (!empty($item['active'])) {
+                    return $item;
+                }
+            }
+            return $stations[0] ?? null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**

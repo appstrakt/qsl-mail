@@ -1243,5 +1243,184 @@ check(
     'Versand-Speicher hält Vor- und Nachname in getrennten Spalten'
 );
 
+$tplVars = QslMail\MailTemplates::variablesFromFields([
+    'to_radio' => 'DL1SEP',
+    'first_name' => 'Thomas',
+    'last_name' => 'Sachs',
+    'full_name' => 'Thomas Sachs',
+    'via' => 'DIRECT',
+    'date_utc' => '2026-12-26',
+    'time_utc' => '14:15',
+    'band_mhz' => '7.074',
+    'mode' => 'SSB',
+    'rst' => '59',
+    'pse_qsl' => true,
+    'tnx_qsl' => false,
+    'comment' => 'Danke <script>alert(1)</script>!',
+    'station_callsign' => 'DO4XY',
+    'station_city' => 'Kelkheim',
+    'station_gridsquare' => 'JO40FD',
+    'station_country' => 'Germany',
+], 'http://testserver/bestaetigen/tok-123');
+$tplRendered = QslMail\MailTemplates::render(
+    [
+        'subject' => 'QSL {{station}} <> {{rufzeichen}} ({{band}} MHz {{mode}})',
+        'body' => "Hallo {{vorname}} {{nachname}} ({{rufzeichen}}),\n"
+            . "QSO am {{datum}} um {{zeit}} UTC auf {{band}} MHz in {{mode}}, RST {{rst}}, Via {{via}}.\n"
+            . "Status: {{pse_tnx}} ({{pse_qsl}}/{{tnx_qsl}}) · {{kommentar}}\n"
+            . "Von {{station}} aus {{station_ort}} ({{station_locator}}, {{station_land}}).\n"
+            . "{{qsl_karte}}\n"
+            . "Link: {{bestaetigungslink}}\n",
+    ],
+    $tplVars,
+    'qsl-DO4XY-DL1SEP.png',
+);
+check(
+    $tplRendered['subject'] === 'QSL DO4XY <> DL1SEP (7.074 MHz SSB)'
+    && str_contains($tplRendered['text'], 'Hallo Thomas Sachs (DL1SEP),')
+    && str_contains($tplRendered['text'], '2026-12-26 um 14:15 UTC auf 7.074 MHz in SSB, RST 59, Via DIRECT.')
+    && str_contains($tplRendered['text'], 'Status: PSE QSL (PSE QSL/)')
+    && str_contains($tplRendered['text'], 'Von DO4XY aus Kelkheim (JO40FD, Germany).')
+    && str_contains($tplRendered['text'], '[QSL-Karte im Anhang: qsl-DO4XY-DL1SEP.png]')
+    && $tplRendered['uses_inline_card'] === true
+    && str_contains((string) $tplRendered['html'], 'src="cid:qsl-card@qsl-mail"')
+    && !str_contains((string) $tplRendered['html'], '<script>'),
+    'MailTemplates ersetzt alle Wavelog-Variablen und bettet die QSL-Karte sicher per CID ein'
+);
+
+$mimeTestMailer = new SmtpMailer($nameConfig);
+$mimeWithInline = $mimeTestMailer->mime(SmtpMailer::build(
+    'qsl@example.org',
+    'dl1sep@example.org',
+    'DO4XY',
+    'DL1SEP',
+    'http://testserver/bestaetigen/tok-123',
+    'PNGDATA',
+    'Thomas',
+    'Sachs',
+    ['id' => 2, 'name' => 'Mit Karte', 'subject' => 'QSL Grüße {{rufzeichen}}', 'body' => "Hallo {{vorname}},\n{{qsl_karte}}\n{{bestaetigungslink}}"],
+    ['to_radio' => 'DL1SEP', 'station_callsign' => 'DO4XY', 'first_name' => 'Thomas', 'last_name' => 'Sachs'],
+));
+check(
+    str_contains($mimeWithInline, 'multipart/alternative')
+    && str_contains($mimeWithInline, 'multipart/related')
+    && str_contains($mimeWithInline, 'Content-ID: <qsl-card@qsl-mail>')
+    && str_contains($mimeWithInline, 'Content-Disposition: inline; filename="qsl-DO4XY-DL1SEP.png"')
+    && str_contains($mimeWithInline, 'Content-Disposition: attachment; filename="qsl-DO4XY-DL1SEP.png"')
+    && str_contains($mimeWithInline, 'Subject: =?UTF-8?B?'),
+    'SmtpMailer erzeugt MIME mit eingebetteter QSL-Karte, Anhang und UTF-8-Betreff'
+);
+
+$tplDataDir = tempDir();
+$tplConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'http://testserver',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: $tplDataDir,
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$tplQso = sampleQso();
+$tplQso['id'] = 501;
+$tplQso['call'] = 'DL1SEP';
+$tplQso['email'] = 'dl1sep@example.org';
+$tplSent = [];
+$tplFake = new FakeWavelog(
+    qsos: [$tplQso],
+    callsignLookups: ['DL1SEP' => ['first_name' => 'Thomas', 'last_name' => 'Sachs']],
+);
+$tplApp = new Application(
+    $tplConfig,
+    $tplFake,
+    new SmtpMailer($tplConfig, static function (array $message) use (&$tplSent): void {
+        $tplSent[] = $message;
+    }),
+);
+$defaultTemplates = $tplApp->store->listMailTemplates();
+check(count($defaultTemplates) === 1 && $defaultTemplates[0]['is_default'] === true, 'Standard-E-Mail-Vorlage wird automatisch angelegt');
+check($tplApp->store->deleteMailTemplate($defaultTemplates[0]['id']) === false, 'Letzte E-Mail-Vorlage lässt sich nicht löschen');
+
+$editorPage = $tplApp->handle('GET', '/vorlagen', ['station_id' => '1']);
+check(
+    $editorPage->status === 200
+    && str_contains($editorPage->body, 'E-Mail-Vorlagen')
+    && str_contains($editorPage->body, '{{vorname}}')
+    && str_contains($editorPage->body, '{{qsl_karte}}')
+    && str_contains($editorPage->body, '{{kommentar}}'),
+    'Vorlagen-Editor-Seite zeigt Variablen und Live-Vorschau'
+);
+
+$createTplResp = $tplApp->handle('POST', '/vorlagen/speichern', [], [
+    'station_id' => '1',
+    'name' => 'Persönlich mit Karte',
+    'subject' => 'Danke {{vorname}} · QSL {{station}} <> {{rufzeichen}}',
+    'body' => "Lieber {{vorname}} {{nachname}},\n"
+        . "danke für das {{mode}}-QSO auf {{band}} MHz (RST {{rst}}, {{pse_tnx}})!\n"
+        . "{{kommentar}}\n{{qsl_karte}}\n{{bestaetigungslink}}\n",
+]);
+check($createTplResp->status === 303, 'Neue alternative E-Mail-Vorlage wird gespeichert');
+$allTemplates = $tplApp->store->listMailTemplates();
+check(count($allTemplates) === 2, 'Alternative E-Mail-Vorlage ist zusätzlich zur Standard-Vorlage gespeichert');
+$customTpl = null;
+foreach ($allTemplates as $item) {
+    if ($item['name'] === 'Persönlich mit Karte') {
+        $customTpl = $item;
+    }
+}
+check($customTpl !== null, 'Neu angelegte Vorlage ist im Speicher auffindbar');
+
+$overviewWithTemplates = $tplApp->handle('GET', '/', ['station_id' => '1']);
+check(
+    str_contains($overviewWithTemplates->body, 'name="template_id"')
+    && str_contains($overviewWithTemplates->body, 'Standard (DE/EN)')
+    && str_contains($overviewWithTemplates->body, 'Persönlich mit Karte')
+    && str_contains($overviewWithTemplates->body, '<strong class="callsign">DL1SEP</strong>'),
+    'Übersicht bietet Vorlagenauswahl vor dem Versandlauf bei unveränderter Tabelle'
+);
+
+$tplApp->handle('POST', '/kartenfelder', [], [
+    'station_id' => '1',
+    'card_present' => ['501' => '1'],
+    'pse_qsl' => ['501' => '1'],
+    'comment' => ['501' => 'vy 73 aus dem Taunus'],
+]);
+$sendWithCustom = $tplApp->handle('POST', '/senden', [], [
+    'station_id' => '1',
+    'template_id' => (string) $customTpl['id'],
+    'qso_id' => ['501'],
+]);
+check($sendWithCustom->status === 303 && count($tplSent) === 1, 'Versand mit ausgewählter alternativer Vorlage klappt');
+check(
+    ($tplSent[0]['subject'] ?? '') === 'Danke Thomas · QSL DO4XY <> DL1SEP'
+    && str_contains((string) ($tplSent[0]['text'] ?? ''), 'Lieber Thomas Sachs,')
+    && str_contains((string) ($tplSent[0]['text'] ?? ''), 'vy 73 aus dem Taunus')
+    && str_contains((string) ($tplSent[0]['text'] ?? ''), '[QSL-Karte im Anhang: qsl-DO4XY-DL1SEP.png]')
+    && str_contains((string) ($tplSent[0]['html'] ?? ''), 'cid:qsl-card@qsl-mail')
+    && (int) ($tplApp->store->latestByQso(501)['template_id'] ?? 0) === (int) $customTpl['id'],
+    'Versand ersetzt Variablen aus der gewählten Vorlage, bettet Karte ein und speichert template_id'
+);
+
+$editTplResp = $tplApp->handle('POST', '/vorlagen/speichern', [], [
+    'station_id' => '1',
+    'id' => (string) $customTpl['id'],
+    'name' => 'Persönlich bearbeitet',
+    'subject' => 'QSL {{station}} <> {{rufzeichen}}',
+    'body' => "Hallo {{anrede}},\n{{bestaetigungslink}}\n",
+    'is_default' => '1',
+]);
+check($editTplResp->status === 303 && $tplApp->store->defaultMailTemplate()['name'] === 'Persönlich bearbeitet', 'Vorlage lässt sich bearbeiten und als Standard setzen');
+
+$delTplResp = $tplApp->handle('POST', '/vorlagen/loeschen', [], [
+    'station_id' => '1',
+    'id' => (string) $customTpl['id'],
+]);
+check(
+    $delTplResp->status === 303
+    && count($tplApp->store->listMailTemplates()) === 1
+    && $tplApp->store->defaultMailTemplate()['name'] === 'Standard (DE/EN)',
+    'Löschen einer alternativen Standard-Vorlage befördert die verbleibende Vorlage sauber zurück zum Standard'
+);
+
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

@@ -1,0 +1,224 @@
+<?php
+declare(strict_types=1);
+
+namespace QslMail;
+
+final class MailTemplates
+{
+    public const INLINE_CARD_CID = 'qsl-card@qsl-mail';
+    public const DEFAULT_NAME = 'Standard (DE/EN)';
+    public const DEFAULT_SUBJECT = 'QSL {{station}} <> {{rufzeichen}}';
+    public const DEFAULT_BODY = "Hallo {{anrede}},\n\n"
+        . "anbei die QSL-Karte von {{station}}.\n"
+        . "Bitte den Empfang hier bestätigen und optional die eigene Karte hochladen:\n"
+        . "{{bestaetigungslink}}\n\n"
+        . "Hello {{anrede}},\n\n"
+        . "please find the QSL card from {{station}} attached.\n"
+        . "Confirm receipt and optionally upload your card:\n"
+        . "{{bestaetigungslink}}\n\n"
+        . "73\n";
+
+    /**
+     * @return list<array{token:string,label:string,group:string,description:string}>
+     */
+    public static function variableDefinitions(): array
+    {
+        return [
+            ['token' => '{{anrede}}', 'label' => 'Anrede', 'group' => 'Kontakt', 'description' => 'Vorname (Rufzeichen) falls Vorname vorhanden, sonst Rufzeichen'],
+            ['token' => '{{rufzeichen}}', 'label' => 'Rufzeichen', 'group' => 'Kontakt', 'description' => 'Rufzeichen der Gegenstation'],
+            ['token' => '{{vorname}}', 'label' => 'Vorname', 'group' => 'Kontakt', 'description' => 'Getrennter Vorname aus Wavelog/QRZ'],
+            ['token' => '{{nachname}}', 'label' => 'Nachname', 'group' => 'Kontakt', 'description' => 'Getrennter Nachname aus Wavelog/QRZ'],
+            ['token' => '{{name}}', 'label' => 'Name', 'group' => 'Kontakt', 'description' => 'Vor- und Nachname oder gemeinsamer Wavelog-Name'],
+            ['token' => '{{datum}}', 'label' => 'Datum UTC', 'group' => 'QSO', 'description' => 'QSO-Datum in UTC (JJJJ-MM-TT)'],
+            ['token' => '{{zeit}}', 'label' => 'Zeit UTC', 'group' => 'QSO', 'description' => 'QSO-Uhrzeit in UTC (HH:MM)'],
+            ['token' => '{{band}}', 'label' => 'Band / MHz', 'group' => 'QSO', 'description' => 'Frequenz bzw. Band in MHz'],
+            ['token' => '{{mode}}', 'label' => 'Mode', 'group' => 'QSO', 'description' => 'Betriebsart (z. B. SSB, FT8, CW)'],
+            ['token' => '{{rst}}', 'label' => 'RST', 'group' => 'QSO', 'description' => 'Gesendeter Rapport (RST)'],
+            ['token' => '{{via}}', 'label' => 'QSL Via', 'group' => 'QSO', 'description' => 'QSL-Via aus dem QSO'],
+            ['token' => '{{pse_tnx}}', 'label' => 'PSE / TNX', 'group' => 'QSL & Station', 'description' => 'Aktive QSL-Häkchen (PSE QSL, TNX QSL oder beides)'],
+            ['token' => '{{pse_qsl}}', 'label' => 'PSE QSL', 'group' => 'QSL & Station', 'description' => 'PSE QSL wenn angehakt, sonst leer'],
+            ['token' => '{{tnx_qsl}}', 'label' => 'TNX QSL', 'group' => 'QSL & Station', 'description' => 'TNX QSL wenn angehakt, sonst leer'],
+            ['token' => '{{kommentar}}', 'label' => 'Kommentar', 'group' => 'QSL & Station', 'description' => 'Kommentarfeld der QSL-Karte'],
+            ['token' => '{{station}}', 'label' => 'Eigene Station', 'group' => 'QSL & Station', 'description' => 'Rufzeichen des eigenen Stationsprofils'],
+            ['token' => '{{station_ort}}', 'label' => 'Stationsort', 'group' => 'QSL & Station', 'description' => 'Stadt/Ort aus dem Stationsprofil'],
+            ['token' => '{{station_locator}}', 'label' => 'Locator', 'group' => 'QSL & Station', 'description' => 'Maidenhead-Locator des Stationsprofils'],
+            ['token' => '{{station_land}}', 'label' => 'Stationsland', 'group' => 'QSL & Station', 'description' => 'Land aus dem Stationsprofil'],
+            ['token' => '{{bestaetigungslink}}', 'label' => 'Bestätigungslink', 'group' => 'Karte & Link', 'description' => 'Link zum Bestätigen und optionalen Karten-Upload'],
+            ['token' => '{{qsl_karte}}', 'label' => 'QSL-Karte (Bild)', 'group' => 'Karte & Link', 'description' => 'Bettet die QSL-Karte als Bild in die HTML-Mail ein (im Textteil als Anhang-Hinweis)'],
+        ];
+    }
+
+    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool} */
+    public static function defaultTemplate(): array
+    {
+        return [
+            'id' => 0,
+            'name' => self::DEFAULT_NAME,
+            'subject' => self::DEFAULT_SUBJECT,
+            'body' => self::DEFAULT_BODY,
+            'is_default' => true,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     * @return array<string, string>
+     */
+    public static function variablesFromFields(array $fields, string $confirmUrl): array
+    {
+        $theirCall = strtoupper(Mapping::text($fields['to_radio'] ?? ''));
+        $firstName = Mapping::text($fields['first_name'] ?? '');
+        $lastName = Mapping::text($fields['last_name'] ?? '');
+        $fullName = Mapping::text($fields['full_name'] ?? '');
+        $displayName = trim($firstName . ' ' . $lastName);
+        if ($displayName === '') {
+            $displayName = $fullName;
+        }
+        $salutation = $firstName !== '' ? "{$firstName} ({$theirCall})" : $theirCall;
+        $pse = !empty($fields['pse_qsl']);
+        $tnx = !empty($fields['tnx_qsl']);
+        $pseText = $pse ? 'PSE QSL' : '';
+        $tnxText = $tnx ? 'TNX QSL' : '';
+        $pseTnx = match (true) {
+            $pse && $tnx => 'PSE / TNX QSL',
+            $pse => 'PSE QSL',
+            $tnx => 'TNX QSL',
+            default => '',
+        };
+
+        return [
+            '{{anrede}}' => $salutation,
+            '{{rufzeichen}}' => $theirCall,
+            '{{vorname}}' => $firstName,
+            '{{nachname}}' => $lastName,
+            '{{name}}' => $displayName,
+            '{{datum}}' => Mapping::text($fields['date_utc'] ?? ''),
+            '{{zeit}}' => Mapping::text($fields['time_utc'] ?? ''),
+            '{{band}}' => Mapping::text($fields['band_mhz'] ?? ''),
+            '{{mode}}' => Mapping::text($fields['mode'] ?? ''),
+            '{{rst}}' => Mapping::text($fields['rst'] ?? ''),
+            '{{via}}' => Mapping::text($fields['via'] ?? ''),
+            '{{pse_tnx}}' => $pseTnx,
+            '{{pse_qsl}}' => $pseText,
+            '{{tnx_qsl}}' => $tnxText,
+            '{{kommentar}}' => Mapping::text($fields['comment'] ?? ''),
+            '{{station}}' => strtoupper(Mapping::text($fields['station_callsign'] ?? '')),
+            '{{station_ort}}' => Mapping::text($fields['station_city'] ?? ''),
+            '{{station_locator}}' => strtoupper(Mapping::text($fields['station_gridsquare'] ?? '')),
+            '{{station_land}}' => Mapping::text($fields['station_country'] ?? ''),
+            '{{bestaetigungslink}}' => Mapping::text($confirmUrl),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public static function sampleFields(?array $station = null): array
+    {
+        return [
+            'to_radio' => 'DL1SEP',
+            'first_name' => 'Thomas',
+            'last_name' => 'Sachs',
+            'full_name' => 'Thomas Sachs',
+            'via' => 'DIRECT',
+            'date_utc' => '2026-12-26',
+            'time_utc' => '14:15',
+            'band_mhz' => '7.074',
+            'mode' => 'SSB',
+            'rst' => '59',
+            'pse_qsl' => true,
+            'tnx_qsl' => false,
+            'comment' => 'vy 73, danke für das QSO!',
+            'station_callsign' => strtoupper(Mapping::text($station['callsign'] ?? 'DO4XY')),
+            'station_city' => Mapping::text($station['city'] ?? 'Kelkheim'),
+            'station_gridsquare' => strtoupper(Mapping::text($station['gridsquare'] ?? 'JO40FD')),
+            'station_country' => Mapping::text($station['country'] ?? 'Germany'),
+        ];
+    }
+
+    /**
+     * @param array{subject:string,body:string} $template
+     * @param array<string, string> $variables
+     * @return array{subject:string,text:string,html:?string,inline_card_cid:?string,uses_inline_card:bool}
+     */
+    public static function render(
+        array $template,
+        array $variables,
+        string $attachmentName,
+        ?string $previewCardUrl = null,
+    ): array {
+        $subjectRaw = self::normalizeLineEndings((string) ($template['subject'] ?? self::DEFAULT_SUBJECT));
+        $bodyRaw = self::normalizeLineEndings((string) ($template['body'] ?? self::DEFAULT_BODY));
+
+        $textReplacements = $variables;
+        $textReplacements['{{qsl_karte}}'] = '[QSL-Karte im Anhang: ' . $attachmentName . ']';
+
+        $subject = strtr($subjectRaw, $textReplacements);
+        $subject = trim((string) preg_replace('/[\r\n]+/', ' ', $subject));
+        if ($subject === '') {
+            $subject = 'QSL';
+        }
+
+        $text = strtr($bodyRaw, $textReplacements);
+        $usesInlineCard = str_contains($bodyRaw, '{{qsl_karte}}');
+        $html = null;
+        $htmlFragment = null;
+        $inlineCid = null;
+
+        if ($usesInlineCard) {
+            $inlineCid = self::INLINE_CARD_CID;
+            $imgSrc = $previewCardUrl !== null ? $previewCardUrl : ('cid:' . self::INLINE_CARD_CID);
+            $stationCall = $variables['{{station}}'] ?? '';
+            $theirCall = $variables['{{rufzeichen}}'] ?? '';
+            $alt = trim('QSL-Karte ' . $stationCall . ($theirCall !== '' ? ' <> ' . $theirCall : ''));
+            $htmlFragment = self::renderHtmlFragment($bodyRaw, $variables, $imgSrc, $alt);
+            $html = '<!DOCTYPE html><html lang="de"><body style="font-family:Segoe UI,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1c1a16;">'
+                . $htmlFragment
+                . '</body></html>';
+        }
+
+        return [
+            'subject' => $subject,
+            'text' => $text,
+            'html' => $html,
+            'html_fragment' => $htmlFragment,
+            'inline_card_cid' => $inlineCid,
+            'uses_inline_card' => $usesInlineCard,
+        ];
+    }
+
+    public static function normalizeLineEndings(string $text): string
+    {
+        return str_replace(["\r\n", "\r"], "\n", $text);
+    }
+
+    /** @param array<string, string> $variables */
+    private static function renderHtmlFragment(string $bodyRaw, array $variables, string $imgSrc, string $alt): string
+    {
+        $cardSentinel = "\x1E__QSL_CARD_IMAGE__\x1F";
+        $linkSentinel = "\x1E__CONFIRM_URL__\x1F";
+        $confirmUrl = $variables['{{bestaetigungslink}}'] ?? '';
+
+        $stageReplacements = $variables;
+        $stageReplacements['{{qsl_karte}}'] = $cardSentinel;
+        if ($confirmUrl !== '') {
+            $stageReplacements['{{bestaetigungslink}}'] = $linkSentinel;
+        }
+
+        $rendered = strtr($bodyRaw, $stageReplacements);
+        $escaped = htmlspecialchars($rendered, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $withBreaks = nl2br($escaped, false);
+
+        $safeSrc = htmlspecialchars($imgSrc, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $safeAlt = htmlspecialchars($alt, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $cardHtml = '<div style="margin:12px 0;"><img src="' . $safeSrc . '" alt="' . $safeAlt
+            . '" style="display:block;max-width:100%;width:520px;height:auto;border:1px solid #d7d1c4;border-radius:6px;"></div>';
+
+        $withCard = str_replace($cardSentinel, $cardHtml, $withBreaks);
+        if ($confirmUrl !== '') {
+            $safeUrl = htmlspecialchars($confirmUrl, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $linkHtml = '<a href="' . $safeUrl . '">' . $safeUrl . '</a>';
+            $withCard = str_replace($linkSentinel, $linkHtml, $withCard);
+        }
+
+        return $withCard;
+    }
+}

@@ -15,8 +15,17 @@ $assetBase = (string) ($assetBase ?? '');
 </head>
 <body>
   <header>
-    <h1>QSL-Mail</h1>
-    <p>Papierkarten aus Wavelog per E-Mail versenden</p>
+    <div class="header-bar">
+      <div>
+        <h1>QSL-Mail</h1>
+        <p>Papierkarten aus Wavelog per E-Mail versenden</p>
+      </div>
+      <nav class="top-nav" aria-label="Hauptnavigation">
+        <?php $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'] : ''; ?>
+        <a href="<?= $h($basePath) ?>/<?= $h($navStationQuery) ?>" class="active">Übersicht</a>
+        <a href="<?= $h($basePath) ?>/vorlagen<?= $h($navStationQuery) ?>">E-Mail-Vorlagen</a>
+      </nav>
+    </div>
   </header>
   <main>
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
@@ -167,10 +176,26 @@ $assetBase = (string) ($assetBase ?? '');
             </tbody>
           </table>
         </div>
-        <p class="row actions" style="margin-top:1rem">
-          <button type="submit">Ausgewählte Karten senden</button>
-          <button type="submit" class="secondary" formaction="<?= $h($basePath) ?>/kartenfelder">Kartenfelder speichern</button>
-        </p>
+        <div class="send-bar">
+          <?php $mailTemplates = is_array($mail_templates ?? null) ? $mail_templates : []; ?>
+          <?php $selectedTemplateId = (int) ($selected_template_id ?? 0); ?>
+          <?php if ($mailTemplates !== []): ?>
+          <label class="template-select-label">E-Mail-Vorlage für diesen Versand
+            <select name="template_id" id="send-template-id">
+              <?php foreach ($mailTemplates as $tpl): ?>
+              <option value="<?= $h($tpl['id']) ?>"<?= (int) $tpl['id'] === $selectedTemplateId ? ' selected' : '' ?>>
+                <?= $h($tpl['name']) ?><?= !empty($tpl['is_default']) ? ' (Standard)' : '' ?>
+              </option>
+              <?php endforeach; ?>
+            </select>
+          </label>
+          <?php endif; ?>
+          <div class="row actions">
+            <button type="submit">Ausgewählte Karten senden</button>
+            <button type="submit" class="secondary" formaction="<?= $h($basePath) ?>/kartenfelder">Kartenfelder speichern</button>
+            <a class="button secondary" href="<?= $h($basePath) ?>/vorlagen<?= !empty($station['id']) ? '?station_id=' . $h($station['id']) : '' ?>">Vorlagen bearbeiten</a>
+          </div>
+        </div>
       </form>
       <script>
       (() => {

@@ -38,11 +38,13 @@ final class Store
                 uploaded_at TEXT,
                 upload_name TEXT,
                 card_name TEXT,
-                qso_json TEXT NOT NULL
+                qso_json TEXT NOT NULL,
+                template_id INTEGER
             )'
         );
         $this->ensureColumn('sends', 'first_name', 'TEXT NOT NULL DEFAULT \'\'');
         $this->ensureColumn('sends', 'last_name', 'TEXT NOT NULL DEFAULT \'\'');
+        $this->ensureColumn('sends', 'template_id', 'INTEGER');
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS callbook_lookups (
                 qso_id INTEGER PRIMARY KEY,
@@ -78,6 +80,17 @@ final class Store
                 updated_at TEXT NOT NULL
             )'
         );
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS mail_templates (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                body TEXT NOT NULL,
+                is_default INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL
+            )'
+        );
+        $this->ensureDefaultMailTemplate();
     }
 
     public function getSetting(string $key, ?string $default = null): ?string
@@ -98,6 +111,149 @@ final class Store
                 updated_at = excluded.updated_at'
         );
         $stmt->execute([$key, $value, gmdate('c')]);
+    }
+
+    /** @return list<array{id:int,name:string,subject:string,body:string,is_default:bool,updated_at:string}> */
+    public function listMailTemplates(): array
+    {
+        $this->ensureDefaultMailTemplate();
+        $stmt = $this->pdo->query(
+            'SELECT id, name, subject, body, is_default, updated_at
+             FROM mail_templates
+             ORDER BY is_default DESC, id ASC'
+        );
+        $rows = $stmt ? $stmt->fetchAll(\PDO::FETCH_ASSOC) : [];
+        return array_map([self::class, 'hydrateMailTemplate'], $rows);
+    }
+
+    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,updated_at:string}|null */
+    public function getMailTemplate(int $id): ?array
+    {
+        if ($id <= 0) {
+            return null;
+        }
+        $stmt = $this->pdo->prepare(
+            'SELECT id, name, subject, body, is_default, updated_at FROM mail_templates WHERE id = ?'
+        );
+        $stmt->execute([$id]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : self::hydrateMailTemplate($row);
+    }
+
+    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,updated_at:string} */
+    public function defaultMailTemplate(): array
+    {
+        $templates = $this->listMailTemplates();
+        foreach ($templates as $template) {
+            if ($template['is_default']) {
+                return $template;
+            }
+        }
+        return $templates[0];
+    }
+
+    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,updated_at:string} */
+    public function saveMailTemplate(
+        ?int $id,
+        string $name,
+        string $subject,
+        string $body,
+        bool $makeDefault = false,
+    ): array {
+        $cleanName = Mapping::text($name);
+        if ($cleanName === '') {
+            throw new \InvalidArgumentException('Bitte einen Vorlagennamen eingeben.');
+        }
+        $cleanSubject = trim((string) preg_replace('/[\r\n]+/', ' ', $subject));
+        if ($cleanSubject === '') {
+            throw new \InvalidArgumentException('Bitte einen Betreff eingeben.');
+        }
+        $cleanBody = MailTemplates::normalizeLineEndings($body);
+        if (trim($cleanBody) === '') {
+            throw new \InvalidArgumentException('Bitte einen E-Mail-Text eingeben.');
+        }
+
+        $now = gmdate('c');
+        $existing = ($id !== null && $id > 0) ? $this->getMailTemplate($id) : null;
+
+        if ($makeDefault) {
+            $this->pdo->exec('UPDATE mail_templates SET is_default = 0');
+        }
+
+        if ($existing !== null) {
+            $isDefault = $makeDefault || $existing['is_default'];
+            $stmt = $this->pdo->prepare(
+                'UPDATE mail_templates
+                 SET name = ?, subject = ?, body = ?, is_default = ?, updated_at = ?
+                 WHERE id = ?'
+            );
+            $stmt->execute([$cleanName, $cleanSubject, $cleanBody, $isDefault ? 1 : 0, $now, $existing['id']]);
+            $savedId = $existing['id'];
+        } else {
+            $count = (int) $this->pdo->query('SELECT COUNT(*) FROM mail_templates')->fetchColumn();
+            $isDefault = $makeDefault || $count === 0;
+            $stmt = $this->pdo->prepare(
+                'INSERT INTO mail_templates (name, subject, body, is_default, updated_at)
+                 VALUES (?, ?, ?, ?, ?)'
+            );
+            $stmt->execute([$cleanName, $cleanSubject, $cleanBody, $isDefault ? 1 : 0, $now]);
+            $savedId = (int) $this->pdo->lastInsertId();
+        }
+
+        return $this->getMailTemplate($savedId) ?? $this->defaultMailTemplate();
+    }
+
+    public function deleteMailTemplate(int $id): bool
+    {
+        $existing = $this->getMailTemplate($id);
+        if ($existing === null) {
+            return false;
+        }
+        $count = (int) $this->pdo->query('SELECT COUNT(*) FROM mail_templates')->fetchColumn();
+        if ($count <= 1) {
+            return false;
+        }
+        $stmt = $this->pdo->prepare('DELETE FROM mail_templates WHERE id = ?');
+        $stmt->execute([$id]);
+        if ($existing['is_default']) {
+            $firstId = $this->pdo->query('SELECT id FROM mail_templates ORDER BY id ASC LIMIT 1')->fetchColumn();
+            if ($firstId !== false) {
+                $promote = $this->pdo->prepare('UPDATE mail_templates SET is_default = 1 WHERE id = ?');
+                $promote->execute([(int) $firstId]);
+            }
+        }
+        return true;
+    }
+
+    private function ensureDefaultMailTemplate(): void
+    {
+        $count = (int) $this->pdo->query('SELECT COUNT(*) FROM mail_templates')->fetchColumn();
+        if ($count > 0) {
+            return;
+        }
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO mail_templates (name, subject, body, is_default, updated_at)
+             VALUES (?, ?, ?, 1, ?)'
+        );
+        $stmt->execute([
+            MailTemplates::DEFAULT_NAME,
+            MailTemplates::DEFAULT_SUBJECT,
+            MailTemplates::DEFAULT_BODY,
+            gmdate('c'),
+        ]);
+    }
+
+    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,updated_at:string} */
+    private static function hydrateMailTemplate(array $row): array
+    {
+        return [
+            'id' => (int) $row['id'],
+            'name' => (string) ($row['name'] ?? ''),
+            'subject' => (string) ($row['subject'] ?? ''),
+            'body' => (string) ($row['body'] ?? ''),
+            'is_default' => ((int) ($row['is_default'] ?? 0)) !== 0,
+            'updated_at' => (string) ($row['updated_at'] ?? ''),
+        ];
     }
 
     public function contactNames(int $qsoId): ?array
@@ -236,13 +392,14 @@ final class Store
         array $qso,
         string $firstName = '',
         string $lastName = '',
+        ?int $templateId = null,
     ): array {
         $token = rtrim(strtr(base64_encode(random_bytes(24)), '+/', '-_'), '=');
         $cardName = $token . '.png';
         file_put_contents($this->cardDir . '/' . $cardName, $cardPng);
         $stmt = $this->pdo->prepare(
-            'INSERT INTO sends (token, qso_id, station_id, callsign, first_name, last_name, email, email_source, sent_at, card_name, qso_json)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO sends (token, qso_id, station_id, callsign, first_name, last_name, email, email_source, sent_at, card_name, qso_json, template_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $token,
@@ -256,6 +413,7 @@ final class Store
             gmdate('c'),
             $cardName,
             json_encode($qso, JSON_UNESCAPED_SLASHES),
+            $templateId,
         ]);
         return $this->getByToken($token) ?? [];
     }

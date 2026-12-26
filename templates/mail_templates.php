@@ -1,0 +1,270 @@
+<?php
+declare(strict_types=1);
+$h = static fn(mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$basePath = (string) ($basePath ?? '');
+$assetBase = (string) ($assetBase ?? '');
+$stationId = (int) ($station_id ?? 0);
+$stationQuery = $stationId > 0 ? '?station_id=' . $stationId : '';
+$templates = is_array($templates ?? null) ? $templates : [];
+$editing = is_array($editing ?? null) ? $editing : \QslMail\MailTemplates::defaultTemplate();
+$isNew = !empty($is_new);
+$variables = is_array($variables ?? null) ? $variables : [];
+$sampleVariables = is_array($sample_variables ?? null) ? $sample_variables : [];
+$sampleAttachment = (string) ($sample_attachment ?? 'qsl-DO4XY-DL1SEP.png');
+$previewCardUrl = (string) ($preview_card_url ?? ($basePath . '/design/0'));
+$preview = is_array($preview ?? null) ? $preview : ['subject' => '', 'text' => '', 'html' => null, 'uses_inline_card' => false];
+
+$groups = [];
+foreach ($variables as $item) {
+    $groups[$item['group']][] = $item;
+}
+?>
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>E-Mail-Vorlagen · QSL-Mail</title>
+  <link rel="stylesheet" href="<?= $h($assetBase) ?>/static/app.css">
+</head>
+<body>
+  <header>
+    <div class="header-bar">
+      <div>
+        <h1>QSL-Mail</h1>
+        <p>E-Mail-Vorlagen für den QSL-Versand bearbeiten</p>
+      </div>
+      <nav class="top-nav" aria-label="Hauptnavigation">
+        <a href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">Übersicht</a>
+        <a href="<?= $h($basePath) ?>/vorlagen<?= $h($stationQuery) ?>" class="active">E-Mail-Vorlagen</a>
+      </nav>
+    </div>
+  </header>
+  <main>
+    <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
+    <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
+
+    <div class="template-layout">
+      <aside class="panel template-sidebar">
+        <div class="sidebar-head">
+          <h2>Vorlagen</h2>
+          <a class="button" href="<?= $h($basePath) ?>/vorlagen?neu=1<?= $stationId > 0 ? '&amp;station_id=' . $h($stationId) : '' ?>">+ Neue Vorlage</a>
+        </div>
+        <ul class="template-list">
+          <?php foreach ($templates as $item): ?>
+          <?php $active = !$isNew && (int) $item['id'] === (int) ($editing['id'] ?? 0); ?>
+          <li>
+            <a class="template-item<?= $active ? ' active' : '' ?>" href="<?= $h($basePath) ?>/vorlagen?id=<?= $h($item['id']) ?><?= $stationId > 0 ? '&amp;station_id=' . $h($stationId) : '' ?>">
+              <span class="template-item-title">
+                <strong><?= $h($item['name']) ?></strong>
+                <?php if (!empty($item['is_default'])): ?><span class="filter-badge">Standard</span><?php endif; ?>
+              </span>
+              <span class="muted template-item-sub"><?= $h($item['subject']) ?></span>
+            </a>
+          </li>
+          <?php endforeach; ?>
+        </ul>
+        <p class="muted" style="margin-top:0.85rem;font-size:0.85rem;">
+          Vor jedem Versandlauf kann die gewünschte Vorlage direkt in der <a href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">Übersicht</a> ausgewählt werden.
+        </p>
+      </aside>
+
+      <div class="template-main">
+        <section class="panel">
+          <h2><?= $isNew ? 'Neue E-Mail-Vorlage anlegen' : 'Vorlage bearbeiten: ' . $h($editing['name'] ?? '') ?></h2>
+          <form method="post" action="<?= $h($basePath) ?>/vorlagen/speichern" id="template-editor-form">
+            <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
+            <?php if (!$isNew && !empty($editing['id'])): ?>
+            <input type="hidden" name="id" value="<?= $h($editing['id']) ?>">
+            <?php endif; ?>
+
+            <div class="editor-grid">
+              <label>Vorlagenname
+                <input type="text" name="name" id="tpl-name" class="text-input" value="<?= $h($editing['name'] ?? '') ?>" placeholder="z. B. Kurz Deutsch, Contest / FT8, Mit Karte inline" maxlength="80" required>
+              </label>
+              <label>Betreff (unterstützt Variablen)
+                <input type="text" name="subject" id="tpl-subject" class="text-input" value="<?= $h($editing['subject'] ?? '') ?>" placeholder="QSL {{station}} <> {{rufzeichen}}" maxlength="180" required>
+              </label>
+            </div>
+
+            <div class="var-panel">
+              <div class="var-panel-head">
+                <strong>Verfügbare Variablen</strong>
+                <span class="muted">Anklicken, um den Platzhalter an der Cursorposition einzufügen.</span>
+              </div>
+              <?php foreach ($groups as $groupName => $items): ?>
+              <div class="var-group">
+                <span class="var-group-label"><?= $h($groupName) ?></span>
+                <div class="var-chips">
+                  <?php foreach ($items as $var): ?>
+                  <button type="button" class="var-chip" data-token="<?= $h($var['token']) ?>" title="<?= $h($var['description']) ?>">
+                    <code><?= $h($var['token']) ?></code>
+                    <span><?= $h($var['label']) ?></span>
+                  </button>
+                  <?php endforeach; ?>
+                </div>
+              </div>
+              <?php endforeach; ?>
+            </div>
+
+            <label style="margin-top:0.85rem">E-Mail-Text
+              <textarea name="body" id="tpl-body" class="template-textarea" rows="13" required><?= $h($editing['body'] ?? '') ?></textarea>
+            </label>
+            <p class="muted" style="margin:0.4rem 0 0.85rem;font-size:0.84rem;">
+              Tipp: Die QSL-Karte wird immer als PNG angehängt. Mit <code>{{qsl_karte}}</code> wird sie zusätzlich als eingebettetes Bild direkt an dieser Stelle in der E-Mail angezeigt.
+            </p>
+
+            <label class="inline-check" style="margin-bottom:1rem;">
+              <input type="checkbox" name="is_default" value="1"<?= !empty($editing['is_default']) ? ' checked' : '' ?>>
+              Als Standard-Vorlage für neue Versandläufe festlegen
+            </label>
+
+            <div class="row actions">
+              <button type="submit">Vorlage speichern</button>
+              <?php if (!$isNew && !empty($editing['id'])): ?>
+              <button type="submit" class="secondary" name="save_as_new" value="1">Als neue Kopie speichern</button>
+              <?php if (count($templates) > 1): ?>
+              <button type="submit" class="danger" formaction="<?= $h($basePath) ?>/vorlagen/loeschen" formnovalidate onclick="return confirm('Diese E-Mail-Vorlage wirklich löschen?');">Vorlage löschen</button>
+              <?php endif; ?>
+              <?php endif; ?>
+              <a class="button secondary" href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">Zurück zur Übersicht</a>
+            </div>
+          </form>
+        </section>
+
+        <section class="panel" id="template-preview-panel">
+          <h2>Live-Vorschau (Beispieldaten)</h2>
+          <p class="muted" style="margin-top:0">
+            Beispiel-QSO: <strong><?= $h($sampleVariables['{{rufzeichen}}'] ?? 'DL1SEP') ?></strong>
+            (<?= $h($sampleVariables['{{name}}'] ?? 'Thomas Sachs') ?>) ·
+            <?= $h($sampleVariables['{{datum}}'] ?? '') ?> <?= $h($sampleVariables['{{zeit}}'] ?? '') ?> UTC ·
+            <?= $h($sampleVariables['{{band}}'] ?? '') ?> MHz · <?= $h($sampleVariables['{{mode}}'] ?? '') ?> ·
+            RST <?= $h($sampleVariables['{{rst}}'] ?? '') ?>
+          </p>
+          <div class="mail-preview-box">
+            <div class="mail-preview-header">
+              <div><span class="muted">Betreff:</span> <strong id="preview-subject"><?= $h($preview['subject'] ?? '') ?></strong></div>
+              <div class="muted" style="font-size:0.86rem;margin-top:0.2rem;">
+                Anhang: <code id="preview-attachment"><?= $h($sampleAttachment) ?></code>
+                <span id="preview-inline-badge" class="filter-badge" style="margin-left:0.4rem;<?= empty($preview['uses_inline_card']) ? 'display:none;' : '' ?>">QSL-Karte eingebettet</span>
+              </div>
+            </div>
+            <div class="mail-preview-body" id="preview-body">
+              <?php if (!empty($preview['html_fragment'])): ?>
+                <div class="mail-preview-html"><?= $preview['html_fragment'] ?></div>
+              <?php else: ?>
+                <pre class="mail-preview-text"><?= $h($preview['text'] ?? '') ?></pre>
+              <?php endif; ?>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+  <script>
+  (() => {
+    const subjectEl = document.getElementById('tpl-subject');
+    const bodyEl = document.getElementById('tpl-body');
+    const previewSubject = document.getElementById('preview-subject');
+    const previewBody = document.getElementById('preview-body');
+    const inlineBadge = document.getElementById('preview-inline-badge');
+    if (!subjectEl || !bodyEl || !previewSubject || !previewBody) {
+      return;
+    }
+
+    const sampleVars = <?= json_encode($sampleVariables, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    const attachmentName = <?= json_encode($sampleAttachment, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    const cardUrl = <?= json_encode($previewCardUrl, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    let activeField = bodyEl;
+
+    [subjectEl, bodyEl].forEach((field) => {
+      field.addEventListener('focus', () => {
+        activeField = field;
+      });
+    });
+
+    function replaceAllVars(text, includeCardPlaceholder) {
+      let out = text;
+      Object.keys(sampleVars).forEach((token) => {
+        out = out.split(token).join(sampleVars[token]);
+      });
+      if (includeCardPlaceholder) {
+        out = out.split('{{qsl_karte}}').join('[QSL-Karte im Anhang: ' + attachmentName + ']');
+      }
+      return out;
+    }
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderPreview() {
+      const renderedSubject = replaceAllVars(subjectEl.value, true).replace(/[\r\n]+/g, ' ').trim();
+      previewSubject.textContent = renderedSubject || 'QSL';
+
+      const rawBody = bodyEl.value.replace(/\r\n?/g, '\n');
+      const usesInline = rawBody.indexOf('{{qsl_karte}}') !== -1;
+      if (inlineBadge) {
+        inlineBadge.style.display = usesInline ? 'inline-block' : 'none';
+      }
+
+      if (!usesInline) {
+        previewBody.textContent = '';
+        const pre = document.createElement('pre');
+        pre.className = 'mail-preview-text';
+        pre.textContent = replaceAllVars(rawBody, true);
+        previewBody.appendChild(pre);
+        return;
+      }
+
+      const cardSentinel = '__QSL_CARD_PREVIEW_TOKEN__';
+      const linkSentinel = '__QSL_LINK_PREVIEW_TOKEN__';
+      const confirmUrl = sampleVars['{{bestaetigungslink}}'] || '';
+      let staged = rawBody;
+      Object.keys(sampleVars).forEach((token) => {
+        if (token === '{{bestaetigungslink}}' && confirmUrl) {
+          staged = staged.split(token).join(linkSentinel);
+        } else {
+          staged = staged.split(token).join(sampleVars[token]);
+        }
+      });
+      staged = staged.split('{{qsl_karte}}').join(cardSentinel);
+
+      let html = escapeHtml(staged).replace(/\n/g, '<br>');
+      const imgHtml = '<div style="margin:12px 0;"><img src="' + escapeHtml(cardUrl)
+        + '" alt="QSL-Karte Vorschau" style="display:block;max-width:100%;width:440px;height:auto;border:1px solid #d7d1c4;border-radius:6px;"></div>';
+      html = html.split(cardSentinel).join(imgHtml);
+      if (confirmUrl) {
+        const safeUrl = escapeHtml(confirmUrl);
+        html = html.split(linkSentinel).join('<a href="' + safeUrl + '">' + safeUrl + '</a>');
+      }
+      previewBody.innerHTML = '<div class="mail-preview-html">' + html + '</div>';
+    }
+
+    document.querySelectorAll('.var-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const token = btn.dataset.token || '';
+        const target = activeField || bodyEl;
+        const start = typeof target.selectionStart === 'number' ? target.selectionStart : target.value.length;
+        const end = typeof target.selectionEnd === 'number' ? target.selectionEnd : target.value.length;
+        target.value = target.value.slice(0, start) + token + target.value.slice(end);
+        const caret = start + token.length;
+        target.focus();
+        if (typeof target.setSelectionRange === 'function') {
+          target.setSelectionRange(caret, caret);
+        }
+        renderPreview();
+      });
+    });
+
+    subjectEl.addEventListener('input', renderPreview);
+    bodyEl.addEventListener('input', renderPreview);
+    renderPreview();
+  })();
+  </script>
+</body>
+</html>

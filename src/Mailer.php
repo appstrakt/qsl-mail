@@ -26,27 +26,34 @@ final class SmtpMailer implements Mailer
         string $cardPng,
         string $firstName = '',
         string $lastName = '',
+        ?array $template = null,
+        ?array $fields = null,
     ): array {
-        $firstName = Mapping::text($firstName);
-        $lastName = Mapping::text($lastName);
-        $salutation = $firstName !== '' ? "{$firstName} ({$theirCall})" : $theirCall;
-        $text = "Hallo {$salutation},\n\n"
-            . "anbei die QSL-Karte von {$stationCall}.\n"
-            . "Bitte den Empfang hier bestätigen und optional die eigene Karte hochladen:\n"
-            . "{$confirmUrl}\n\n"
-            . "Hello {$salutation},\n\n"
-            . "please find the QSL card from {$stationCall} attached.\n"
-            . "Confirm receipt and optionally upload your card:\n"
-            . "{$confirmUrl}\n\n"
-            . "73\n";
+        $firstName = Mapping::text($firstName !== '' ? $firstName : ($fields['first_name'] ?? ''));
+        $lastName = Mapping::text($lastName !== '' ? $lastName : ($fields['last_name'] ?? ''));
+        $effectiveFields = $fields ?? [];
+        $effectiveFields['to_radio'] = Mapping::text($effectiveFields['to_radio'] ?? $theirCall);
+        $effectiveFields['station_callsign'] = Mapping::text($effectiveFields['station_callsign'] ?? $stationCall);
+        $effectiveFields['first_name'] = $firstName;
+        $effectiveFields['last_name'] = $lastName;
+
+        $attachmentName = "qsl-{$stationCall}-{$theirCall}.png";
+        $activeTemplate = $template ?? MailTemplates::defaultTemplate();
+        $variables = MailTemplates::variablesFromFields($effectiveFields, $confirmUrl);
+        $rendered = MailTemplates::render($activeTemplate, $variables, $attachmentName);
+
         return [
             'from' => $fromAddr,
             'to' => $toAddr,
             'first_name' => $firstName,
             'last_name' => $lastName,
-            'subject' => "QSL {$stationCall} <> {$theirCall}",
-            'text' => $text,
-            'attachment_name' => "qsl-{$stationCall}-{$theirCall}.png",
+            'template_id' => isset($activeTemplate['id']) ? (int) $activeTemplate['id'] : 0,
+            'template_name' => (string) ($activeTemplate['name'] ?? MailTemplates::DEFAULT_NAME),
+            'subject' => $rendered['subject'],
+            'text' => $rendered['text'],
+            'html' => $rendered['html'],
+            'inline_card_cid' => $rendered['inline_card_cid'],
+            'attachment_name' => $attachmentName,
             'attachment' => $cardPng,
         ];
     }
@@ -92,28 +99,84 @@ final class SmtpMailer implements Mailer
         }
     }
 
-    private function mime(array $message): string
+    public function mime(array $message): string
     {
-        $boundary = 'qslmail-' . bin2hex(random_bytes(8));
+        $mixedBoundary = 'qslmail-' . bin2hex(random_bytes(8));
+        $from = self::sanitizeHeader((string) ($message['from'] ?? ''));
+        $to = self::sanitizeHeader((string) ($message['to'] ?? ''));
+        $subject = self::encodeHeader((string) ($message['subject'] ?? 'QSL'));
         $headers = [
-            'From: ' . $message['from'],
-            'To: ' . $message['to'],
-            'Subject: ' . $message['subject'],
+            'From: ' . $from,
+            'To: ' . $to,
+            'Subject: ' . $subject,
             'MIME-Version: 1.0',
-            'Content-Type: multipart/mixed; boundary="' . $boundary . '"',
+            'Content-Type: multipart/mixed; boundary="' . $mixedBoundary . '"',
         ];
+        $plainText = str_replace(["\r\n", "\r"], "\n", (string) ($message['text'] ?? ''));
+        $attachmentName = self::sanitizeHeader((string) ($message['attachment_name'] ?? 'qsl.png'));
+        $encodedPng = chunk_split(base64_encode((string) ($message['attachment'] ?? '')));
+
         $body = implode("\r\n", $headers) . "\r\n\r\n";
-        $body .= '--' . $boundary . "\r\n";
-        $body .= "Content-Type: text/plain; charset=UTF-8\r\n";
-        $body .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
-        $body .= str_replace("\n", "\r\n", $message['text']) . "\r\n";
-        $body .= '--' . $boundary . "\r\n";
-        $body .= "Content-Type: image/png; name=\"" . $message['attachment_name'] . "\"\r\n";
+
+        if (!empty($message['html'])) {
+            $altBoundary = 'qslalt-' . bin2hex(random_bytes(8));
+            $relBoundary = 'qslrel-' . bin2hex(random_bytes(8));
+            $cid = self::sanitizeHeader((string) ($message['inline_card_cid'] ?? MailTemplates::INLINE_CARD_CID));
+            $htmlText = str_replace(["\r\n", "\r"], "\n", (string) $message['html']);
+
+            $body .= '--' . $mixedBoundary . "\r\n";
+            $body .= 'Content-Type: multipart/alternative; boundary="' . $altBoundary . "\"\r\n\r\n";
+
+            $body .= '--' . $altBoundary . "\r\n";
+            $body .= "Content-Type: text/plain; charset=UTF-8\r\n";
+            $body .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
+            $body .= str_replace("\n", "\r\n", $plainText) . "\r\n";
+
+            $body .= '--' . $altBoundary . "\r\n";
+            $body .= 'Content-Type: multipart/related; boundary="' . $relBoundary . "\"\r\n\r\n";
+
+            $body .= '--' . $relBoundary . "\r\n";
+            $body .= "Content-Type: text/html; charset=UTF-8\r\n";
+            $body .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
+            $body .= str_replace("\n", "\r\n", $htmlText) . "\r\n";
+
+            $body .= '--' . $relBoundary . "\r\n";
+            $body .= "Content-Type: image/png; name=\"{$attachmentName}\"\r\n";
+            $body .= "Content-Transfer-Encoding: base64\r\n";
+            $body .= "Content-ID: <{$cid}>\r\n";
+            $body .= "Content-Disposition: inline; filename=\"{$attachmentName}\"\r\n\r\n";
+            $body .= $encodedPng . "\r\n";
+
+            $body .= '--' . $relBoundary . "--\r\n";
+            $body .= '--' . $altBoundary . "--\r\n";
+        } else {
+            $body .= '--' . $mixedBoundary . "\r\n";
+            $body .= "Content-Type: text/plain; charset=UTF-8\r\n";
+            $body .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
+            $body .= str_replace("\n", "\r\n", $plainText) . "\r\n";
+        }
+
+        $body .= '--' . $mixedBoundary . "\r\n";
+        $body .= "Content-Type: image/png; name=\"{$attachmentName}\"\r\n";
         $body .= "Content-Transfer-Encoding: base64\r\n";
-        $body .= "Content-Disposition: attachment; filename=\"" . $message['attachment_name'] . "\"\r\n\r\n";
-        $body .= chunk_split(base64_encode($message['attachment'])) . "\r\n";
-        $body .= '--' . $boundary . "--\r\n";
+        $body .= "Content-Disposition: attachment; filename=\"{$attachmentName}\"\r\n\r\n";
+        $body .= $encodedPng . "\r\n";
+        $body .= '--' . $mixedBoundary . "--\r\n";
         return $body;
+    }
+
+    private static function sanitizeHeader(string $value): string
+    {
+        return trim((string) preg_replace('/[\r\n]+/', ' ', $value));
+    }
+
+    private static function encodeHeader(string $value): string
+    {
+        $clean = self::sanitizeHeader($value);
+        if (preg_match('/[^\x20-\x7E]/', $clean) === 1) {
+            return '=?UTF-8?B?' . base64_encode($clean) . '?=';
+        }
+        return $clean;
     }
 
     private function command($fp, string $command, int $expect): void
