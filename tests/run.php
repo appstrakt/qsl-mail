@@ -1422,5 +1422,67 @@ check(
     'Löschen einer alternativen Standard-Vorlage befördert die verbleibende Vorlage sauber zurück zum Standard'
 );
 
+check(
+    Config::resolvePublicBaseUrl('http://85.214.235.16:8080') === 'https://do4xy.de/qsl-mail'
+    && Config::resolvePublicBaseUrl('https://85.214.235.16/qsl-mail') === 'https://do4xy.de/qsl-mail'
+    && Config::resolvePublicBaseUrl('https://[2001:db8::1]/qsl-mail') === 'https://do4xy.de/qsl-mail'
+    && Config::resolvePublicBaseUrl('http://do4xy.de/qsl-mail') === 'https://do4xy.de/qsl-mail'
+    && Config::resolvePublicBaseUrl('https://do4xy.de:8080/qsl-mail') === 'https://do4xy.de/qsl-mail'
+    && Config::resolvePublicBaseUrl('http://127.0.0.1:8080') === 'https://do4xy.de/qsl-mail'
+    && Config::resolvePublicBaseUrl('https://localhost/qsl-mail') === 'https://do4xy.de/qsl-mail'
+    && Config::resolvePublicBaseUrl('https://do4xy.de/qsl-mail/') === 'https://do4xy.de/qsl-mail'
+    && Config::resolvePublicBaseUrl('https://qsl.example.org/app/') === 'https://qsl.example.org/app',
+    'Config::resolvePublicBaseUrl erzwingt HTTPS-Domainnamen ohne IP-Adresse und ohne Port 8080'
+);
+
+$badBaseDir = tempDir();
+$badBaseConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'http://85.214.235.16:8080',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: $badBaseDir,
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$badBaseSent = [];
+$badBaseApp = new Application(
+    $badBaseConfig,
+    new FakeWavelog(qsos: [$tplQso]),
+    new SmtpMailer($badBaseConfig, static function (array $message) use (&$badBaseSent): void {
+        $badBaseSent[] = $message;
+    }),
+);
+$badBasePreview = $badBaseApp->handle('GET', '/vorlagen', ['station_id' => '1']);
+check(
+    str_contains($badBasePreview->body, 'https://do4xy.de/qsl-mail/bestaetigen/beispiel-token')
+    && !str_contains($badBasePreview->body, '85.214.235.16')
+    && !str_contains($badBasePreview->body, ':8080'),
+    'Vorlagen-Vorschau zeigt HTTPS-Domain-Bestätigungslink statt IP oder Port 8080'
+);
+$badBaseApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['501']]);
+check(
+    count($badBaseSent) === 1
+    && str_contains((string) ($badBaseSent[0]['text'] ?? ''), 'https://do4xy.de/qsl-mail/bestaetigen/')
+    && !str_contains((string) ($badBaseSent[0]['text'] ?? ''), '85.214.235.16')
+    && !str_contains((string) ($badBaseSent[0]['text'] ?? ''), ':8080'),
+    'Echte Versand-Mails verwenden HTTPS-Domain-Bestätigungslink statt IP oder Port 8080'
+);
+
+$customHttpsConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'https://qsl.do4xy.de/karten/',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: tempDir(),
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$customHttpsApp = new Application($customHttpsConfig, new FakeWavelog(qsos: [$tplQso]));
+check(
+    $customHttpsApp->confirmUrl('beispiel-token') === 'https://qsl.do4xy.de/karten/bestaetigen/beispiel-token',
+    'Gültige konfigurierte HTTPS-Domain-Basis-URL wird für Bestätigungslinks übernommen'
+);
+
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

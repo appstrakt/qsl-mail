@@ -249,6 +249,11 @@ final class Application
         return $this->basePath . $path;
     }
 
+    public function confirmUrl(string $token): string
+    {
+        return $this->config->resolvedPublicBaseUrl() . '/bestaetigen/' . rawurlencode($token);
+    }
+
     private function operator(array $query): Response
     {
         $notice = isset($query['notice']) ? (string) $query['notice'] : null;
@@ -496,7 +501,7 @@ final class Application
                     $fields['last_name'],
                     (int) $template['id'],
                 );
-                $confirmUrl = $this->config->publicBaseUrl . '/bestaetigen/' . $record['token'];
+                $confirmUrl = $this->confirmUrl((string) $record['token']);
                 $message = SmtpMailer::build(
                     $this->config->smtpFrom !== '' ? $this->config->smtpFrom : 'qsl@localhost',
                     $email,
@@ -927,7 +932,7 @@ final class Application
         }
 
         $sampleFields = MailTemplates::sampleFields($station);
-        $sampleConfirmUrl = rtrim($this->config->publicBaseUrl, '/') . '/bestaetigen/beispiel-token';
+        $sampleConfirmUrl = $this->confirmUrl('beispiel-token');
         $sampleVariables = MailTemplates::variablesFromFields($sampleFields, $sampleConfirmUrl);
         $stationCall = $sampleVariables['{{station}}'] !== '' ? $sampleVariables['{{station}}'] : 'DO4XY';
         $sampleAttachment = "qsl-{$stationCall}-{$sampleVariables['{{rufzeichen}}']}.png";

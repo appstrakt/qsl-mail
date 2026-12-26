@@ -5,10 +5,12 @@ namespace QslMail;
 
 final class Config
 {
+    public const DEFAULT_PUBLIC_BASE_URL = 'https://do4xy.de/qsl-mail';
+
     public function __construct(
         public string $wavelogUrl = '',
         public string $wavelogToken = '',
-        public string $publicBaseUrl = 'http://127.0.0.1:8080',
+        public string $publicBaseUrl = self::DEFAULT_PUBLIC_BASE_URL,
         public string $qrzUsername = '',
         public string $qrzPassword = '',
         public string $hamqthUsername = '',
@@ -23,12 +25,70 @@ final class Config
         public string $dataDir = '',
         public string $defaultDesign = '',
     ) {
+        $this->publicBaseUrl = self::resolvePublicBaseUrl($this->publicBaseUrl);
         if ($this->dataDir === '') {
             $this->dataDir = QSLMAIL_ROOT . '/data';
         }
         if ($this->defaultDesign === '') {
             $this->defaultDesign = QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png';
         }
+    }
+
+    public function resolvedPublicBaseUrl(): string
+    {
+        return self::resolvePublicBaseUrl($this->publicBaseUrl);
+    }
+
+    public static function resolvePublicBaseUrl(string $configured): string
+    {
+        $candidate = trim($configured);
+        if ($candidate === '') {
+            return self::DEFAULT_PUBLIC_BASE_URL;
+        }
+        $parts = parse_url($candidate);
+        if (!is_array($parts)) {
+            return self::DEFAULT_PUBLIC_BASE_URL;
+        }
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        if ($scheme !== 'https') {
+            return self::DEFAULT_PUBLIC_BASE_URL;
+        }
+        if (isset($parts['user']) || isset($parts['pass']) || isset($parts['query']) || isset($parts['fragment'])) {
+            return self::DEFAULT_PUBLIC_BASE_URL;
+        }
+        $host = strtolower(trim((string) ($parts['host'] ?? '')));
+        if ($host === '' || !self::isPublicDomainHost($host)) {
+            return self::DEFAULT_PUBLIC_BASE_URL;
+        }
+        $port = isset($parts['port']) ? (int) $parts['port'] : null;
+        if ($port === 8080 || ($port !== null && ($port < 1 || $port > 65535))) {
+            return self::DEFAULT_PUBLIC_BASE_URL;
+        }
+        $path = rtrim((string) ($parts['path'] ?? ''), '/');
+        $portPart = ($port !== null && $port !== 443) ? ':' . $port : '';
+        return 'https://' . $host . $portPart . $path;
+    }
+
+    private static function isPublicDomainHost(string $host): bool
+    {
+        $bare = trim($host, '[]');
+        if ($bare === '' || filter_var($bare, FILTER_VALIDATE_IP) !== false) {
+            return false;
+        }
+        if ($bare === 'localhost' || str_ends_with($bare, '.localhost') || str_ends_with($bare, '.local')) {
+            return false;
+        }
+        if (!str_contains($bare, '.')) {
+            return false;
+        }
+        $labels = explode('.', $bare);
+        foreach ($labels as $label) {
+            if ($label === '' || preg_match('/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/', $label) !== 1) {
+                return false;
+            }
+        }
+        $tld = $labels[count($labels) - 1];
+        return preg_match('/^[a-z]{2,}$/', $tld) === 1;
     }
 
     public function wavelogConfigured(): bool
@@ -65,7 +125,7 @@ final class Config
         return new self(
             wavelogUrl: rtrim(self::env('WAVELOG_URL', (string) ($data['wavelog_url'] ?? '')), '/'),
             wavelogToken: self::env('WAVELOG_TOKEN', (string) ($data['wavelog_token'] ?? '')),
-            publicBaseUrl: rtrim(self::env('PUBLIC_BASE_URL', (string) ($data['public_base_url'] ?? 'http://127.0.0.1:8080')), '/'),
+            publicBaseUrl: self::resolvePublicBaseUrl(self::env('PUBLIC_BASE_URL', (string) ($data['public_base_url'] ?? self::DEFAULT_PUBLIC_BASE_URL))),
             qrzUsername: self::env('QRZ_USERNAME', (string) ($qrz['username'] ?? '')),
             qrzPassword: self::env('QRZ_PASSWORD', (string) ($qrz['password'] ?? '')),
             hamqthUsername: self::env('HAMQTH_USERNAME', (string) ($hamqth['username'] ?? '')),
