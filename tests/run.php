@@ -1455,10 +1455,11 @@ $badBaseApp = new Application(
 );
 $badBasePreview = $badBaseApp->handle('GET', '/vorlagen', ['station_id' => '1']);
 check(
-    str_contains($badBasePreview->body, 'https://do4xy.de/qsl-mail/bestaetigen/beispiel-token')
+    str_contains($badBasePreview->body, 'https://do4xy.de/qsl-mail/bestaetigen/vorschau')
+    && str_contains($badBasePreview->body, 'Bestätigungsseite ansehen')
     && !str_contains($badBasePreview->body, '85.214.235.16')
     && !str_contains($badBasePreview->body, ':8080'),
-    'Vorlagen-Vorschau zeigt HTTPS-Domain-Bestätigungslink statt IP oder Port 8080'
+    'Vorlagen-Vorschau zeigt HTTPS-Domain-Vorschaulink statt IP oder Port 8080'
 );
 $badBaseApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['501']]);
 check(
@@ -1467,6 +1468,55 @@ check(
     && !str_contains((string) ($badBaseSent[0]['text'] ?? ''), '85.214.235.16')
     && !str_contains((string) ($badBaseSent[0]['text'] ?? ''), ':8080'),
     'Echte Versand-Mails verwenden HTTPS-Domain-Bestätigungslink statt IP oder Port 8080'
+);
+
+$confirmPrevDir = tempDir();
+$confirmPrevConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'https://do4xy.de/qsl-mail/',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: $confirmPrevDir,
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$confirmPrevFake = new FakeWavelog(qsos: [$tplQso]);
+$confirmPrevApp = new Application($confirmPrevConfig, $confirmPrevFake);
+$confirmPrevResp = $confirmPrevApp->handle('GET', '/bestaetigen/vorschau', ['station_id' => '1']);
+check(
+    $confirmPrevResp->status === 200
+    && str_contains($confirmPrevResp->body, 'Karte für <strong>DL1SEP</strong>')
+    && str_contains($confirmPrevResp->body, '/bestaetigen/vorschau/karte')
+    && str_contains($confirmPrevResp->body, 'Empfang bestätigen')
+    && str_contains($confirmPrevResp->body, 'nur lesend')
+    && !str_contains($confirmPrevResp->body, 'Dieser Bestätigungslink ist ungültig.'),
+    'GET /bestaetigen/vorschau rendert Bestätigungsseite mit Beispieldaten vor der Token-Route'
+);
+$confirmPrevCard = $confirmPrevApp->handle('GET', '/bestaetigen/vorschau/karte', ['station_id' => '1']);
+check(
+    $confirmPrevCard->status === 200
+    && $confirmPrevCard->contentType === 'image/png'
+    && str_starts_with($confirmPrevCard->body, "\x89PNG"),
+    'GET /bestaetigen/vorschau/karte liefert die gerenderte Beispiel-QSL-Karte als PNG'
+);
+$tmpUploadFile = $confirmPrevDir . '/dummy-upload.png';
+file_put_contents($tmpUploadFile, $confirmPrevCard->body);
+$confirmPrevPost = $confirmPrevApp->handle('POST', '/bestaetigen/vorschau', ['station_id' => '1'], [], [
+    'card' => [
+        'name' => 'reply.png',
+        'type' => 'image/png',
+        'tmp_name' => $tmpUploadFile,
+        'error' => UPLOAD_ERR_OK,
+    ],
+]);
+check(
+    $confirmPrevPost->status === 200
+    && str_contains($confirmPrevPost->body, 'Es wurden keine Daten gespeichert')
+    && $confirmPrevFake->patched === []
+    && $confirmPrevApp->store->getByToken('vorschau') === null
+    && glob($confirmPrevApp->store->uploadDir . '/*') === []
+    && glob($confirmPrevApp->store->cardDir . '/*') === [],
+    'POST /bestaetigen/vorschau speichert nichts, lädt nichts hoch und ruft kein Wavelog-patchQso auf'
 );
 
 $customHttpsConfig = new Config(
@@ -1480,7 +1530,7 @@ $customHttpsConfig = new Config(
 );
 $customHttpsApp = new Application($customHttpsConfig, new FakeWavelog(qsos: [$tplQso]));
 check(
-    $customHttpsApp->confirmUrl('beispiel-token') === 'https://qsl.do4xy.de/karten/bestaetigen/beispiel-token',
+    $customHttpsApp->confirmUrl('vorschau') === 'https://qsl.do4xy.de/karten/bestaetigen/vorschau',
     'Gültige konfigurierte HTTPS-Domain-Basis-URL wird für Bestätigungslinks übernommen'
 );
 

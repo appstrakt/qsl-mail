@@ -133,7 +133,10 @@ foreach ($variables as $item) {
         </section>
 
         <section class="panel" id="template-preview-panel">
-          <h2>Live-Vorschau (Beispieldaten)</h2>
+          <div class="sidebar-head">
+            <h2>Live-Vorschau (Beispieldaten)</h2>
+            <a class="button secondary" href="<?= $h($basePath) ?>/bestaetigen/vorschau<?= $h($stationQuery) ?>" target="_blank" rel="noopener">Bestätigungsseite ansehen</a>
+          </div>
           <p class="muted" style="margin-top:0">
             Beispiel-QSO: <strong><?= $h($sampleVariables['{{rufzeichen}}'] ?? 'DL1SEP') ?></strong>
             (<?= $h($sampleVariables['{{name}}'] ?? 'Thomas Sachs') ?>) ·

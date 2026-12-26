@@ -94,6 +94,15 @@ final class Application
             if ($method === 'POST' && $path === '/senden') {
                 return $this->sendCards($post);
             }
+            if ($method === 'GET' && $path === '/bestaetigen/vorschau') {
+                return $this->confirmPreviewPage($query, false);
+            }
+            if ($method === 'GET' && $path === '/bestaetigen/vorschau/karte') {
+                return $this->confirmPreviewCard($query);
+            }
+            if ($method === 'POST' && $path === '/bestaetigen/vorschau') {
+                return $this->confirmPreviewPage($query, true);
+            }
             if ($method === 'GET' && preg_match('#^/bestaetigen/([^/]+)$#', $path, $match)) {
                 return $this->confirmPage($match[1]);
             }
@@ -537,6 +546,50 @@ final class Application
         return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&' . $key . '=' . rawurlencode(implode(' · ', $parts))));
     }
 
+    private function confirmPreviewPage(array $query, bool $fromPost = false): Response
+    {
+        $stationId = (int) ($query['station_id'] ?? 0);
+        $station = $this->tryLoadStation($stationId);
+        $effectiveStationId = $station !== null ? (int) ($station['id'] ?? $stationId) : $stationId;
+        $sampleFields = MailTemplates::sampleFields($station);
+        $designPath = $this->store->designPath($effectiveStationId, $this->config->defaultDesign);
+        $stationSuffix = $effectiveStationId > 0 ? '?station_id=' . $effectiveStationId : '';
+        $notice = $fromPost
+            ? 'Vorschau-Modus: Es wurden keine Daten gespeichert, keine Datei hochgeladen und nichts an Wavelog gesendet.'
+            : 'Vorschau der Bestätigungsseite (nur lesend — kein Versand, kein Upload, keine Änderung in Wavelog).';
+
+        return Response::html($this->render('confirm', [
+            'record' => [
+                'token' => 'vorschau',
+                'callsign' => (string) $sampleFields['to_radio'],
+                'confirmed_at' => null,
+                'uploaded_at' => null,
+            ],
+            'preview_mode' => true,
+            'sample_fields' => $sampleFields,
+            'station_id' => $effectiveStationId,
+            'card_url' => $this->localUrl('/bestaetigen/vorschau/karte' . $stationSuffix),
+            'form_action' => $this->localUrl('/bestaetigen/vorschau' . $stationSuffix),
+            'card_portrait' => Cards::isPortrait($designPath),
+            'error' => null,
+            'notice' => $notice,
+        ]));
+    }
+
+    private function confirmPreviewCard(array $query): Response
+    {
+        $stationId = (int) ($query['station_id'] ?? 0);
+        $station = $this->tryLoadStation($stationId);
+        $effectiveStationId = $station !== null ? (int) ($station['id'] ?? $stationId) : $stationId;
+        $sampleFields = MailTemplates::sampleFields($station);
+        $designPath = $this->store->designPath($effectiveStationId, $this->config->defaultDesign);
+        $png = Cards::render($designPath, $sampleFields);
+        return new Response(200, $png, [
+            'Content-Type' => 'image/png',
+            'Cache-Control' => 'no-store',
+        ]);
+    }
+
     private function confirmPage(string $token): Response
     {
         $record = $this->store->getByToken($token);
@@ -932,7 +985,7 @@ final class Application
         }
 
         $sampleFields = MailTemplates::sampleFields($station);
-        $sampleConfirmUrl = $this->confirmUrl('beispiel-token');
+        $sampleConfirmUrl = $this->confirmUrl('vorschau');
         $sampleVariables = MailTemplates::variablesFromFields($sampleFields, $sampleConfirmUrl);
         $stationCall = $sampleVariables['{{station}}'] !== '' ? $sampleVariables['{{station}}'] : 'DO4XY';
         $sampleAttachment = "qsl-{$stationCall}-{$sampleVariables['{{rufzeichen}}']}.png";
