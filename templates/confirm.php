@@ -10,6 +10,7 @@ $dir = (string) ($dir ?? $meta['dir']);
 $t = is_array($t ?? null) ? $t : \QslMail\ConfirmI18n::messages($lang);
 $languages = is_array($languages ?? null) ? $languages : \QslMail\ConfirmI18n::LANGUAGES;
 $langUrls = is_array($lang_urls ?? null) ? $lang_urls : [];
+$langAuto = !empty($lang_auto);
 $previewMode = !empty($preview_mode);
 $stationId = (int) ($station_id ?? 0);
 $stationQuery = $stationId > 0 ? '?station_id=' . $stationId : '';
@@ -30,6 +31,48 @@ $cardForHtml = !empty($record)
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><?= $previewMode ? $h($t['preview_prefix']) . ' · ' : '' ?><?= $h($t['page_title']) ?></title>
   <link rel="stylesheet" href="<?= $h($assetBase) ?>/static/app.css">
+  <?php if ($langAuto && $langUrls !== []): ?>
+  <script>
+  (() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('lang')) {
+        return;
+      }
+      const langUrls = <?= json_encode($langUrls, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+      const aliases = {
+        deu: 'de', ger: 'de', eng: 'en', spa: 'es', fra: 'fr', fre: 'fr',
+        ita: 'it', por: 'pt', rus: 'ru', ukr: 'uk', tur: 'tr',
+        zho: 'zh', chi: 'zh', cmn: 'zh', jpn: 'ja'
+      };
+      const current = <?= json_encode($lang, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+      const prefs = Array.isArray(navigator.languages) && navigator.languages.length > 0
+        ? navigator.languages
+        : (navigator.language ? [navigator.language] : []);
+      let detected = null;
+      for (const raw of prefs) {
+        if (typeof raw !== 'string') {
+          continue;
+        }
+        const clean = raw.trim().toLowerCase().replace(/_/g, '-');
+        const primary = clean.split('-')[0];
+        const code = langUrls[clean] ? clean
+          : (aliases[clean] && langUrls[aliases[clean]] ? aliases[clean]
+          : (langUrls[primary] ? primary
+          : (aliases[primary] && langUrls[aliases[primary]] ? aliases[primary] : null)));
+        if (code) {
+          detected = code;
+          break;
+        }
+      }
+      if (detected && detected !== current && langUrls[detected]) {
+        window.location.replace(langUrls[detected]);
+      }
+    } catch (_err) {
+    }
+  })();
+  </script>
+  <?php endif; ?>
 </head>
 <body>
   <header>

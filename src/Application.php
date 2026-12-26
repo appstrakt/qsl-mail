@@ -68,7 +68,7 @@ final class Application
     ): Response {
         $method = strtoupper($method);
         $path = self::normalizePath($path);
-        $effectiveAcceptLanguage = $acceptLanguage ?? (isset($_SERVER['HTTP_ACCEPT_LANGUAGE']) ? (string) $_SERVER['HTTP_ACCEPT_LANGUAGE'] : null);
+        $effectiveAcceptLanguage = ConfirmI18n::readAcceptLanguage($acceptLanguage);
 
         try {
             if ($method === 'GET' && $path === '/') {
@@ -160,7 +160,7 @@ final class Application
             (string) ($_SERVER['SCRIPT_NAME'] ?? ''),
         );
         $path = self::stripBase($requestPath, $this->basePath);
-        $acceptLanguage = isset($_SERVER['HTTP_ACCEPT_LANGUAGE']) ? (string) $_SERVER['HTTP_ACCEPT_LANGUAGE'] : null;
+        $acceptLanguage = ConfirmI18n::readAcceptLanguage();
         return $this->handle($_SERVER['REQUEST_METHOD'] ?? 'GET', $path, $_GET, $_POST, $_FILES, $acceptLanguage);
     }
 
@@ -554,14 +554,24 @@ final class Application
         return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&' . $key . '=' . rawurlencode(implode(' · ', $parts))));
     }
 
-    private function resolveConfirmLang(array $query, array $post, ?string $acceptLanguage): string
+    /** @return array{0:string,1:bool} resolved language code and whether it was chosen explicitly */
+    private function resolveConfirmLang(array $query, array $post, ?string $acceptLanguage): array
     {
         $requested = isset($query['lang']) ? (string) $query['lang'] : (isset($post['lang']) ? (string) $post['lang'] : null);
-        return ConfirmI18n::resolve($requested, $acceptLanguage);
+        $explicit = ConfirmI18n::normalizeCode($requested) !== null;
+        return [ConfirmI18n::resolve($requested, $acceptLanguage), $explicit];
+    }
+
+    private function confirmHtmlResponse(string $html): Response
+    {
+        return new Response(200, $html, [
+            'Content-Type' => 'text/html; charset=UTF-8',
+            'Vary' => 'Accept-Language',
+        ]);
     }
 
     /** @return array<string, mixed> */
-    private function confirmLangContext(string $lang, string $routePath, array $extraQuery = []): array
+    private function confirmLangContext(string $lang, bool $langAuto, string $routePath, array $extraQuery = []): array
     {
         $meta = ConfirmI18n::languageMeta($lang);
         $switchUrls = [];
@@ -571,6 +581,7 @@ final class Application
         }
         return [
             'lang' => $meta['code'],
+            'lang_auto' => $langAuto,
             'html_lang' => $meta['html_lang'],
             'dir' => $meta['dir'],
             't' => ConfirmI18n::messages($meta['code']),
@@ -581,7 +592,7 @@ final class Application
 
     private function confirmPreviewPage(array $query, array $post, bool $fromPost = false, ?string $acceptLanguage = null): Response
     {
-        $lang = $this->resolveConfirmLang($query, $post, $acceptLanguage);
+        [$lang, $langExplicit] = $this->resolveConfirmLang($query, $post, $acceptLanguage);
         $messages = ConfirmI18n::messages($lang);
         $stationId = (int) ($query['station_id'] ?? ($post['station_id'] ?? 0));
         $station = $this->tryLoadStation($stationId);
@@ -593,8 +604,8 @@ final class Application
         $formQuery = array_merge($extraQuery, ['lang' => $lang]);
         $notice = $fromPost ? $messages['notice_preview_post'] : $messages['notice_preview'];
 
-        return Response::html($this->render('confirm', array_merge(
-            $this->confirmLangContext($lang, '/bestaetigen/vorschau', $extraQuery),
+        return $this->confirmHtmlResponse($this->render('confirm', array_merge(
+            $this->confirmLangContext($lang, !$langExplicit && !$fromPost, '/bestaetigen/vorschau', $extraQuery),
             [
                 'record' => [
                     'token' => 'vorschau',
@@ -630,19 +641,19 @@ final class Application
 
     private function confirmPage(string $token, array $query = [], ?string $acceptLanguage = null): Response
     {
-        $lang = $this->resolveConfirmLang($query, [], $acceptLanguage);
+        [$lang, $langExplicit] = $this->resolveConfirmLang($query, [], $acceptLanguage);
         $messages = ConfirmI18n::messages($lang);
         $routePath = '/bestaetigen/' . rawurlencode($token);
-        $langContext = $this->confirmLangContext($lang, $routePath);
+        $langContext = $this->confirmLangContext($lang, !$langExplicit, $routePath);
         $record = $this->store->getByToken($token);
         if ($record === null) {
-            return Response::html($this->render('confirm', array_merge($langContext, [
+            return $this->confirmHtmlResponse($this->render('confirm', array_merge($langContext, [
                 'record' => null,
                 'error' => $messages['err_invalid_link'],
                 'notice' => null,
             ])));
         }
-        return Response::html($this->render('confirm', array_merge($langContext, [
+        return $this->confirmHtmlResponse($this->render('confirm', array_merge($langContext, [
             'record' => $record,
             'form_action' => $this->localUrl($routePath . '?' . http_build_query(['lang' => $lang])),
             'card_portrait' => $this->recordCardIsPortrait($record),
@@ -667,13 +678,13 @@ final class Application
         array $files = [],
         ?string $acceptLanguage = null,
     ): Response {
-        $lang = $this->resolveConfirmLang($query, $post, $acceptLanguage);
+        [$lang] = $this->resolveConfirmLang($query, $post, $acceptLanguage);
         $messages = ConfirmI18n::messages($lang);
         $routePath = '/bestaetigen/' . rawurlencode($token);
-        $langContext = $this->confirmLangContext($lang, $routePath);
+        $langContext = $this->confirmLangContext($lang, false, $routePath);
         $record = $this->store->getByToken($token);
         if ($record === null) {
-            return Response::html($this->render('confirm', array_merge($langContext, [
+            return $this->confirmHtmlResponse($this->render('confirm', array_merge($langContext, [
                 'record' => null,
                 'error' => $messages['err_invalid_link'],
                 'notice' => null,
@@ -702,7 +713,7 @@ final class Application
             $error = $exc->getMessage();
         }
         $record = $this->store->getByToken($token);
-        return Response::html($this->render('confirm', array_merge($langContext, [
+        return $this->confirmHtmlResponse($this->render('confirm', array_merge($langContext, [
             'record' => $record,
             'form_action' => $this->localUrl($routePath . '?' . http_build_query(['lang' => $lang])),
             'card_portrait' => $record !== null ? $this->recordCardIsPortrait($record) : false,

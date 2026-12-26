@@ -1535,14 +1535,21 @@ check(
 );
 
 check(
-    count(QslMail\ConfirmI18n::LANGUAGES) === 9
+    count(QslMail\ConfirmI18n::LANGUAGES) === 11
     && QslMail\ConfirmI18n::resolve(null, 'ja-JP,ja;q=0.9,en;q=0.8') === 'ja'
     && QslMail\ConfirmI18n::resolve(null, 'ko-KR,zh-CN;q=0.9,en;q=0.5') === 'zh'
+    && QslMail\ConfirmI18n::resolve(null, 'zh-Hans-CN,zh;q=0.9') === 'zh'
     && QslMail\ConfirmI18n::resolve(null, 'pt-BR;q=0.8,fr-FR;q=0.9') === 'fr'
+    && QslMail\ConfirmI18n::resolve(null, 'pt-BR,pt;q=0.9') === 'pt'
+    && QslMail\ConfirmI18n::resolve(null, 'uk-UA,uk;q=0.9,en;q=0.5') === 'uk'
+    && QslMail\ConfirmI18n::resolve(null, 'tr-TR,tr;q=0.9,de;q=0.5') === 'tr'
+    && QslMail\ConfirmI18n::resolve(null, 'ukr;q=0.9') === 'uk'
+    && QslMail\ConfirmI18n::resolve(null, 'tur;q=0.9') === 'tr'
     && QslMail\ConfirmI18n::resolve(null, 'ru-RU;q=0,es-ES;q=0.7') === 'es'
     && QslMail\ConfirmI18n::resolve(null, 'sv-SE,fi;q=0.8') === 'de'
-    && QslMail\ConfirmI18n::resolve('it', 'ja-JP,ja;q=0.9') === 'it',
-    'ConfirmI18n wählt Query-Sprache vor Accept-Language mit q-Gewichten und Fallback Deutsch'
+    && QslMail\ConfirmI18n::resolve('it', 'ja-JP,ja;q=0.9') === 'it'
+    && QslMail\ConfirmI18n::resolve('tr-TR', 'uk-UA') === 'tr',
+    'ConfirmI18n wählt Query-Sprache vor Accept-Language (inkl. uk/tr und Varianten) mit Fallback Deutsch'
 );
 $deKeys = array_keys(QslMail\ConfirmI18n::messages('de'));
 $allLangsComplete = true;
@@ -1551,15 +1558,37 @@ foreach (QslMail\ConfirmI18n::LANGUAGES as $code => $meta) {
         $allLangsComplete = false;
     }
 }
-check($allLangsComplete, 'Alle neun Bestätigungssprachen sind vollständig übersetzt und LTR');
+check($allLangsComplete, 'Alle elf Bestätigungssprachen sind vollständig übersetzt und LTR');
 
 $i18nInvalidRu = $confirmPrevApp->handle('GET', '/bestaetigen/unbekannt-token', [], [], [], 'ru-RU,ru;q=0.9,en;q=0.5');
 check(
     str_contains($i18nInvalidRu->body, '<html lang="ru" dir="ltr">')
     && str_contains($i18nInvalidRu->body, 'Эта ссылка подтверждения недействительна.')
+    && str_contains($i18nInvalidRu->body, '?lang=uk')
+    && str_contains($i18nInvalidRu->body, '?lang=tr')
     && str_contains($i18nInvalidRu->body, '?lang=zh')
-    && str_contains($i18nInvalidRu->body, '?lang=ja'),
-    'Ungültiger Bestätigungslink nutzt Accept-Language und zeigt Sprachumschalter'
+    && str_contains($i18nInvalidRu->body, '?lang=ja')
+    && str_contains($i18nInvalidRu->body, 'navigator.languages')
+    && ($i18nInvalidRu->headers['Vary'] ?? '') === 'Accept-Language',
+    'Ungültiger Bestätigungslink nutzt Accept-Language, setzt Vary und aktiviert Browser-Sprachabgleich'
+);
+
+$i18nPrevUk = $confirmPrevApp->handle('GET', '/bestaetigen/vorschau', ['station_id' => '1'], [], [], 'uk-UA,uk;q=0.9,en;q=0.5');
+check(
+    str_contains($i18nPrevUk->body, '<html lang="uk" dir="ltr">')
+    && str_contains($i18nPrevUk->body, 'Підтвердити отримання QSL')
+    && str_contains($i18nPrevUk->body, 'Картка для <strong>DL1SEP</strong>.')
+    && str_contains($i18nPrevUk->body, 'navigator.languages'),
+    'Bestätigungs-Vorschau erkennt Ukrainisch aus Accept-Language'
+);
+
+$i18nPrevTr = $confirmPrevApp->handle('GET', '/bestaetigen/vorschau', ['station_id' => '1', 'lang' => 'tr'], [], [], 'uk-UA,uk;q=0.9');
+check(
+    str_contains($i18nPrevTr->body, '<html lang="tr" dir="ltr">')
+    && str_contains($i18nPrevTr->body, 'QSL alımını onayla')
+    && str_contains($i18nPrevTr->body, '<strong>DL1SEP</strong> için kart.')
+    && !str_contains($i18nPrevTr->body, 'navigator.languages'),
+    'Manuelle Wahl ?lang=tr hat Vorrang und wird nicht durch Browser-Erkennung überschrieben'
 );
 
 $i18nPrevJa = $confirmPrevApp->handle('GET', '/bestaetigen/vorschau', ['station_id' => '1', 'lang' => 'ja'], [], [], 'de-DE,de;q=0.9');

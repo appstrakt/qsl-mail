@@ -16,8 +16,29 @@ final class ConfirmI18n
         'it' => ['code' => 'it', 'html_lang' => 'it', 'dir' => 'ltr', 'label' => 'Italiano'],
         'pt' => ['code' => 'pt', 'html_lang' => 'pt', 'dir' => 'ltr', 'label' => 'Português'],
         'ru' => ['code' => 'ru', 'html_lang' => 'ru', 'dir' => 'ltr', 'label' => 'Русский'],
+        'uk' => ['code' => 'uk', 'html_lang' => 'uk', 'dir' => 'ltr', 'label' => 'Українська'],
+        'tr' => ['code' => 'tr', 'html_lang' => 'tr', 'dir' => 'ltr', 'label' => 'Türkçe'],
         'zh' => ['code' => 'zh', 'html_lang' => 'zh-Hans', 'dir' => 'ltr', 'label' => '简体中文'],
         'ja' => ['code' => 'ja', 'html_lang' => 'ja', 'dir' => 'ltr', 'label' => '日本語'],
+    ];
+
+    /** @var array<string, string> */
+    private const ALIASES = [
+        'deu' => 'de',
+        'ger' => 'de',
+        'eng' => 'en',
+        'spa' => 'es',
+        'fra' => 'fr',
+        'fre' => 'fr',
+        'ita' => 'it',
+        'por' => 'pt',
+        'rus' => 'ru',
+        'ukr' => 'uk',
+        'tur' => 'tr',
+        'zho' => 'zh',
+        'chi' => 'zh',
+        'cmn' => 'zh',
+        'jpn' => 'ja',
     ];
 
     /** @var array<string, array<string, string>> */
@@ -183,6 +204,52 @@ final class ConfirmI18n
             'err_upload_format' => 'Загрузите изображение в формате PNG, JPEG или WebP.',
             'err_upload_invalid_image' => 'Загруженный файл не является допустимым изображением.',
         ],
+        'uk' => [
+            'page_title' => 'Підтвердити отримання QSL',
+            'preview_prefix' => 'Попередній перегляд',
+            'subtitle' => 'Підтвердження отримання QSL-картки',
+            'lang_label' => 'Мова',
+            'card_for' => 'Картка для %s.',
+            'sample_qso' => 'Приклад QSO',
+            'card_alt' => 'QSL-картка',
+            'confirmed_text' => 'Отримання підтверджено.',
+            'uploaded_text' => 'QSL-картку у відповідь завантажено.',
+            'uploaded_alt' => 'Завантажена QSL-картка',
+            'upload_label' => 'Ваша QSL-картка (необов’язково)',
+            'btn_confirm' => 'Підтвердити отримання',
+            'btn_upload' => 'Завантажити картку',
+            'btn_back_templates' => 'Назад до шаблонів листів',
+            'err_invalid_link' => 'Це посилання для підтвердження недійсне.',
+            'notice_confirmed' => 'Отримання підтверджено. Щиро дякуємо.',
+            'notice_preview' => 'Попередній перегляд сторінки підтвердження (лише читання — без надсилання, без завантаження та без змін у Wavelog).',
+            'notice_preview_post' => 'Режим попереднього перегляду: дані не збережено, файл не завантажено і нічого не надіслано до Wavelog.',
+            'err_upload_too_large' => 'Розмір файлу перевищує 8 МБ.',
+            'err_upload_format' => 'Будь ласка, завантажте зображення у форматі PNG, JPEG або WebP.',
+            'err_upload_invalid_image' => 'Завантажений файл не є коректним зображенням.',
+        ],
+        'tr' => [
+            'page_title' => 'QSL alımını onayla',
+            'preview_prefix' => 'Önizleme',
+            'subtitle' => 'QSL kartı alım onayı',
+            'lang_label' => 'Dil',
+            'card_for' => '%s için kart.',
+            'sample_qso' => 'Örnek QSO',
+            'card_alt' => 'QSL kartı',
+            'confirmed_text' => 'Alım onaylandı.',
+            'uploaded_text' => 'Karşılık QSL kartı yüklendi.',
+            'uploaded_alt' => 'Yüklenen QSL kartı',
+            'upload_label' => 'Kendi QSL kartınız (isteğe bağlı)',
+            'btn_confirm' => 'Alımı onayla',
+            'btn_upload' => 'Kartı yükle',
+            'btn_back_templates' => 'E-posta şablonlarına dön',
+            'err_invalid_link' => 'Bu onay bağlantısı geçersiz.',
+            'notice_confirmed' => 'Alım onaylandı. Çok teşekkür ederiz.',
+            'notice_preview' => 'Onay sayfası önizlemesi (salt okunur — gönderim yok, yükleme yok, Wavelog’da değişiklik yok).',
+            'notice_preview_post' => 'Önizleme modu: Hiçbir veri kaydedilmedi, dosya yüklenmedi ve Wavelog’a hiçbir şey gönderilmedi.',
+            'err_upload_too_large' => 'Dosya 8 MB sınırından büyük.',
+            'err_upload_format' => 'Lütfen PNG, JPEG veya WebP formatında bir görsel yükleyin.',
+            'err_upload_invalid_image' => 'Yüklenen dosya geçerli bir görsel değil.',
+        ],
         'zh' => [
             'page_title' => '确认收到 QSL 卡片',
             'preview_prefix' => '预览',
@@ -243,9 +310,38 @@ final class ConfirmI18n
         if (isset(self::LANGUAGES[$clean])) {
             return $clean;
         }
+        if (isset(self::ALIASES[$clean])) {
+            return self::ALIASES[$clean];
+        }
         $primary = explode('-', $clean, 2)[0];
         if (isset(self::LANGUAGES[$primary])) {
             return $primary;
+        }
+        if (isset(self::ALIASES[$primary])) {
+            return self::ALIASES[$primary];
+        }
+        return null;
+    }
+
+    public static function readAcceptLanguage(?string $explicitHeader = null): ?string
+    {
+        if ($explicitHeader !== null) {
+            return $explicitHeader;
+        }
+        foreach (['HTTP_ACCEPT_LANGUAGE', 'REDIRECT_HTTP_ACCEPT_LANGUAGE'] as $key) {
+            if (!empty($_SERVER[$key]) && is_string($_SERVER[$key])) {
+                return $_SERVER[$key];
+            }
+        }
+        if (function_exists('getallheaders')) {
+            $headers = getallheaders();
+            if (is_array($headers)) {
+                foreach ($headers as $name => $value) {
+                    if (strtolower((string) $name) === 'accept-language' && is_string($value) && trim($value) !== '') {
+                        return $value;
+                    }
+                }
+            }
         }
         return null;
     }
