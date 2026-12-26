@@ -1512,7 +1512,7 @@ $confirmPrevPost = $confirmPrevApp->handle('POST', '/bestaetigen/vorschau', ['st
 check(
     $confirmPrevPost->status === 200
     && str_contains($confirmPrevPost->body, 'Es wurden keine Daten gespeichert')
-    && $confirmPrevFake->patched === []
+    && $confirmPrevFake->patches === []
     && $confirmPrevApp->store->getByToken('vorschau') === null
     && glob($confirmPrevApp->store->uploadDir . '/*') === []
     && glob($confirmPrevApp->store->cardDir . '/*') === [],
@@ -1604,7 +1604,7 @@ $i18nPrevPostZh = $confirmPrevApp->handle('POST', '/bestaetigen/vorschau', ['sta
 check(
     str_contains($i18nPrevPostZh->body, '<html lang="zh-Hans" dir="ltr">')
     && str_contains($i18nPrevPostZh->body, '预览模式：未保存任何数据')
-    && $confirmPrevFake->patched === []
+    && $confirmPrevFake->patches === []
     && $confirmPrevApp->store->getByToken('vorschau') === null,
     'POST auf Bestätigungs-Vorschau behält vereinfachtes Chinesisch und speichert nichts'
 );
@@ -1645,6 +1645,85 @@ check(
     && str_contains($i18nRealPost->body, '受領は確認済みです。')
     && str_contains($i18nRealPost->body, 'カードをアップロード'),
     'POST auf echter Bestätigungsseite bleibt in gewählter Sprache und zeigt bestätigten Zustand'
+);
+
+$failSendDir = tempDir();
+$failSendConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'https://do4xy.de/qsl-mail/',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: $failSendDir,
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$failQso = sampleQso();
+$failQso['id'] = 601;
+$failQso['call'] = 'DL9FAIL';
+$failQso['email'] = 'dl9fail@example.org';
+$failFake = new FakeWavelog(qsos: [$failQso]);
+$shouldFailMail = true;
+$retrySent = [];
+$failApp = new Application(
+    $failSendConfig,
+    $failFake,
+    new SmtpMailer($failSendConfig, static function (array $message) use (&$shouldFailMail, &$retrySent): void {
+        if ($shouldFailMail) {
+            throw new \RuntimeException('SMTP 535 Authentication failed');
+        }
+        $retrySent[] = $message;
+    }),
+);
+
+$failedSendResp = $failApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['601']]);
+$failedRecord = $failApp->store->latestByQso(601);
+check(
+    $failedSendResp->status === 303
+    && str_contains((string) ($failedSendResp->headers['Location'] ?? ''), 'error=')
+    && $failFake->patches === []
+    && ($failedRecord['status'] ?? '') === Store::STATUS_FAILED
+    && ($failedRecord['error_message'] ?? '') === 'SMTP 535 Authentication failed',
+    'Fehlgeschlagener Mailversand markiert sends-Datensatz als failed mit Fehlermeldung statt sent'
+);
+
+$failedOverview = $failApp->handle('GET', '/', ['station_id' => '1']);
+check(
+    str_contains($failedOverview->body, '<span class="missing">Fehler</span>')
+    && str_contains($failedOverview->body, 'SMTP 535 Authentication failed')
+    && !str_contains($failedOverview->body, 'noch kein Upload')
+    && str_contains($failedOverview->body, 'value="601"'),
+    'Übersicht zeigt Versandfehler statt Bestätigung offen und lässt erneuten Versand zu'
+);
+
+$failedConfirmPage = $failApp->handle('GET', '/bestaetigen/' . (string) ($failedRecord['token'] ?? ''));
+check(
+    str_contains($failedConfirmPage->body, 'Dieser Bestätigungslink ist ungültig.'),
+    'Token eines fehlgeschlagenen Versands wird nicht als gültiger Bestätigungslink akzeptiert'
+);
+
+$shouldFailMail = false;
+$retryResp = $failApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['601']]);
+$sentRecord = $failApp->store->latestByQso(601);
+check(
+    $retryResp->status === 303
+    && count($retrySent) === 1
+    && count($failFake->patches) === 1
+    && ($sentRecord['status'] ?? '') === Store::STATUS_SENT
+    && ($sentRecord['error_message'] ?? '') === '',
+    'Erneuter Versand eines fehlgeschlagenen QSOs setzt status auf sent und patcht Wavelog'
+);
+$failFake->qsos[601]['qsl_sent'] = 'N';
+$sentOverview = $failApp->handle('GET', '/', ['station_id' => '1']);
+check(
+    str_contains($sentOverview->body, 'offen')
+    && str_contains($sentOverview->body, 'noch kein Upload')
+    && !str_contains($sentOverview->body, '<span class="missing">Fehler</span>'),
+    'Nach erfolgreichem Versand zeigt die Übersicht Bestätigung offen statt Fehler'
+);
+$failApp->handle('POST', '/bestaetigen/' . (string) ($sentRecord['token'] ?? ''));
+check(
+    ($failApp->store->latestByQso(601)['status'] ?? '') === Store::STATUS_CONFIRMED,
+    'Nach Empfangsbestätigung wechselt sends.status auf confirmed'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

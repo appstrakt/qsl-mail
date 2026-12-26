@@ -159,15 +159,29 @@ $assetBase = (string) ($assetBase ?? '');
                     <span class="missing">keine E-Mail</span>
                   <?php endif; ?>
                 </td>
+                <?php
+                $send = is_array($row['send'] ?? null) ? $row['send'] : null;
+                $sendStatus = $send !== null
+                    ? (string) ($send['status'] ?? (!empty($send['confirmed_at']) ? \QslMail\Store::STATUS_CONFIRMED : \QslMail\Store::STATUS_SENT))
+                    : '';
+                $sendFailed = $send !== null && ($sendStatus === \QslMail\Store::STATUS_FAILED || $sendStatus === \QslMail\Store::STATUS_PENDING);
+                $sendConfirmed = $send !== null && !$sendFailed && (!empty($send['confirmed_at']) || $sendStatus === \QslMail\Store::STATUS_CONFIRMED);
+                $sendOpen = $send !== null && !$sendFailed && !$sendConfirmed;
+                ?>
                 <td>
-                  <?php if (!empty($row['send']['confirmed_at'])): ?>bestätigt
-                  <?php elseif (!empty($row['send'])): ?>offen
+                  <?php if ($sendConfirmed): ?>bestätigt
+                  <?php elseif ($sendOpen): ?>offen
+                  <?php elseif ($sendFailed): ?>
+                    <span class="missing">Fehler</span>
+                    <?php if (!empty($send['error_message'])): ?>
+                    <div class="muted send-error"><?= $h($send['error_message']) ?></div>
+                    <?php endif; ?>
                   <?php else: ?>—<?php endif; ?>
                 </td>
                 <td>
-                  <?php if (!empty($row['send']['uploaded_at'])): ?>
-                    <a href="<?= $h($basePath) ?>/uploads/<?= $h($row['send']['token']) ?>">Karte ansehen</a>
-                  <?php elseif (!empty($row['send'])): ?>noch kein Upload
+                  <?php if (!empty($send['uploaded_at']) && !$sendFailed): ?>
+                    <a href="<?= $h($basePath) ?>/uploads/<?= $h($send['token']) ?>">Karte ansehen</a>
+                  <?php elseif ($sendOpen || $sendConfirmed): ?>noch kein Upload
                   <?php else: ?>—<?php endif; ?>
                 </td>
                 <td><a class="preview-link" href="<?= $h($basePath) ?>/vorschau/<?= $h($qsoId) ?>?station_id=<?= $h($station['id']) ?>">Vorschau</a></td>

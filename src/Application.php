@@ -495,6 +495,8 @@ final class Application
         $template = $this->resolveSendTemplate($post);
         $design = $this->store->designPath($stationId, $this->config->defaultDesign);
         foreach ($selected as $qsoId) {
+            $recordToken = null;
+            $mailSent = false;
             try {
                 $qso = $client->getQso($qsoId);
                 [$email, $source] = $this->resolveStoredOrLookup($qso);
@@ -517,8 +519,10 @@ final class Application
                     $fields['first_name'],
                     $fields['last_name'],
                     (int) $template['id'],
+                    Store::STATUS_PENDING,
                 );
-                $confirmUrl = $this->confirmUrl((string) $record['token']);
+                $recordToken = (string) $record['token'];
+                $confirmUrl = $this->confirmUrl($recordToken);
                 $message = SmtpMailer::build(
                     $this->config->smtpFrom !== '' ? $this->config->smtpFrom : 'qsl@localhost',
                     $email,
@@ -532,6 +536,8 @@ final class Application
                     $fields,
                 );
                 $this->mailer?->send($message);
+                $this->store->markSent($recordToken);
+                $mailSent = true;
                 $client->patchQso((int) $qso['id'], [
                     'qsl_sent' => 'Y',
                     'qsl_sent_via' => 'E',
@@ -539,6 +545,9 @@ final class Application
                 ]);
                 $sent++;
             } catch (\Throwable $exc) {
+                if ($recordToken !== null && !$mailSent) {
+                    $this->store->markFailed($recordToken, $exc->getMessage());
+                }
                 $failed[] = $qsoId . ': ' . $exc->getMessage();
             }
         }
@@ -645,7 +654,7 @@ final class Application
         $messages = ConfirmI18n::messages($lang);
         $routePath = '/bestaetigen/' . rawurlencode($token);
         $langContext = $this->confirmLangContext($lang, !$langExplicit, $routePath);
-        $record = $this->store->getByToken($token);
+        $record = $this->activeSendByToken($token);
         if ($record === null) {
             return $this->confirmHtmlResponse($this->render('confirm', array_merge($langContext, [
                 'record' => null,
@@ -664,7 +673,7 @@ final class Application
 
     private function confirmCard(string $token): Response
     {
-        $record = $this->store->getByToken($token);
+        $record = $this->activeSendByToken($token);
         if ($record === null || empty($record['card_name'])) {
             return new Response(404, '');
         }
@@ -682,7 +691,7 @@ final class Application
         $messages = ConfirmI18n::messages($lang);
         $routePath = '/bestaetigen/' . rawurlencode($token);
         $langContext = $this->confirmLangContext($lang, false, $routePath);
-        $record = $this->store->getByToken($token);
+        $record = $this->activeSendByToken($token);
         if ($record === null) {
             return $this->confirmHtmlResponse($this->render('confirm', array_merge($langContext, [
                 'record' => null,
@@ -720,6 +729,19 @@ final class Application
             'error' => $error,
             'notice' => $notice,
         ])));
+    }
+
+    private function activeSendByToken(string $token): ?array
+    {
+        $record = $this->store->getByToken($token);
+        if ($record === null) {
+            return null;
+        }
+        $status = (string) ($record['status'] ?? Store::STATUS_SENT);
+        if ($status === Store::STATUS_FAILED || $status === Store::STATUS_PENDING) {
+            return null;
+        }
+        return $record;
     }
 
     private function recordCardIsPortrait(array $record): bool

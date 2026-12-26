@@ -153,6 +153,7 @@ th { color: var(--muted); font-weight: 600; white-space: nowrap; }
 }
 .muted { color: var(--muted); }
 .missing { color: var(--bad); font-weight: 600; }
+.send-error { font-size: 0.82rem; max-width: 240px; word-break: break-word; margin-top: 0.15rem; }
 .preview { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
 .card-a6 { display: block; width: 100%; max-width: min(100%, 148mm); height: auto; }
 .card-a6-portrait { max-width: min(100%, 105mm); }

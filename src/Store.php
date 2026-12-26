@@ -5,6 +5,11 @@ namespace QslMail;
 
 final class Store
 {
+    public const STATUS_PENDING = 'pending';
+    public const STATUS_SENT = 'sent';
+    public const STATUS_CONFIRMED = 'confirmed';
+    public const STATUS_FAILED = 'failed';
+
     private \PDO $pdo;
     public string $designDir;
     public string $uploadDir;
@@ -39,12 +44,16 @@ final class Store
                 upload_name TEXT,
                 card_name TEXT,
                 qso_json TEXT NOT NULL,
-                template_id INTEGER
+                template_id INTEGER,
+                status TEXT NOT NULL DEFAULT 'sent',
+                error_message TEXT NOT NULL DEFAULT ''
             )'
         );
         $this->ensureColumn('sends', 'first_name', 'TEXT NOT NULL DEFAULT \'\'');
         $this->ensureColumn('sends', 'last_name', 'TEXT NOT NULL DEFAULT \'\'');
         $this->ensureColumn('sends', 'template_id', 'INTEGER');
+        $this->ensureColumn('sends', 'status', 'TEXT NOT NULL DEFAULT \'sent\'');
+        $this->ensureColumn('sends', 'error_message', 'TEXT NOT NULL DEFAULT \'\'');
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS callbook_lookups (
                 qso_id INTEGER PRIMARY KEY,
@@ -393,13 +402,15 @@ final class Store
         string $firstName = '',
         string $lastName = '',
         ?int $templateId = null,
+        string $status = self::STATUS_SENT,
+        string $errorMessage = '',
     ): array {
         $token = rtrim(strtr(base64_encode(random_bytes(24)), '+/', '-_'), '=');
         $cardName = $token . '.png';
         file_put_contents($this->cardDir . '/' . $cardName, $cardPng);
         $stmt = $this->pdo->prepare(
-            'INSERT INTO sends (token, qso_id, station_id, callsign, first_name, last_name, email, email_source, sent_at, card_name, qso_json, template_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO sends (token, qso_id, station_id, callsign, first_name, last_name, email, email_source, sent_at, card_name, qso_json, template_id, status, error_message)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $token,
@@ -414,8 +425,26 @@ final class Store
             $cardName,
             json_encode($qso, JSON_UNESCAPED_SLASHES),
             $templateId,
+            $status,
+            trim($errorMessage),
         ]);
         return $this->getByToken($token) ?? [];
+    }
+
+    public function markSent(string $token): void
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE sends SET status = ?, error_message = \'\', sent_at = ? WHERE token = ?'
+        );
+        $stmt->execute([self::STATUS_SENT, gmdate('c'), $token]);
+    }
+
+    public function markFailed(string $token, string $errorMessage): void
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE sends SET status = ?, error_message = ? WHERE token = ?'
+        );
+        $stmt->execute([self::STATUS_FAILED, trim($errorMessage), $token]);
     }
 
     public function getByToken(string $token): ?array
@@ -436,8 +465,8 @@ final class Store
 
     public function markConfirmed(string $token): void
     {
-        $stmt = $this->pdo->prepare('UPDATE sends SET confirmed_at = ? WHERE token = ?');
-        $stmt->execute([gmdate('c'), $token]);
+        $stmt = $this->pdo->prepare('UPDATE sends SET confirmed_at = ?, status = ? WHERE token = ?');
+        $stmt->execute([gmdate('c'), self::STATUS_CONFIRMED, $token]);
     }
 
     public function saveUpload(string $token, string $filename, string $content): string
