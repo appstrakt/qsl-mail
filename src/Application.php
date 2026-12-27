@@ -6,6 +6,7 @@ namespace QslMail;
 final class Application
 {
     private const SETTING_HIDE_ELECTRONIC = 'hide_electronic_confirmed';
+    private const SETTING_HIDE_PAPER_SENT = 'hide_paper_sent';
     private const SETTING_SELECTED_TEMPLATE = 'selected_mail_template_id';
 
     public Store $store;
@@ -135,6 +136,8 @@ final class Application
                 'error' => $exc->getMessage(),
                 'notice' => null,
                 'design_custom' => false,
+                'hide_paper_sent' => false,
+                'hidden_paper_sent_count' => 0,
                 'hide_electronic' => false,
                 'hidden_electronic_count' => 0,
                 'mail_templates' => $templates,
@@ -276,11 +279,12 @@ final class Application
         $notice = isset($query['notice']) ? (string) $query['notice'] : null;
         $error = isset($query['error']) ? (string) $query['error'] : null;
         $stationId = isset($query['station_id']) ? (int) $query['station_id'] : null;
+        $hidePaperSent = $this->resolveHidePaperSentFilter($query);
         $hideElectronic = $this->resolveHideElectronicFilter($query);
         $mailTemplates = $this->store->listMailTemplates();
         $selectedTemplateId = $this->resolveSelectedTemplateId($query);
         try {
-            $context = $this->loadStationContext($stationId, $hideElectronic);
+            $context = $this->loadStationContext($stationId, $hideElectronic, $hidePaperSent);
         } catch (WavelogError $exc) {
             return Response::html($this->render('operator', [
                 'stations' => [],
@@ -289,6 +293,8 @@ final class Application
                 'error' => $exc->getMessage(),
                 'notice' => $notice,
                 'design_custom' => false,
+                'hide_paper_sent' => $hidePaperSent,
+                'hidden_paper_sent_count' => 0,
                 'hide_electronic' => $hideElectronic,
                 'hidden_electronic_count' => 0,
                 'mail_templates' => $mailTemplates,
@@ -308,7 +314,7 @@ final class Application
         return Response::html($this->render('operator', $context));
     }
 
-    private function loadStationContext(?int $stationId, bool $hideElectronic = false): array
+    private function loadStationContext(?int $stationId, bool $hideElectronic = false, bool $hidePaperSent = false): array
     {
         $client = $this->requireWavelog();
         $stations = $client->listStations();
@@ -318,6 +324,8 @@ final class Application
                 'stations' => [],
                 'station' => null,
                 'rows' => [],
+                'hide_paper_sent' => $hidePaperSent,
+                'hidden_paper_sent_count' => 0,
                 'hide_electronic' => $hideElectronic,
                 'hidden_electronic_count' => 0,
             ];
@@ -345,11 +353,17 @@ final class Application
         if ($client->qsoListTruncated()) {
             $notes[] = 'Es wurden nicht alle QSOs geladen, weil das Seitenlimit oder das Zeitlimit erreicht wurde.';
         }
-        $openQsos = Selection::selectOpenQsos($qsos);
+        $visibleQsos = $qsos;
+        $hiddenPaperSentCount = 0;
+        if ($hidePaperSent) {
+            $filteredPaper = Selection::selectOpenQsos($visibleQsos);
+            $hiddenPaperSentCount = count($visibleQsos) - count($filteredPaper);
+            $visibleQsos = $filteredPaper;
+        }
         $hiddenElectronicCount = 0;
         $errors = [];
-        if ($hideElectronic && $openQsos !== []) {
-            [$qsoSince, $qsoUntil] = self::qsoDateRange($openQsos);
+        if ($hideElectronic && $visibleQsos !== []) {
+            [$qsoSince, $qsoUntil] = self::qsoDateRange($visibleQsos);
             try {
                 $confirmations = $client->listElectronicConfirmations(
                     (int) $station['id'],
@@ -360,9 +374,9 @@ final class Application
                 if ($client->confirmationListTruncated()) {
                     $notes[] = 'Es wurden nicht alle elektronischen Bestätigungen geladen, weil das Seitenlimit oder das Zeitlimit erreicht wurde.';
                 }
-                $filtered = Selection::excludeElectronicallyConfirmed($openQsos, $confirmations);
-                $hiddenElectronicCount = count($openQsos) - count($filtered);
-                $openQsos = $filtered;
+                $filtered = Selection::excludeElectronicallyConfirmed($visibleQsos, $confirmations);
+                $hiddenElectronicCount = count($visibleQsos) - count($filtered);
+                $visibleQsos = $filtered;
             } catch (WavelogError $exc) {
                 $errors[] = 'Elektronische Bestätigungen konnten nicht geladen werden: ' . $exc->getMessage();
             }
@@ -371,7 +385,7 @@ final class Application
         $deadline = microtime(true) + $this->callbookBudgetSeconds;
         $pending = false;
         $this->callbookFailed = false;
-        foreach ($openQsos as $qso) {
+        foreach ($visibleQsos as $qso) {
             [$email, $source, $emailPending] = $this->emailForStartPage($qso, $deadline);
             if ($emailPending) {
                 $pending = true;
@@ -398,6 +412,8 @@ final class Application
             'rows' => $rows,
             'notice' => $notes === [] ? null : implode(' ', $notes),
             'error' => $errors === [] ? null : implode(' ', $errors),
+            'hide_paper_sent' => $hidePaperSent,
+            'hidden_paper_sent_count' => $hiddenPaperSentCount,
             'hide_electronic' => $hideElectronic,
             'hidden_electronic_count' => $hiddenElectronicCount,
         ];
@@ -1003,6 +1019,16 @@ final class Application
             $saved++;
         }
         return $saved;
+    }
+
+    private function resolveHidePaperSentFilter(array $query): bool
+    {
+        if (array_key_exists('hide_paper_sent', $query) || self::toBool($query['filter_submitted'] ?? false)) {
+            $enabled = self::toBool($query['hide_paper_sent'] ?? false);
+            $this->store->setSetting(self::SETTING_HIDE_PAPER_SENT, $enabled ? '1' : '0');
+            return $enabled;
+        }
+        return self::toBool($this->store->getSetting(self::SETTING_HIDE_PAPER_SENT, '0'));
     }
 
     private function resolveHideElectronicFilter(array $query): bool

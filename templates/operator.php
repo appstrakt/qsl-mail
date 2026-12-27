@@ -65,16 +65,29 @@ $assetBase = (string) ($assetBase ?? '');
     </section>
 
     <section class="panel">
-      <h2>Offene QSOs</h2>
-      <p class="muted">Angezeigt werden Verbindungen, deren Papier-QSL noch nicht gesendet und nicht ignoriert ist.</p>
+      <h2>QSO-Übersicht</h2>
+      <p class="muted">
+        <?= !empty($hide_paper_sent)
+            ? 'Ausgeblendet werden Verbindungen, deren Papier-QSL in Wavelog als gesendet oder ignoriert markiert ist.'
+            : 'Angezeigt werden auch Verbindungen, die in Wavelog als gesendete Papier-QSL markiert sind (inkl. per E-Mail versendeter Karten).' ?>
+      </p>
       <form method="get" action="<?= $h($basePath) ?>/" class="filter-bar">
         <input type="hidden" name="station_id" value="<?= $h($station['id']) ?>">
         <input type="hidden" name="filter_submitted" value="1">
+        <label class="inline-check filter-toggle">
+          <input type="checkbox" name="hide_paper_sent" value="1"<?= !empty($hide_paper_sent) ? ' checked' : '' ?> onchange="this.form.submit()">
+          Als gesendet markierte Papier-QSLs ausblenden
+        </label>
         <label class="inline-check filter-toggle">
           <input type="checkbox" name="hide_electronic" value="1"<?= !empty($hide_electronic) ? ' checked' : '' ?> onchange="this.form.submit()">
           Bereits elektronisch bestätigte QSOs ausblenden (LoTW, eQSL, Club Log, QRZ)
         </label>
         <noscript><button type="submit" class="secondary">Filter anwenden</button></noscript>
+        <?php if (!empty($hide_paper_sent)): ?>
+          <span class="filter-badge">
+            <?= (int) ($hidden_paper_sent_count ?? 0) ?> als gesendet markiert ausgeblendet
+          </span>
+        <?php endif; ?>
         <?php if (!empty($hide_electronic)): ?>
           <span class="filter-badge">
             <?= (int) ($hidden_electronic_count ?? 0) ?> elektronisch bestätigt ausgeblendet
@@ -205,7 +218,7 @@ $assetBase = (string) ($assetBase ?? '');
           </label>
           <?php endif; ?>
           <div class="row actions">
-            <button type="submit">Ausgewählte Karten senden</button>
+            <button type="submit" id="send-selected-button" disabled>Ausgewählte Karten senden (0)</button>
             <button type="submit" class="secondary" formaction="<?= $h($basePath) ?>/kartenfelder">Kartenfelder speichern</button>
             <a class="button secondary" href="<?= $h($basePath) ?>/vorlagen<?= !empty($station['id']) ? '?station_id=' . $h($station['id']) : '' ?>">Vorlagen bearbeiten</a>
           </div>
@@ -214,7 +227,31 @@ $assetBase = (string) ($assetBase ?? '');
       <script>
       (() => {
         const form = document.getElementById('qso-form');
-        if (!form || !window.fetch) {
+        if (!form) {
+          return;
+        }
+        const sendButton = document.getElementById('send-selected-button');
+        function updateSendButton() {
+          if (!sendButton) {
+            return;
+          }
+          const count = form.querySelectorAll('input[type="checkbox"][name="qso_id[]"]:checked').length;
+          sendButton.textContent = 'Ausgewählte Karten senden (' + count + ')';
+          sendButton.disabled = count === 0;
+        }
+        form.addEventListener('change', (event) => {
+          const target = event.target;
+          if (target && target.matches && target.matches('input[type="checkbox"][name="qso_id[]"]')) {
+            updateSendButton();
+          }
+        });
+        form.addEventListener('reset', () => {
+          setTimeout(updateSendButton, 0);
+        });
+        window.addEventListener('pageshow', updateSendButton);
+        updateSendButton();
+
+        if (!window.fetch) {
           return;
         }
         const saveUrl = form.dataset.saveUrl || '/kartenfelder';
@@ -329,10 +366,14 @@ $assetBase = (string) ($assetBase ?? '');
       })();
       </script>
       <?php else: ?>
-      <?php if (!empty($hide_electronic) && !empty($hidden_electronic_count)): ?>
+      <?php if (!empty($hide_paper_sent) && !empty($hidden_paper_sent_count) && !empty($hide_electronic) && !empty($hidden_electronic_count)): ?>
+      <p>Alle QSOs dieser Station sind durch die Filter ausgeblendet (<?= (int) $hidden_paper_sent_count ?> als gesendet markiert, <?= (int) $hidden_electronic_count ?> bereits elektronisch bestätigt).</p>
+      <?php elseif (!empty($hide_paper_sent) && !empty($hidden_paper_sent_count)): ?>
+      <p>Alle QSOs dieser Station sind durch den Filter ausgeblendet (<?= (int) $hidden_paper_sent_count ?> als gesendet markiert).</p>
+      <?php elseif (!empty($hide_electronic) && !empty($hidden_electronic_count)): ?>
       <p>Alle offenen QSOs dieser Station sind durch den Filter ausgeblendet (<?= (int) $hidden_electronic_count ?> bereits elektronisch bestätigt).</p>
       <?php else: ?>
-      <p>Für diese Station gibt es keine offenen QSL-Karten.</p>
+      <p>Für diese Station gibt es keine QSOs.</p>
       <?php endif; ?>
       <?php endif; ?>
     </section>

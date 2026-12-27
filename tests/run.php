@@ -1712,18 +1712,156 @@ check(
     && ($sentRecord['error_message'] ?? '') === '',
     'Erneuter Versand eines fehlgeschlagenen QSOs setzt status auf sent und patcht Wavelog'
 );
-$failFake->qsos[601]['qsl_sent'] = 'N';
+check(
+    ($failFake->qsos[601]['qsl_sent'] ?? '') === 'Y',
+    'Nach erfolgreichem Versand steht qsl_sent in Wavelog auf Y'
+);
 $sentOverview = $failApp->handle('GET', '/', ['station_id' => '1']);
 check(
-    str_contains($sentOverview->body, 'offen')
+    str_contains($sentOverview->body, 'DL9FAIL')
+    && str_contains($sentOverview->body, 'offen')
     && str_contains($sentOverview->body, 'noch kein Upload')
     && !str_contains($sentOverview->body, '<span class="missing">Fehler</span>'),
-    'Nach erfolgreichem Versand zeigt die Übersicht Bestätigung offen statt Fehler'
+    'Nach erfolgreichem Versand bleibt das QSO trotz qsl_sent=Y sichtbar und zeigt Bestätigung offen statt Fehler'
 );
 $failApp->handle('POST', '/bestaetigen/' . (string) ($sentRecord['token'] ?? ''));
 check(
     ($failApp->store->latestByQso(601)['status'] ?? '') === Store::STATUS_CONFIRMED,
     'Nach Empfangsbestätigung wechselt sends.status auf confirmed'
+);
+
+$paperFilterDir = tempDir();
+$paperFilterConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'https://do4xy.de/qsl-mail/',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: $paperFilterDir,
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$makePaperQso = static function (int $id, string $call, string $qslSent): array {
+    $qso = sampleQso();
+    $qso['id'] = $id;
+    $qso['call'] = $call;
+    $qso['qsl_sent'] = $qslSent;
+    $qso['email'] = strtolower($call) . '@example.org';
+    return $qso;
+};
+$paperFake = new FakeWavelog(
+    qsos: [
+        $makePaperQso(701, 'DL1NEW', 'N'),
+        $makePaperQso(702, 'DL2SENT', 'Y'),
+        $makePaperQso(703, 'DL3IGN', 'I'),
+    ],
+);
+$paperApp = new Application(
+    $paperFilterConfig,
+    $paperFake,
+    new SmtpMailer($paperFilterConfig, static function (array $message): void {
+    }),
+);
+
+$paperDefaultPage = $paperApp->handle('GET', '/');
+check(
+    str_contains($paperDefaultPage->body, 'DL1NEW')
+    && str_contains($paperDefaultPage->body, 'DL2SENT')
+    && str_contains($paperDefaultPage->body, 'DL3IGN')
+    && str_contains($paperDefaultPage->body, 'name="hide_paper_sent" value="1" onchange=')
+    && !str_contains($paperDefaultPage->body, 'name="hide_paper_sent" value="1" checked'),
+    'Standardmäßig bleiben als gesendet oder ignoriert markierte Papier-QSLs in der Übersicht sichtbar'
+);
+
+$paperApp->store->setSetting('hide_electronic_confirmed', '1');
+$paperExistingSettingsApp = new Application(
+    $paperFilterConfig,
+    $paperFake,
+    new SmtpMailer($paperFilterConfig, static function (array $message): void {
+    }),
+);
+$paperExistingSettingsPage = $paperExistingSettingsApp->handle('GET', '/');
+check(
+    str_contains($paperExistingSettingsPage->body, 'name="hide_electronic" value="1" checked')
+    && !str_contains($paperExistingSettingsPage->body, 'name="hide_paper_sent" value="1" checked')
+    && str_contains($paperExistingSettingsPage->body, 'DL2SENT')
+    && str_contains($paperExistingSettingsPage->body, 'DL3IGN'),
+    'Bestehende gespeicherte Filtereinstellung aktiviert das Ausblenden gesendeter Papier-QSLs nicht unbemerkt'
+);
+
+$paperFilterOn = $paperExistingSettingsApp->handle('GET', '/', ['station_id' => '1', 'filter_submitted' => '1', 'hide_paper_sent' => '1']);
+check(
+    str_contains($paperFilterOn->body, 'DL1NEW')
+    && !str_contains($paperFilterOn->body, 'DL2SENT')
+    && !str_contains($paperFilterOn->body, 'DL3IGN')
+    && str_contains($paperFilterOn->body, 'name="hide_paper_sent" value="1" checked')
+    && str_contains($paperFilterOn->body, '2 als gesendet markiert ausgeblendet'),
+    'Optionaler Papier-QSL-Filter blendet QSOs mit qsl_sent Y und I aus'
+);
+
+$paperReloadedApp = new Application(
+    $paperFilterConfig,
+    $paperFake,
+    new SmtpMailer($paperFilterConfig, static function (array $message): void {
+    }),
+);
+$paperReloadedPage = $paperReloadedApp->handle('GET', '/');
+check(
+    str_contains($paperReloadedPage->body, 'name="hide_paper_sent" value="1" checked')
+    && str_contains($paperReloadedPage->body, 'DL1NEW')
+    && !str_contains($paperReloadedPage->body, 'DL2SENT')
+    && !str_contains($paperReloadedPage->body, 'DL3IGN'),
+    'Auswahl für den Papier-QSL-Filter bleibt beim Neuladen gespeichert'
+);
+
+$paperFilterOff = $paperReloadedApp->handle('GET', '/', ['station_id' => '1', 'filter_submitted' => '1']);
+check(
+    str_contains($paperFilterOff->body, 'DL1NEW')
+    && str_contains($paperFilterOff->body, 'DL2SENT')
+    && str_contains($paperFilterOff->body, 'DL3IGN')
+    && !str_contains($paperFilterOff->body, 'name="hide_paper_sent" value="1" checked'),
+    'Abschalten des Papier-QSL-Filters zeigt gesendete QSOs wieder an'
+);
+
+$paperReloadedOffApp = new Application(
+    $paperFilterConfig,
+    $paperFake,
+    new SmtpMailer($paperFilterConfig, static function (array $message): void {
+    }),
+);
+$paperReloadedOffPage = $paperReloadedOffApp->handle('GET', '/');
+check(
+    str_contains($paperReloadedOffPage->body, 'DL2SENT')
+    && !str_contains($paperReloadedOffPage->body, 'name="hide_paper_sent" value="1" checked'),
+    'Abgeschalteter Papier-QSL-Filter bleibt beim Neuladen aus'
+);
+
+$onlySentApp = new Application(
+    new Config(
+        wavelogUrl: 'https://wavelog.test',
+        wavelogToken: 'wl2_test',
+        publicBaseUrl: 'https://do4xy.de/qsl-mail/',
+        smtpHost: 'smtp.test',
+        smtpFrom: 'qsl@example.org',
+        dataDir: tempDir(),
+        defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    ),
+    new FakeWavelog(qsos: [$makePaperQso(710, 'DL9SENT', 'Y')]),
+    new SmtpMailer($paperFilterConfig, static function (array $message): void {
+    }),
+);
+$onlySentHiddenPage = $onlySentApp->handle('GET', '/', ['station_id' => '1', 'filter_submitted' => '1', 'hide_paper_sent' => '1']);
+check(
+    str_contains($onlySentHiddenPage->body, 'Alle QSOs dieser Station sind durch den Filter ausgeblendet (1 als gesendet markiert).'),
+    'Hinweis erscheint wenn alle QSOs durch den Papier-QSL-Filter ausgeblendet sind'
+);
+
+check(
+    str_contains($paperDefaultPage->body, '<button type="submit" id="send-selected-button" disabled>Ausgewählte Karten senden (0)</button>')
+    && str_contains($paperDefaultPage->body, 'input[type="checkbox"][name="qso_id[]"]:checked')
+    && str_contains($paperDefaultPage->body, "sendButton.textContent = 'Ausgewählte Karten senden (' + count + ')'")
+    && str_contains($paperDefaultPage->body, 'sendButton.disabled = count === 0')
+    && str_contains($appCss, 'button:disabled'),
+    'Senden-Button zeigt ausgewählte Kartenanzahl, startet bei (0) deaktiviert und aktualisiert sich dynamisch'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
