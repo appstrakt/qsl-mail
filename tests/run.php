@@ -2074,9 +2074,46 @@ $recvReloadedPage = $recvReloadedApp->handle('GET', '/erhaltene-karten', ['stati
 $recvStored1 = $recvReloadedApp->store->getByToken($recvToken1);
 check(
     !empty($recvStored1['wavelog_uploaded_at'])
-    && str_contains($recvReloadedPage->body, 'name="wavelog_uploaded" value="1" checked')
+    && str_contains($recvReloadedPage->body, 'name="hide_wavelog_uploaded" value="1" checked')
+    && str_contains($recvReloadedPage->body, '1 bereits in Wavelog hochgeladen ausgeblendet')
+    && !str_contains($recvReloadedPage->body, 'DL1CARD')
+    && str_contains($recvReloadedPage->body, 'DL2CARD')
     && str_contains($recvReloadedPage->body, '<strong id="received-open-count">1</strong>'),
-    'Status In Wavelog hochgeladen bleibt nach Neuladen in SQLite erhalten'
+    'Status In Wavelog hochgeladen bleibt in SQLite erhalten und hochgeladene Karten sind standardmäßig ausgeblendet'
+);
+
+$recvFilterOffPage = $recvReloadedApp->handle('GET', '/erhaltene-karten', ['station_id' => '1', 'filter_submitted' => '1']);
+check(
+    str_contains($recvFilterOffPage->body, 'DL1CARD')
+    && str_contains($recvFilterOffPage->body, 'DL2CARD')
+    && str_contains($recvFilterOffPage->body, 'data-token="' . $recvToken1 . '"')
+    && str_contains($recvFilterOffPage->body, 'checked')
+    && !str_contains($recvFilterOffPage->body, 'name="hide_wavelog_uploaded" value="1" checked'),
+    'Abschalten des Filters auf /erhaltene-karten zeigt bereits hochgeladene Karten wieder an'
+);
+
+$recvFilterOffReloaded = new Application(
+    $recvConfig,
+    $recvFake,
+    new SmtpMailer($recvConfig, static function (array $message): void {
+    }),
+);
+$recvFilterOffReloadedPage = $recvFilterOffReloaded->handle('GET', '/erhaltene-karten', ['station_id' => '1']);
+check(
+    str_contains($recvFilterOffReloadedPage->body, 'DL1CARD')
+    && !str_contains($recvFilterOffReloadedPage->body, 'name="hide_wavelog_uploaded" value="1" checked'),
+    'Abgeschalteter Filter hide_wavelog_uploaded bleibt nach Neuladen gespeichert'
+);
+
+$recvFilterBackOn = $recvFilterOffReloaded->handle('GET', '/erhaltene-karten', [
+    'station_id' => '1',
+    'filter_submitted' => '1',
+    'hide_wavelog_uploaded' => '1',
+]);
+check(
+    !str_contains($recvFilterBackOn->body, 'DL1CARD')
+    && str_contains($recvFilterBackOn->body, 'name="hide_wavelog_uploaded" value="1" checked'),
+    'Wiedereinschalten von hide_wavelog_uploaded blendet hochgeladene Karten erneut aus'
 );
 
 $recvFormOff = $recvReloadedApp->handle('POST', '/erhaltene-karten/status', [], [
@@ -2100,6 +2137,252 @@ check(
     $recvAjaxMissing->status === 404
     && str_contains($recvAjaxMissing->body, '"ok":false'),
     'Unbekannter Token liefert 404 beim Speichern des Wavelog-Upload-Status'
+);
+
+// Sammel-Download (ZIP inkl. eindeutiger Dateinamen) und Sammel-Markierung auf /erhaltene-karten
+$recvDupRecord = $recvReloadedApp->store->createSend(
+    904,
+    1,
+    'DL1CARD',
+    'dl1card@example.org',
+    'qso',
+    pngBytes(120, 80),
+    $recvQso1,
+    status: Store::STATUS_CONFIRMED,
+);
+$recvDupToken = (string) ($recvDupRecord['token'] ?? '');
+$recvReloadedApp->store->saveUpload($recvDupToken, 'dl1card-2.png', pngBytes(100, 70));
+
+$bulkZipResp = $recvReloadedApp->handle('POST', '/erhaltene-karten/aktion', [], [
+    'station_id' => '1',
+    'action' => 'download',
+    'token' => [$recvToken1, $recvToken2, $recvDupToken],
+]);
+check(
+    $bulkZipResp->status === 200
+    && ($bulkZipResp->headers['Content-Type'] ?? '') === 'application/zip'
+    && str_contains((string) ($bulkZipResp->headers['Content-Disposition'] ?? ''), 'attachment; filename="qsl-erhaltene-karten-')
+    && str_starts_with($bulkZipResp->body, "PK\x03\x04")
+    && str_contains($bulkZipResp->body, "PK\x05\x06")
+    && str_contains($bulkZipResp->body, 'qsl-DL1CARD-2026-06-16.png')
+    && str_contains($bulkZipResp->body, 'qsl-DL2CARD-2026-06-17.png')
+    && str_contains($bulkZipResp->body, 'qsl-DL1CARD-2026-06-16-2.png'),
+    'Sammel-Download auf /erhaltene-karten liefert gültiges ZIP mit eindeutigen qsl-RUFZEICHEN-DATUM-Dateinamen'
+);
+
+$bulkEmptyResp = $recvReloadedApp->handle('POST', '/erhaltene-karten/aktion', [], [
+    'station_id' => '1',
+    'action' => 'download',
+]);
+check(
+    $bulkEmptyResp->status === 303
+    && str_contains((string) ($bulkEmptyResp->headers['Location'] ?? ''), 'error='),
+    'Sammelaktion ohne Auswahl leitet mit Fehlermeldung zurück'
+);
+
+$bulkMarkResp = $recvReloadedApp->handle('POST', '/erhaltene-karten/aktion', [], [
+    'station_id' => '1',
+    'action' => 'mark_uploaded',
+    'token' => [$recvToken1, $recvToken2, $recvDupToken],
+]);
+check(
+    $bulkMarkResp->status === 303
+    && str_contains((string) ($bulkMarkResp->headers['Location'] ?? ''), 'notice=')
+    && !empty($recvReloadedApp->store->getByToken($recvToken1)['wavelog_uploaded_at'])
+    && !empty($recvReloadedApp->store->getByToken($recvToken2)['wavelog_uploaded_at'])
+    && !empty($recvReloadedApp->store->getByToken($recvDupToken)['wavelog_uploaded_at']),
+    'Sammel-Markierung setzt wavelog_uploaded_at für alle ausgewählten Karten in SQLite'
+);
+
+$allUploadedHidden = $recvReloadedApp->handle('GET', '/erhaltene-karten', ['station_id' => '1']);
+check(
+    str_contains($allUploadedHidden->body, 'Alle erhaltenen QSL-Karten sind bereits als in Wavelog hochgeladen markiert')
+    && str_contains($allUploadedHidden->body, '3 bereits in Wavelog hochgeladen ausgeblendet'),
+    'Hinweis erscheint wenn alle erhaltenen Karten durch den Wavelog-Filter ausgeblendet sind'
+);
+
+// Pagination & gespeicherte Seitengröße je Ansicht (Übersicht und /erhaltene-karten)
+$pageDir = tempDir();
+$pageConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'https://do4xy.de/qsl-mail/',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: $pageDir,
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$manyQsos = [];
+for ($i = 1; $i <= 25; $i++) {
+    $q = sampleQso();
+    $q['id'] = 1000 + $i;
+    $q['call'] = sprintf('DL%02dPG', $i);
+    $q['email'] = sprintf('dl%02dpg@example.org', $i);
+    $manyQsos[] = $q;
+}
+$pageFake = new FakeWavelog(qsos: $manyQsos);
+$pageApp = new Application(
+    $pageConfig,
+    $pageFake,
+    new SmtpMailer($pageConfig, static function (array $message): void {
+    }),
+);
+
+$opPage1 = $pageApp->handle('GET', '/', ['station_id' => '1']);
+check(
+    str_contains($opPage1->body, 'Zeile 1–20 von 25 (Seite 1 von 2)')
+    && str_contains($opPage1->body, 'DL01PG')
+    && str_contains($opPage1->body, 'DL20PG')
+    && !str_contains($opPage1->body, 'DL21PG')
+    && str_contains($opPage1->body, 'Nächste 20 →'),
+    'Übersicht zeigt standardmäßig 20 Zeilen mit Blättern-Link zur nächsten Seite'
+);
+
+$opPage2 = $pageApp->handle('GET', '/', ['station_id' => '1', 'page' => '2']);
+check(
+    str_contains($opPage2->body, 'Zeile 21–25 von 25 (Seite 2 von 2)')
+    && !str_contains($opPage2->body, 'DL20PG')
+    && str_contains($opPage2->body, 'DL21PG')
+    && str_contains($opPage2->body, 'DL25PG')
+    && str_contains($opPage2->body, '← Vorherige 20'),
+    'Übersicht blättert sauber auf Seite 2 und zurück'
+);
+
+$opSize10 = $pageApp->handle('GET', '/', ['station_id' => '1', 'per_page' => '10']);
+check(
+    str_contains($opSize10->body, 'Zeile 1–10 von 25 (Seite 1 von 3)')
+    && str_contains($opSize10->body, 'DL10PG')
+    && !str_contains($opSize10->body, 'DL11PG')
+    && str_contains($opSize10->body, 'Nächste 10 →'),
+    'Übersicht übernimmt Seitengröße 10'
+);
+
+$pageReloadedApp = new Application(
+    $pageConfig,
+    $pageFake,
+    new SmtpMailer($pageConfig, static function (array $message): void {
+    }),
+);
+$opSize10Reloaded = $pageReloadedApp->handle('GET', '/', ['station_id' => '1']);
+check(
+    str_contains($opSize10Reloaded->body, 'Zeile 1–10 von 25 (Seite 1 von 3)')
+    && str_contains($opSize10Reloaded->body, '<option value="10" selected>10</option>'),
+    'Gewählte Seitengröße der Übersicht bleibt gespeichert (operator_per_page)'
+);
+
+$opClampedBeyondEnd = $pageReloadedApp->handle('GET', '/', ['station_id' => '1', 'page' => '99']);
+check(
+    str_contains($opClampedBeyondEnd->body, 'Zeile 21–25 von 25 (Seite 3 von 3)')
+    && str_contains($opClampedBeyondEnd->body, 'DL25PG'),
+    'Seitennummer jenseits des Endes wird auf letzte gültige Seite begrenzt (Übersicht)'
+);
+
+$opClampedOnResize = $pageReloadedApp->handle('GET', '/', ['station_id' => '1', 'per_page' => '50', 'page' => '3']);
+check(
+    str_contains($opClampedOnResize->body, 'Zeile 1–25 von 25 (Seite 1 von 1)')
+    && str_contains($opClampedOnResize->body, 'DL01PG')
+    && str_contains($opClampedOnResize->body, 'DL25PG'),
+    'Größere Seitengröße klemmt eine zu hohe Seitennummer ohne leere Seite zurück'
+);
+
+// 23 erhaltene Karten für unabhängige Pagination auf /erhaltene-karten
+$recvPng = pngBytes(80, 60);
+$pagedRecvTokens = [];
+for ($i = 1; $i <= 23; $i++) {
+    $q = $manyQsos[$i - 1];
+    $rec = $pageReloadedApp->store->createSend(
+        (int) $q['id'],
+        1,
+        sprintf('DL%02dRC', $i),
+        'rc@example.org',
+        'qso',
+        $recvPng,
+        $q,
+        status: Store::STATUS_CONFIRMED,
+    );
+    $tok = (string) $rec['token'];
+    $pageReloadedApp->store->saveUpload($tok, sprintf('card-%02d.png', $i), $recvPng);
+    $pagedRecvTokens[] = $tok;
+}
+
+$rcPage1 = $pageReloadedApp->handle('GET', '/erhaltene-karten', ['station_id' => '1']);
+check(
+    str_contains($rcPage1->body, 'Zeile 1–20 von 23 (Seite 1 von 2)')
+    && str_contains($rcPage1->body, '<option value="20" selected>20</option>')
+    && str_contains($rcPage1->body, 'Nächste 20 →'),
+    'Ansicht /erhaltene-karten startet unabhängig von der Übersicht mit Standard-Seitengröße 20'
+);
+
+$rcSize10 = $pageReloadedApp->handle('GET', '/erhaltene-karten', ['station_id' => '1', 'per_page' => '10']);
+check(
+    str_contains($rcSize10->body, 'Zeile 1–10 von 23 (Seite 1 von 3)')
+    && str_contains($rcSize10->body, 'Nächste 10 →'),
+    'Ansicht /erhaltene-karten unterstützt Seitengröße 10'
+);
+
+$rcBeyondEnd = $pageReloadedApp->handle('GET', '/erhaltene-karten', ['station_id' => '1', 'page' => '99']);
+check(
+    str_contains($rcBeyondEnd->body, 'Zeile 21–23 von 23 (Seite 3 von 3)')
+    && str_contains($rcBeyondEnd->body, '← Vorherige 10'),
+    'Seitennummer jenseits des Endes wird auf /erhaltene-karten auf letzte gültige Seite begrenzt'
+);
+
+// 5 Karten markieren -> nur noch 18 offen, Seite 3 muss auf Seite 2 geklemmt werden
+$pageReloadedApp->handle('POST', '/erhaltene-karten/aktion', [], [
+    'station_id' => '1',
+    'action' => 'mark_uploaded',
+    'page' => '3',
+    'token' => array_slice($pagedRecvTokens, 0, 5),
+]);
+$rcAfterFilterClamp = $pageReloadedApp->handle('GET', '/erhaltene-karten', ['station_id' => '1', 'page' => '3']);
+check(
+    str_contains($rcAfterFilterClamp->body, 'Zeile 11–18 von 18 (Seite 2 von 2)')
+    && str_contains($rcAfterFilterClamp->body, '5 bereits in Wavelog hochgeladen ausgeblendet'),
+    'Nach Filterung auf /erhaltene-karten landet eine zu hohe Seite auf der letzten gefüllten Seite statt leer'
+);
+
+$opStill50 = $pageReloadedApp->handle('GET', '/', ['station_id' => '1']);
+check(
+    str_contains($opStill50->body, '<option value="50" selected>50</option>'),
+    'Seitengröße von /erhaltene-karten überschreibt nicht die Seitengröße der Übersicht'
+);
+
+// Kartendesign-Menüpunkt und eigene Seite /kartendesign
+$designPage = $pageReloadedApp->handle('GET', '/kartendesign', ['station_id' => '1']);
+$templatesNavPage = $pageReloadedApp->handle('GET', '/vorlagen', ['station_id' => '1']);
+check(
+    $designPage->status === 200
+    && str_contains($designPage->body, 'href="/kartendesign?station_id=1" class="active">Kartendesign</a>')
+    && str_contains($designPage->body, 'src="/design/1"')
+    && str_contains($designPage->body, 'name="return_to" value="kartendesign"')
+    && str_contains($opStill50->body, 'href="/kartendesign?station_id=1">Kartendesign</a>')
+    && str_contains($rcAfterFilterClamp->body, 'href="/kartendesign?station_id=1">Kartendesign</a>')
+    && str_contains($templatesNavPage->body, 'href="/kartendesign?station_id=1">Kartendesign</a>'),
+    'Eigene Kartendesign-Seite /kartendesign funktioniert und ist in allen Kopfzeilen verlinkt'
+);
+
+$designUploadTmp = tempnam(sys_get_temp_dir(), 'qsl-design-page');
+file_put_contents($designUploadTmp, pngBytes(200, 300));
+$designSaveFromPage = $pageReloadedApp->handle('POST', '/design', [], [
+    'station_id' => '1',
+    'return_to' => 'kartendesign',
+], [
+    'design' => [
+        'name' => 'neu-hoch.png',
+        'type' => 'image/png',
+        'tmp_name' => $designUploadTmp,
+        'error' => UPLOAD_ERR_OK,
+        'size' => filesize($designUploadTmp),
+    ],
+]);
+@unlink($designUploadTmp);
+$designPageAfter = $pageReloadedApp->handle('GET', '/kartendesign', ['station_id' => '1']);
+check(
+    $designSaveFromPage->status === 303
+    && str_starts_with((string) ($designSaveFromPage->headers['Location'] ?? ''), '/kartendesign?station_id=1&notice=')
+    && str_contains($designPageAfter->body, 'card-a6-portrait')
+    && str_contains($designPageAfter->body, 'Eigenes Design für dieses Stationsprofil.'),
+    'Upload auf /kartendesign speichert das Design und leitet zurück auf /kartendesign'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

@@ -7,7 +7,12 @@ final class Application
 {
     private const SETTING_HIDE_ELECTRONIC = 'hide_electronic_confirmed';
     private const SETTING_HIDE_PAPER_SENT = 'hide_paper_sent';
+    private const SETTING_HIDE_WAVELOG_UPLOADED = 'hide_wavelog_uploaded';
+    private const SETTING_OPERATOR_PER_PAGE = 'operator_per_page';
+    private const SETTING_RECEIVED_PER_PAGE = 'received_cards_per_page';
     private const SETTING_SELECTED_TEMPLATE = 'selected_mail_template_id';
+    public const ALLOWED_PAGE_SIZES = [10, 20, 50, 100];
+    public const DEFAULT_PAGE_SIZE = 20;
 
     public Store $store;
     public string $basePath = '';
@@ -75,6 +80,9 @@ final class Application
             if ($method === 'GET' && $path === '/') {
                 return $this->operator($query);
             }
+            if ($method === 'GET' && $path === '/kartendesign') {
+                return $this->cardDesignPage($query);
+            }
             if ($method === 'POST' && $path === '/design') {
                 return $this->replaceDesign($post, $files);
             }
@@ -104,6 +112,9 @@ final class Application
             }
             if ($method === 'POST' && $path === '/erhaltene-karten/status') {
                 return $this->updateReceivedCardStatus($post);
+            }
+            if ($method === 'POST' && $path === '/erhaltene-karten/aktion') {
+                return $this->receivedCardsBulkAction($post);
             }
             if ($method === 'POST' && $path === '/senden') {
                 return $this->sendCards($post);
@@ -146,6 +157,13 @@ final class Application
                 'hidden_paper_sent_count' => 0,
                 'hide_electronic' => false,
                 'hidden_electronic_count' => 0,
+                'page' => 1,
+                'per_page' => self::DEFAULT_PAGE_SIZE,
+                'total_items' => 0,
+                'total_pages' => 1,
+                'page_start' => 0,
+                'page_end' => 0,
+                'allowed_page_sizes' => self::ALLOWED_PAGE_SIZES,
                 'mail_templates' => $templates,
                 'selected_template_id' => $this->resolveSelectedTemplateId($query),
             ]), 200);
@@ -287,10 +305,12 @@ final class Application
         $stationId = isset($query['station_id']) ? (int) $query['station_id'] : null;
         $hidePaperSent = $this->resolveHidePaperSentFilter($query);
         $hideElectronic = $this->resolveHideElectronicFilter($query);
+        $perPage = $this->resolvePerPage($query, self::SETTING_OPERATOR_PER_PAGE);
+        $requestedPage = (int) ($query['page'] ?? 1);
         $mailTemplates = $this->store->listMailTemplates();
         $selectedTemplateId = $this->resolveSelectedTemplateId($query);
         try {
-            $context = $this->loadStationContext($stationId, $hideElectronic, $hidePaperSent);
+            $context = $this->loadStationContext($stationId, $hideElectronic, $hidePaperSent, $requestedPage, $perPage);
         } catch (WavelogError $exc) {
             return Response::html($this->render('operator', [
                 'stations' => [],
@@ -303,6 +323,13 @@ final class Application
                 'hidden_paper_sent_count' => 0,
                 'hide_electronic' => $hideElectronic,
                 'hidden_electronic_count' => 0,
+                'page' => 1,
+                'per_page' => $perPage,
+                'total_items' => 0,
+                'total_pages' => 1,
+                'page_start' => 0,
+                'page_end' => 0,
+                'allowed_page_sizes' => self::ALLOWED_PAGE_SIZES,
                 'mail_templates' => $mailTemplates,
                 'selected_template_id' => $selectedTemplateId,
             ]));
@@ -320,8 +347,13 @@ final class Application
         return Response::html($this->render('operator', $context));
     }
 
-    private function loadStationContext(?int $stationId, bool $hideElectronic = false, bool $hidePaperSent = false): array
-    {
+    private function loadStationContext(
+        ?int $stationId,
+        bool $hideElectronic = false,
+        bool $hidePaperSent = false,
+        int $requestedPage = 1,
+        int $perPage = self::DEFAULT_PAGE_SIZE,
+    ): array {
         $client = $this->requireWavelog();
         $stations = $client->listStations();
         $client->ensureSupportedVersion($stations);
@@ -334,26 +366,16 @@ final class Application
                 'hidden_paper_sent_count' => 0,
                 'hide_electronic' => $hideElectronic,
                 'hidden_electronic_count' => 0,
+                'page' => 1,
+                'per_page' => $perPage,
+                'total_items' => 0,
+                'total_pages' => 1,
+                'page_start' => 0,
+                'page_end' => 0,
+                'allowed_page_sizes' => self::ALLOWED_PAGE_SIZES,
             ];
         }
-        if ($stationId === null || $stationId === 0) {
-            $active = $stations[0];
-            foreach ($stations as $item) {
-                if (!empty($item['active'])) {
-                    $active = $item;
-                    break;
-                }
-            }
-            $stationId = (int) $active['id'];
-        }
-        $station = null;
-        foreach ($stations as $item) {
-            if ((int) $item['id'] === $stationId) {
-                $station = $item;
-                break;
-            }
-        }
-        $station ??= $client->getStation($stationId);
+        $station = $this->selectStation($stations, $stationId, $client);
         $qsos = $client->listQsos((int) $station['id']);
         $notes = [];
         if ($client->qsoListTruncated()) {
@@ -387,11 +409,12 @@ final class Application
                 $errors[] = 'Elektronische Bestätigungen konnten nicht geladen werden: ' . $exc->getMessage();
             }
         }
+        $paged = self::paginateItems($visibleQsos, $requestedPage, $perPage);
         $rows = [];
         $deadline = microtime(true) + $this->callbookBudgetSeconds;
         $pending = false;
         $this->callbookFailed = false;
-        foreach ($visibleQsos as $qso) {
+        foreach ($paged['items'] as $qso) {
             [$email, $source, $emailPending] = $this->emailForStartPage($qso, $deadline);
             if ($emailPending) {
                 $pending = true;
@@ -422,12 +445,75 @@ final class Application
             'hidden_paper_sent_count' => $hiddenPaperSentCount,
             'hide_electronic' => $hideElectronic,
             'hidden_electronic_count' => $hiddenElectronicCount,
+            'page' => $paged['page'],
+            'per_page' => $paged['per_page'],
+            'total_items' => $paged['total_items'],
+            'total_pages' => $paged['total_pages'],
+            'page_start' => $paged['start_item'],
+            'page_end' => $paged['end_item'],
+            'allowed_page_sizes' => self::ALLOWED_PAGE_SIZES,
         ];
+    }
+
+    /** @param list<array<string, mixed>> $stations */
+    private function selectStation(array $stations, ?int $stationId, WavelogApi $client): array
+    {
+        if ($stationId === null || $stationId === 0) {
+            $active = $stations[0];
+            foreach ($stations as $item) {
+                if (!empty($item['active'])) {
+                    $active = $item;
+                    break;
+                }
+            }
+            $stationId = (int) $active['id'];
+        }
+        foreach ($stations as $item) {
+            if ((int) $item['id'] === $stationId) {
+                return $item;
+            }
+        }
+        return $client->getStation($stationId);
+    }
+
+    private function cardDesignPage(array $query): Response
+    {
+        $notice = isset($query['notice']) ? (string) $query['notice'] : null;
+        $error = isset($query['error']) ? (string) $query['error'] : null;
+        $stationId = isset($query['station_id']) ? (int) $query['station_id'] : null;
+        try {
+            $client = $this->requireWavelog();
+            $stations = $client->listStations();
+            $client->ensureSupportedVersion($stations);
+            $station = $stations !== [] ? $this->selectStation($stations, $stationId, $client) : null;
+        } catch (WavelogError $exc) {
+            return Response::html($this->render('card_design', [
+                'stations' => [],
+                'station' => null,
+                'design_custom' => false,
+                'design_portrait' => false,
+                'notice' => $notice,
+                'error' => $exc->getMessage(),
+            ]));
+        }
+        $designCustom = $station ? $this->store->hasCustomDesign((int) $station['id']) : false;
+        $designPortrait = $station
+            ? Cards::isPortrait($this->store->designPath((int) $station['id'], $this->config->defaultDesign))
+            : false;
+        return Response::html($this->render('card_design', [
+            'stations' => $stations,
+            'station' => $station,
+            'design_custom' => $designCustom,
+            'design_portrait' => $designPortrait,
+            'notice' => $notice,
+            'error' => $error,
+        ]));
     }
 
     private function replaceDesign(array $post, array $files): Response
     {
         $stationId = (int) ($post['station_id'] ?? 0);
+        $returnPath = (($post['return_to'] ?? '') === 'kartendesign') ? '/kartendesign' : '/';
         $file = $files['design'] ?? null;
         try {
             if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
@@ -436,9 +522,9 @@ final class Application
             $png = Cards::toPng((string) file_get_contents($file['tmp_name']));
             $this->store->saveDesign($stationId, $png);
         } catch (\Throwable) {
-            return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&error=' . rawurlencode('Kartendesign konnte nicht gelesen werden')));
+            return Response::redirect($this->localUrl($returnPath . '?station_id=' . $stationId . '&error=' . rawurlencode('Kartendesign konnte nicht gelesen werden')));
         }
-        return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&notice=' . rawurlencode('Kartendesign gespeichert')));
+        return Response::redirect($this->localUrl($returnPath . '?station_id=' . $stationId . '&notice=' . rawurlencode('Kartendesign gespeichert')));
     }
 
     private function showDesign(int $stationId): Response
@@ -791,9 +877,13 @@ final class Application
         $stationId = (int) ($query['station_id'] ?? 0);
         $notice = isset($query['notice']) ? (string) $query['notice'] : null;
         $error = isset($query['error']) ? (string) $query['error'] : null;
+        $hideUploaded = $this->resolveHideWavelogUploadedFilter($query);
+        $perPage = $this->resolvePerPage($query, self::SETTING_RECEIVED_PER_PAGE);
+        $requestedPage = (int) ($query['page'] ?? 1);
         $records = $this->store->listUploadedCards();
-        $cards = [];
+        $allCards = [];
         $openCount = 0;
+        $hiddenUploadedCount = 0;
         foreach ($records as $record) {
             $uploadName = (string) ($record['upload_name'] ?? '');
             if ($uploadName === '') {
@@ -812,7 +902,7 @@ final class Application
             if (!$wavelogUploaded) {
                 $openCount++;
             }
-            $cards[] = [
+            $allCards[] = [
                 'token' => (string) ($record['token'] ?? ''),
                 'qso_id' => (int) ($record['qso_id'] ?? 0),
                 'station_id' => (int) ($record['station_id'] ?? 0),
@@ -832,13 +922,136 @@ final class Application
                 'wavelog_uploaded_at' => (string) ($record['wavelog_uploaded_at'] ?? ''),
             ];
         }
+        $visibleCards = $allCards;
+        if ($hideUploaded) {
+            $filtered = array_values(array_filter(
+                $allCards,
+                static fn(array $card): bool => empty($card['wavelog_uploaded'])
+            ));
+            $hiddenUploadedCount = count($allCards) - count($filtered);
+            $visibleCards = $filtered;
+        }
+        $paged = self::paginateItems($visibleCards, $requestedPage, $perPage);
         return Response::html($this->render('received_cards', [
             'station_id' => $stationId,
-            'cards' => $cards,
+            'cards' => $paged['items'],
+            'total_cards_count' => count($allCards),
             'open_count' => $openCount,
+            'hide_wavelog_uploaded' => $hideUploaded,
+            'hidden_uploaded_count' => $hiddenUploadedCount,
+            'page' => $paged['page'],
+            'per_page' => $paged['per_page'],
+            'total_items' => $paged['total_items'],
+            'total_pages' => $paged['total_pages'],
+            'page_start' => $paged['start_item'],
+            'page_end' => $paged['end_item'],
+            'allowed_page_sizes' => self::ALLOWED_PAGE_SIZES,
             'notice' => $notice,
             'error' => $error,
         ]));
+    }
+
+    private function receivedCardsBulkAction(array $post): Response
+    {
+        $action = trim((string) ($post['action'] ?? ''));
+        $stationId = (int) ($post['station_id'] ?? 0);
+        $page = max(1, (int) ($post['page'] ?? 1));
+        $rawTokens = $post['token'] ?? [];
+        if (!is_array($rawTokens)) {
+            $rawTokens = [$rawTokens];
+        }
+        $tokens = [];
+        foreach ($rawTokens as $item) {
+            $clean = trim((string) $item);
+            if ($clean !== '') {
+                $tokens[$clean] = true;
+            }
+        }
+        $tokens = array_keys($tokens);
+
+        $redirectParams = [];
+        if ($stationId > 0) {
+            $redirectParams['station_id'] = (string) $stationId;
+        }
+        if ($page > 1) {
+            $redirectParams['page'] = (string) $page;
+        }
+
+        if ($tokens === []) {
+            $redirectParams['error'] = 'Keine Karten ausgewählt';
+            return Response::redirect($this->localUrl('/erhaltene-karten?' . http_build_query($redirectParams)));
+        }
+
+        if ($action === 'download') {
+            $entries = [];
+            $usedNames = [];
+            foreach ($tokens as $token) {
+                $record = $this->store->getByToken($token);
+                if ($record === null || empty($record['upload_name'])) {
+                    continue;
+                }
+                $path = $this->store->uploadPath((string) $record['upload_name']);
+                if (!is_file($path)) {
+                    continue;
+                }
+                $suffix = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+                $baseFilename = self::uploadDownloadFilename($record, $suffix);
+                $uniqueName = self::uniqueArchiveFilename($baseFilename, $usedNames);
+                $entries[] = [
+                    'name' => $uniqueName,
+                    'content' => (string) file_get_contents($path),
+                ];
+            }
+            if ($entries === []) {
+                $redirectParams['error'] = 'Keine herunterladbaren Karten gefunden';
+                return Response::redirect($this->localUrl('/erhaltene-karten?' . http_build_query($redirectParams)));
+            }
+            $zipBytes = ZipBuilder::build($entries);
+            $zipName = 'qsl-erhaltene-karten-' . date('Y-m-d') . '.zip';
+            return new Response(200, $zipBytes, [
+                'Content-Type' => 'application/zip',
+                'Content-Disposition' => 'attachment; filename="' . $zipName . '"',
+            ]);
+        }
+
+        if ($action === 'mark_uploaded') {
+            $updated = 0;
+            foreach ($tokens as $token) {
+                if ($this->store->setWavelogUploaded($token, true)) {
+                    $updated++;
+                }
+            }
+            if ($updated > 0) {
+                $redirectParams['notice'] = $updated . ' Karte(n) als in Wavelog hochgeladen markiert';
+            } else {
+                $redirectParams['error'] = 'Keine gültigen Karten gefunden';
+            }
+            return Response::redirect($this->localUrl('/erhaltene-karten?' . http_build_query($redirectParams)));
+        }
+
+        $redirectParams['error'] = 'Unbekannte Sammelaktion';
+        return Response::redirect($this->localUrl('/erhaltene-karten?' . http_build_query($redirectParams)));
+    }
+
+    /** @param array<string, int> $usedNames */
+    private static function uniqueArchiveFilename(string $filename, array &$usedNames): string
+    {
+        $key = strtolower($filename);
+        if (!isset($usedNames[$key])) {
+            $usedNames[$key] = 1;
+            return $filename;
+        }
+        $dot = strrpos($filename, '.');
+        $stem = $dot !== false ? substr($filename, 0, $dot) : $filename;
+        $ext = $dot !== false ? substr($filename, $dot) : '';
+        $counter = $usedNames[$key] + 1;
+        while (isset($usedNames[strtolower($stem . '-' . $counter . $ext)])) {
+            $counter++;
+        }
+        $candidate = $stem . '-' . $counter . $ext;
+        $usedNames[$key] = $counter;
+        $usedNames[strtolower($candidate)] = 1;
+        return $candidate;
     }
 
     private function updateReceivedCardStatus(array $post): Response
@@ -1175,6 +1388,53 @@ final class Application
             return $enabled;
         }
         return self::toBool($this->store->getSetting(self::SETTING_HIDE_ELECTRONIC, '0'));
+    }
+
+    private function resolveHideWavelogUploadedFilter(array $query): bool
+    {
+        if (array_key_exists('hide_wavelog_uploaded', $query) || self::toBool($query['filter_submitted'] ?? false)) {
+            $enabled = self::toBool($query['hide_wavelog_uploaded'] ?? false);
+            $this->store->setSetting(self::SETTING_HIDE_WAVELOG_UPLOADED, $enabled ? '1' : '0');
+            return $enabled;
+        }
+        return self::toBool($this->store->getSetting(self::SETTING_HIDE_WAVELOG_UPLOADED, '1'));
+    }
+
+    private function resolvePerPage(array $query, string $settingKey): int
+    {
+        if (array_key_exists('per_page', $query)) {
+            $requested = (int) $query['per_page'];
+            if (in_array($requested, self::ALLOWED_PAGE_SIZES, true)) {
+                $this->store->setSetting($settingKey, (string) $requested);
+                return $requested;
+            }
+        }
+        $stored = (int) ($this->store->getSetting($settingKey, (string) self::DEFAULT_PAGE_SIZE) ?? self::DEFAULT_PAGE_SIZE);
+        return in_array($stored, self::ALLOWED_PAGE_SIZES, true) ? $stored : self::DEFAULT_PAGE_SIZE;
+    }
+
+    /**
+     * @template T
+     * @param list<T> $items
+     * @return array{items:list<T>,page:int,per_page:int,total_items:int,total_pages:int,start_item:int,end_item:int}
+     */
+    private static function paginateItems(array $items, int $requestedPage, int $perPage): array
+    {
+        $totalItems = count($items);
+        $totalPages = max(1, (int) ceil($totalItems / $perPage));
+        $page = min(max(1, $requestedPage), $totalPages);
+        $offset = ($page - 1) * $perPage;
+        $slice = array_slice($items, $offset, $perPage);
+        $count = count($slice);
+        return [
+            'items' => $slice,
+            'page' => $page,
+            'per_page' => $perPage,
+            'total_items' => $totalItems,
+            'total_pages' => $totalPages,
+            'start_item' => $count > 0 ? $offset + 1 : 0,
+            'end_item' => $count > 0 ? $offset + $count : 0,
+        ];
     }
 
     private function resolveSelectedTemplateId(array $query): int

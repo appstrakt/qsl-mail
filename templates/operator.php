@@ -23,6 +23,7 @@ $assetBase = (string) ($assetBase ?? '');
       <nav class="top-nav" aria-label="Hauptnavigation">
         <?php $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'] : ''; ?>
         <a href="<?= $h($basePath) ?>/<?= $h($navStationQuery) ?>" class="active">Übersicht</a>
+        <a href="<?= $h($basePath) ?>/kartendesign<?= $h($navStationQuery) ?>">Kartendesign</a>
         <a href="<?= $h($basePath) ?>/erhaltene-karten<?= $h($navStationQuery) ?>">Erhaltene Karten</a>
         <a href="<?= $h($basePath) ?>/vorlagen<?= $h($navStationQuery) ?>">E-Mail-Vorlagen</a>
       </nav>
@@ -82,6 +83,18 @@ $assetBase = (string) ($assetBase ?? '');
         <label class="inline-check filter-toggle">
           <input type="checkbox" name="hide_electronic" value="1"<?= !empty($hide_electronic) ? ' checked' : '' ?> onchange="this.form.submit()">
           Bereits elektronisch bestätigte QSOs ausblenden (LoTW, eQSL, Club Log, QRZ)
+        </label>
+        <?php
+          $currentPerPage = (int) ($per_page ?? 20);
+          $pageSizes = is_array($allowed_page_sizes ?? null) ? $allowed_page_sizes : [10, 20, 50, 100];
+        ?>
+        <label class="inline-select">
+          Zeilen pro Seite
+          <select name="per_page" onchange="this.form.submit()">
+            <?php foreach ($pageSizes as $size): ?>
+            <option value="<?= (int) $size ?>"<?= $currentPerPage === (int) $size ? ' selected' : '' ?>><?= (int) $size ?></option>
+            <?php endforeach; ?>
+          </select>
         </label>
         <noscript><button type="submit" class="secondary">Filter anwenden</button></noscript>
         <?php if (!empty($hide_paper_sent)): ?>
@@ -204,6 +217,34 @@ $assetBase = (string) ($assetBase ?? '');
             </tbody>
           </table>
         </div>
+        <?php
+          $curPage = (int) ($page ?? 1);
+          $curTotalPages = (int) ($total_pages ?? 1);
+          $curTotalItems = (int) ($total_items ?? count($rows));
+          $curPageStart = (int) ($page_start ?? ($curTotalItems > 0 ? 1 : 0));
+          $curPageEnd = (int) ($page_end ?? count($rows));
+          $prevPageUrl = $basePath . '/?' . http_build_query(['station_id' => (int) $station['id'], 'page' => max(1, $curPage - 1)]);
+          $nextPageUrl = $basePath . '/?' . http_build_query(['station_id' => (int) $station['id'], 'page' => min($curTotalPages, $curPage + 1)]);
+        ?>
+        <nav class="pagination-bar" aria-label="Seitennavigation">
+          <span class="muted">
+            Zeile <?= $curPageStart ?>–<?= $curPageEnd ?> von <?= $curTotalItems ?> (Seite <?= $curPage ?> von <?= $curTotalPages ?>)
+          </span>
+          <?php if ($curTotalPages > 1): ?>
+          <div class="pagination-actions">
+            <?php if ($curPage > 1): ?>
+            <a class="button secondary" href="<?= $h($prevPageUrl) ?>">← Vorherige <?= $currentPerPage ?></a>
+            <?php else: ?>
+            <span class="button secondary is-disabled" aria-disabled="true">← Vorherige <?= $currentPerPage ?></span>
+            <?php endif; ?>
+            <?php if ($curPage < $curTotalPages): ?>
+            <a class="button secondary" href="<?= $h($nextPageUrl) ?>">Nächste <?= $currentPerPage ?> →</a>
+            <?php else: ?>
+            <span class="button secondary is-disabled" aria-disabled="true">Nächste <?= $currentPerPage ?> →</span>
+            <?php endif; ?>
+          </div>
+          <?php endif; ?>
+        </nav>
         <div class="send-bar">
           <?php $mailTemplates = is_array($mail_templates ?? null) ? $mail_templates : []; ?>
           <?php $selectedTemplateId = (int) ($selected_template_id ?? 0); ?>
