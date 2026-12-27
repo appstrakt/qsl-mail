@@ -13,8 +13,10 @@ use QslMail\HttpResponse;
 use QslMail\Mapping;
 use QslMail\Selection;
 use QslMail\SmtpMailer;
+use QslMail\Store;
 use QslMail\Tests\FakeWavelog;
 use QslMail\WavelogClient;
+use QslMail\WavelogTheme;
 
 $failures = 0;
 $passed = 0;
@@ -439,7 +441,20 @@ final class Harness
         $mailer = new SmtpMailer($config, function (array $message) {
             $this->sent[] = $message;
         });
-        $this->app = new Application($config, $this->fake, $mailer, $qrz, $hamqth);
+        $store = new Store($config->dataDir);
+        $themeHttp = new class implements HttpClient {
+            public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
+            {
+                return new HttpResponse(
+                    200,
+                    '<link rel="stylesheet" href="https://wavelog.test/assets/css/darkly_wide/bootstrap.min.css?v=1">'
+                    . '<link rel="stylesheet" href="https://wavelog.test/assets/css/general.css?v=1">'
+                    . '<link rel="stylesheet" href="https://wavelog.test/assets/css/darkly_wide/overrides.css?v=1">'
+                );
+            }
+        };
+        $themeResolver = new WavelogTheme($store, $config->wavelogUrl, $themeHttp);
+        $this->app = new Application($config, $this->fake, $mailer, $qrz, $hamqth, $store, 3.0, $themeResolver);
     }
 }
 
@@ -2464,30 +2479,123 @@ check(
     'Logo-Route und Header-Pfade funktionieren unter dem Unterverzeichnis /qsl-mail/'
 );
 
-$wavelogThemeHref = 'https://do4xy.de/Wavelog/assets/css/darkly_wide/bootstrap.min.css';
-$wavelogOverridesHref = 'https://do4xy.de/Wavelog/assets/css/darkly_wide/overrides.css';
-$allThemedBodies = [
-    $page->body,
-    $designOverviewPage->body,
-    $rcAfterFilterClamp->body,
-    $templatesNavPage->body,
-    $previewPageResp->body,
-    $confirm->body,
-    $confirmPreviewPageLogo->body,
-    $confirmErrorPage->body,
-    $operatorErrorPage->body,
-];
-$allHaveWavelogTheme = true;
-foreach ($allThemedBodies as $htmlBody) {
+// Dynamische Wavelog-Theme-Ermittlung, Cache, Theme-Wechsel und Offline-Fallback
+check(
+    WavelogTheme::normalizeBaseUrl('https://do4xy.de/Wavelog/index.php/user/login') === 'https://do4xy.de/Wavelog'
+    && WavelogTheme::normalizeBaseUrl('https://do4xy.de/Wavelog/api/') === 'https://do4xy.de/Wavelog'
+    && WavelogTheme::normalizeBaseUrl('') === WavelogTheme::DEFAULT_WAVELOG_URL,
+    'WavelogTheme::normalizeBaseUrl bereinigt Wavelog-Basis-URLs'
+);
+
+$themeClockNow = 1000;
+$themeClock = static function () use (&$themeClockNow): int {
+    return $themeClockNow;
+};
+$dynamicThemeHttp = new class implements HttpClient {
+    public string $activeTheme = 'darkly_wide';
+    public bool $includeGeneral = true;
+    public bool $offline = false;
+    public int $calls = 0;
+
+    public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
+    {
+        $this->calls++;
+        if ($this->offline) {
+            throw new \RuntimeException('Wavelog nicht erreichbar');
+        }
+        $html = '<link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/' . $this->activeTheme . '/bootstrap.min.css?v=42">';
+        if ($this->includeGeneral) {
+            $html .= '<link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/general.css?v=42">';
+        }
+        $html .= '<link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/' . $this->activeTheme . '/overrides.css?v=42">';
+        return new HttpResponse(200, $html);
+    }
+};
+
+$themeConfig = new Config(
+    wavelogUrl: 'https://do4xy.de/Wavelog',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'https://do4xy.de/qsl-mail',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: tempDir(),
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$themeStore = new Store($themeConfig->dataDir);
+$themeResolver = new WavelogTheme($themeStore, $themeConfig->wavelogUrl, $dynamicThemeHttp, 60, 15, $themeClock);
+$themeFakeWavelog = new FakeWavelog(qsos: [sampleQso()]);
+$themeApp = new Application($themeConfig, $themeFakeWavelog, new SmtpMailer($themeConfig, static function (array $m): void {}), static fn(): string => 'dl1abc@qrz.test', null, $themeStore, 3.0, $themeResolver);
+$themeApp->basePath = '/qsl-mail';
+$themeApp->assetBase = '/qsl-mail/public';
+
+// 1. Erstes Rendering erkennt darkly_wide und cached für 60s
+$tOp = $themeApp->handle('GET', '/');
+$tDesign = $themeApp->handle('GET', '/kartendesign', ['station_id' => '1']);
+$tRecv = $themeApp->handle('GET', '/erhaltene-karten', ['station_id' => '1']);
+$tTpl = $themeApp->handle('GET', '/vorlagen', ['station_id' => '1']);
+$tPrev = $themeApp->handle('GET', '/vorschau/42', ['station_id' => '1']);
+$tConf = $themeApp->handle('GET', '/bestaetigen/vorschau');
+$tConfErr = $themeApp->handle('GET', '/bestaetigen/ungueltig-theme');
+$expectedBs1 = 'https://do4xy.de/Wavelog/assets/css/darkly_wide/bootstrap.min.css';
+$expectedOv1 = 'https://do4xy.de/Wavelog/assets/css/darkly_wide/overrides.css';
+$allDynamicBodies = [$tOp->body, $tDesign->body, $tRecv->body, $tTpl->body, $tPrev->body, $tConf->body, $tConfErr->body];
+$allMatchedTheme1 = true;
+foreach ($allDynamicBodies as $htmlBody) {
     if (
-        !str_contains($htmlBody, $wavelogThemeHref)
-        || !str_contains($htmlBody, $wavelogOverridesHref)
+        !str_contains($htmlBody, $expectedBs1)
+        || !str_contains($htmlBody, $expectedOv1)
+        || !str_contains($htmlBody, 'JetBrainsMono-Regular.woff2')
     ) {
-        $allHaveWavelogTheme = false;
+        $allMatchedTheme1 = false;
         break;
     }
 }
-check($allHaveWavelogTheme, 'Alle Seiten nutzen das aktive Wavelog-Theme darkly_wide');
+check(
+    $allMatchedTheme1 && $dynamicThemeHttp->calls === 1,
+    'Alle 6 Seiten (inkl. Bestätigungsseite, Vorschau und Fehler) übernehmen das dynamisch ermittelte Theme und nutzen den kurzen Cache'
+);
+
+// 2. Theme-Wechsel in Wavelog nach Ablauf der 60s-Cache-TTL (ohne Deploy)
+$dynamicThemeHttp->activeTheme = 'cosmo_wide';
+$dynamicThemeHttp->includeGeneral = false;
+$themeClockNow += 61;
+$tAfterSwitch = $themeApp->handle('GET', '/');
+$tConfirmAfterSwitch = $themeApp->handle('GET', '/bestaetigen/vorschau');
+check(
+    $dynamicThemeHttp->calls === 2
+    && str_contains($tAfterSwitch->body, 'https://do4xy.de/Wavelog/assets/css/cosmo_wide/bootstrap.min.css')
+    && str_contains($tAfterSwitch->body, 'https://do4xy.de/Wavelog/assets/css/cosmo_wide/overrides.css')
+    && !str_contains($tAfterSwitch->body, 'darkly_wide')
+    && !str_contains($tAfterSwitch->body, 'JetBrainsMono-Regular.woff2')
+    && str_contains($tConfirmAfterSwitch->body, 'https://do4xy.de/Wavelog/assets/css/cosmo_wide/bootstrap.min.css'),
+    'Theme-Wechsel in Wavelog wird nach Ablauf des kurzen Caches ohne Deploy übernommen und bindet nur aktiv genutzte Fonts ein'
+);
+
+// 3. Offline-Fallback bei nicht erreichbarem Wavelog + Erholung nach 15s Fehler-TTL
+$dynamicThemeHttp->offline = true;
+$themeClockNow += 61;
+$tOffline = $themeApp->handle('GET', '/');
+$tOfflineConfirm = $themeApp->handle('GET', '/bestaetigen/ungueltig-offline');
+check(
+    $tOffline->status === 200
+    && $tOfflineConfirm->status === 200
+    && !str_contains($tOffline->body, '/assets/css/')
+    && str_contains($tOffline->body, 'href="/qsl-mail/public/static/app.css"')
+    && str_contains($tOfflineConfirm->body, 'href="/qsl-mail/public/static/app.css"'),
+    'Offline-Fallback liefert lesbare Seiten mit lokalem app.css ohne hängende Theme-Links'
+);
+
+$dynamicThemeHttp->offline = false;
+$dynamicThemeHttp->activeTheme = 'superhero_wide';
+$dynamicThemeHttp->includeGeneral = true;
+$themeClockNow += 16;
+$tRecovered = $themeApp->handle('GET', '/');
+check(
+    str_contains($tRecovered->body, 'https://do4xy.de/Wavelog/assets/css/superhero_wide/bootstrap.min.css')
+    && str_contains($tRecovered->body, 'https://do4xy.de/Wavelog/assets/css/superhero_wide/overrides.css')
+    && str_contains($tRecovered->body, 'JetBrainsMono-Regular.woff2'),
+    'Nach Erreichbarkeit von Wavelog wird das aktive Theme nach kurzer Fehler-TTL wieder übernommen'
+);
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

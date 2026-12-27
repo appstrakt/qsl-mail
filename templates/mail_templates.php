@@ -25,12 +25,10 @@ foreach ($variables as $item) {
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>E-Mail-Vorlagen · QSL-Mail</title>
-  <link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/darkly_wide/bootstrap.min.css">
-  <link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/darkly_wide/overrides.css">
-  <link rel="stylesheet" href="<?= $h($assetBase) ?>/static/app.css">
+<?php require __DIR__ . '/_theme_head.php'; ?>
 </head>
 <body>
-  <header>
+  <header class="navbar navbar-light bg-light qsl-header">
     <div class="header-bar">
       <div class="header-brand">
         <a class="brand-logo-link" href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">
@@ -54,7 +52,7 @@ foreach ($variables as $item) {
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
 
     <div class="template-layout">
-      <aside class="panel template-sidebar">
+      <aside class="panel card template-sidebar">
         <div class="sidebar-head">
           <h2>Vorlagen</h2>
           <a class="button" href="<?= $h($basePath) ?>/vorlagen?neu=1<?= $stationId > 0 ? '&amp;station_id=' . $h($stationId) : '' ?>">+ Neue Vorlage</a>
@@ -79,7 +77,7 @@ foreach ($variables as $item) {
       </aside>
 
       <div class="template-main">
-        <section class="panel">
+        <section class="panel card">
           <h2><?= $isNew ? 'Neue E-Mail-Vorlage anlegen' : 'Vorlage bearbeiten: ' . $h($editing['name'] ?? '') ?></h2>
           <form method="post" action="<?= $h($basePath) ?>/vorlagen/speichern" id="template-editor-form">
             <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
@@ -141,7 +139,7 @@ foreach ($variables as $item) {
           </form>
         </section>
 
-        <section class="panel" id="template-preview-panel">
+        <section class="panel card" id="template-preview-panel">
           <div class="sidebar-head">
             <h2>Live-Vorschau (Beispieldaten)</h2>
             <a class="button secondary" href="<?= $h($basePath) ?>/bestaetigen/vorschau<?= $h($stationQuery) ?>" target="_blank" rel="noopener">Bestätigungsseite ansehen</a>

@@ -29,6 +29,7 @@ final class Application
     private array $wavelogNameLookups = [];
     private bool $callbookFailed = false;
     private bool $lookupFailed = false;
+    private WavelogTheme $themeResolver;
 
     public function __construct(
         public Config $config,
@@ -38,8 +39,10 @@ final class Application
         ?callable $hamqthLookup = null,
         ?Store $store = null,
         private float $callbookBudgetSeconds = 3.0,
+        ?WavelogTheme $themeResolver = null,
     ) {
         $this->store = $store ?? new Store($config->dataDir);
+        $this->themeResolver = $themeResolver ?? new WavelogTheme($this->store, $config->wavelogUrl);
         if ($this->wavelog === null && $config->wavelogConfigured()) {
             $this->wavelog = new WavelogClient($config->wavelogUrl, $config->wavelogToken);
         }
@@ -1158,6 +1161,7 @@ final class Application
     {
         $context['basePath'] = $this->basePath;
         $context['assetBase'] = $this->assetBase;
+        $context['wavelogTheme'] = $this->themeResolver->resolve();
         extract($context, EXTR_SKIP);
         ob_start();
         require QSLMAIL_ROOT . '/templates/' . $name . '.php';

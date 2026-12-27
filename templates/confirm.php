@@ -30,9 +30,7 @@ $cardForHtml = !empty($record)
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><?= $previewMode ? $h($t['preview_prefix']) . ' · ' : '' ?><?= $h($t['page_title']) ?></title>
-  <link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/darkly_wide/bootstrap.min.css">
-  <link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/darkly_wide/overrides.css">
-  <link rel="stylesheet" href="<?= $h($assetBase) ?>/static/app.css">
+<?php require __DIR__ . '/_theme_head.php'; ?>
   <?php if ($langAuto && $langUrls !== []): ?>
   <script>
   (() => {
@@ -77,7 +75,7 @@ $cardForHtml = !empty($record)
   <?php endif; ?>
 </head>
 <body>
-  <header>
+  <header class="navbar navbar-light bg-light qsl-header">
     <div class="header-bar confirm-header-bar">
       <div class="header-brand">
         <img class="brand-logo" src="<?= $h($basePath) ?>/logo" alt="AppStrakt">
@@ -101,7 +99,7 @@ $cardForHtml = !empty($record)
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
 
     <?php if (!empty($record)): ?>
-    <section class="panel">
+    <section class="panel card">
       <p><?= $cardForHtml ?></p>
       <?php if ($previewMode && !empty($sample_fields) && is_array($sample_fields)): ?>
       <p class="muted" style="margin-top:-0.4rem;font-size:0.9rem;">

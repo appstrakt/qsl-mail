@@ -14,12 +14,10 @@ $cardUrl = $basePath . '/vorschau/' . (int) ($qso['id'] ?? 0) . '/karte?station_
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>QSL-Vorschau <?= $h($fields['to_radio'] ?? '') ?></title>
-  <link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/darkly_wide/bootstrap.min.css">
-  <link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/darkly_wide/overrides.css">
-  <link rel="stylesheet" href="<?= $h($assetBase) ?>/static/app.css">
+<?php require __DIR__ . '/_theme_head.php'; ?>
 </head>
 <body>
-  <header>
+  <header class="navbar navbar-light bg-light qsl-header">
     <div class="header-bar">
       <div class="header-brand">
         <a class="brand-logo-link" href="<?= $h($basePath) ?>/?station_id=<?= $h($station['id'] ?? 0) ?>">
@@ -33,7 +31,7 @@ $cardUrl = $basePath . '/vorschau/' . (int) ($qso['id'] ?? 0) . '/karte?station_
     </div>
   </header>
   <main class="preview-page">
-    <section class="panel">
+    <section class="panel card">
       <h2>Karte für <?= $h($fields['to_radio'] ?? '') ?></h2>
       <?php if (($fields['first_name'] ?? '') !== '' || ($fields['last_name'] ?? '') !== ''): ?>
       <p class="muted">

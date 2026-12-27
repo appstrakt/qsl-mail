@@ -13,12 +13,10 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Kartendesign · QSL-Mail</title>
-  <link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/darkly_wide/bootstrap.min.css">
-  <link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/darkly_wide/overrides.css">
-  <link rel="stylesheet" href="<?= $h($assetBase) ?>/static/app.css">
+<?php require __DIR__ . '/_theme_head.php'; ?>
 </head>
 <body>
-  <header>
+  <header class="navbar navbar-light bg-light qsl-header">
     <div class="header-bar">
       <div class="header-brand">
         <a class="brand-logo-link" href="<?= $h($basePath) ?>/<?= $h($navStationQuery) ?>">
@@ -42,7 +40,7 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
 
     <?php if (!empty($stations)): ?>
-    <section class="panel">
+    <section class="panel card">
       <form method="get" action="<?= $h($basePath) ?>/kartendesign" class="row">
         <label>Stationsprofil
           <select name="station_id" onchange="this.form.submit()">
@@ -58,7 +56,7 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
     </section>
 
     <?php if (!empty($station)): ?>
-    <section class="panel">
+    <section class="panel card">
       <h2>Kartendesign <?= $h($station['callsign'] ?? '') ?></h2>
       <p class="muted">
         <?= !empty($design_custom) ? 'Eigenes Design für dieses Stationsprofil.' : 'Vorgabe: DO4XY-Karte.' ?>
@@ -76,7 +74,7 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
     </section>
     <?php endif; ?>
     <?php else: ?>
-    <section class="panel">
+    <section class="panel card">
       <h2>Kartendesign</h2>
       <p class="muted">Keine Stationsprofile aus Wavelog geladen.</p>
     </section>

@@ -32,12 +32,10 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Erhaltene Karten · QSL-Mail</title>
-  <link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/darkly_wide/bootstrap.min.css">
-  <link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/darkly_wide/overrides.css">
-  <link rel="stylesheet" href="<?= $h($assetBase) ?>/static/app.css">
+<?php require __DIR__ . '/_theme_head.php'; ?>
 </head>
 <body>
-  <header>
+  <header class="navbar navbar-light bg-light qsl-header">
     <div class="header-bar">
       <div class="header-brand">
         <a class="brand-logo-link" href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">
@@ -60,7 +58,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
 
-    <section class="panel">
+    <section class="panel card">
       <h2>Erhaltene QSL-Karten</h2>
       <p class="muted">
         Hier erscheinen alle Kartenbilder, die Gegenstationen auf der Bestätigungsseite hochgeladen haben, zum Herunterladen und manuellen Einfügen in Wavelog.
