@@ -46,7 +46,8 @@ final class Store
                 qso_json TEXT NOT NULL,
                 template_id INTEGER,
                 status TEXT NOT NULL DEFAULT \'sent\',
-                error_message TEXT NOT NULL DEFAULT \'\'
+                error_message TEXT NOT NULL DEFAULT \'\',
+                wavelog_uploaded_at TEXT
             )'
         );
         $this->ensureColumn('sends', 'first_name', 'TEXT NOT NULL DEFAULT \'\'');
@@ -54,6 +55,7 @@ final class Store
         $this->ensureColumn('sends', 'template_id', 'INTEGER');
         $this->ensureColumn('sends', 'status', 'TEXT NOT NULL DEFAULT \'sent\'');
         $this->ensureColumn('sends', 'error_message', 'TEXT NOT NULL DEFAULT \'\'');
+        $this->ensureColumn('sends', 'wavelog_uploaded_at', 'TEXT');
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS callbook_lookups (
                 qso_id INTEGER PRIMARY KEY,
@@ -478,6 +480,33 @@ final class Store
         $stmt = $this->pdo->prepare('UPDATE sends SET uploaded_at = ?, upload_name = ? WHERE token = ?');
         $stmt->execute([gmdate('c'), $stored, $token]);
         return $path;
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function listUploadedCards(): array
+    {
+        $stmt = $this->pdo->query(
+            'SELECT * FROM sends
+             WHERE uploaded_at IS NOT NULL
+               AND uploaded_at != \'\'
+               AND upload_name IS NOT NULL
+               AND upload_name != \'\'
+             ORDER BY uploaded_at DESC, id DESC'
+        );
+        return $stmt ? $stmt->fetchAll(\PDO::FETCH_ASSOC) : [];
+    }
+
+    public function setWavelogUploaded(string $token, bool $uploaded): bool
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE sends
+             SET wavelog_uploaded_at = ?
+             WHERE token = ?
+               AND upload_name IS NOT NULL
+               AND upload_name != \'\''
+        );
+        $stmt->execute([$uploaded ? gmdate('c') : null, $token]);
+        return $stmt->rowCount() > 0;
     }
 
     public function cardBytes(string $cardName): string

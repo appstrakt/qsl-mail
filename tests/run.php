@@ -483,7 +483,7 @@ check(($sent[0]['to'] ?? '') === 'dl1abc@qrz.test', 'Mail geht an gefundene Adre
 check(str_contains($sent[0]['text'] ?? '', '/bestaetigen/'), 'Mail enthält Bestätigungslink');
 preg_match('#/bestaetigen/([A-Za-z0-9_-]+)#', $sent[0]['text'], $tokenMatch);
 $token = $tokenMatch[1] ?? '';
-check($fake->patches[0][0] === 42 && $fake->patches[0][1]['qsl_sent'] === 'Y' && $fake->patches[0][1]['qsl_sent_via'] === 'E' && !empty($fake->patches[0][1]['qslsdate']), 'PATCH qsl_sent nach Versand');
+check($fake->patches[0][0] === 42 && $fake->patches[0][1] === ['qsl_sent' => 'R'], 'PATCH setzt nur qsl_sent=R nach Versand bei gesetztem PSE QSL');
 
 $confirm = $app->handle('GET', '/bestaetigen/' . $token);
 check($confirm->status === 200 && str_contains($confirm->body, 'Empfang bestätigen'), 'Bestätigungsseite');
@@ -814,6 +814,14 @@ $optSendResp = $optReloadedApp->handle('POST', '/senden', [], [
     'comment' => ['101' => 'Direkt beim Versand geändert'],
 ]);
 check($optSendResp->status === 303 && count($optSent) === 1, 'Versand mit geänderten Kartenfeldern sendet E-Mail');
+check(
+    count($optFake->patches) === 1
+    && $optFake->patches[0][0] === 101
+    && ($optFake->patches[0][1]['qsl_sent'] ?? '') === 'Y'
+    && ($optFake->patches[0][1]['qsl_sent_via'] ?? '') === 'E'
+    && !empty($optFake->patches[0][1]['qslsdate']),
+    'Versand mit gesetztem TNX QSL patcht Wavelog als versendet (qsl_sent=Y, qsl_sent_via=E, qslsdate)'
+);
 $optAttachment = (string) ($optSent[0]['attachment'] ?? '');
 checkA6Png($optAttachment, true, 'E-Mail-Anhang mit geänderten Kartenfeldern');
 check(
@@ -1702,7 +1710,12 @@ check(
 );
 
 $shouldFailMail = false;
-$retryResp = $failApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['601']]);
+$retryResp = $failApp->handle('POST', '/senden', [], [
+    'station_id' => '1',
+    'qso_id' => ['601'],
+    'card_present' => ['601' => '1'],
+    'tnx_qsl' => ['601' => '1'],
+]);
 $sentRecord = $failApp->store->latestByQso(601);
 check(
     $retryResp->status === 303
@@ -1862,6 +1875,231 @@ check(
     && str_contains($paperDefaultPage->body, 'sendButton.disabled = count === 0')
     && str_contains($appCss, 'button:disabled'),
     'Senden-Button zeigt ausgewählte Kartenanzahl, startet bei (0) deaktiviert und aktualisiert sich dynamisch'
+);
+
+$patchMatrixDir = tempDir();
+$patchMatrixConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'https://do4xy.de/qsl-mail/',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: $patchMatrixDir,
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$makeMatrixQso = static function (int $id, string $call): array {
+    $qso = sampleQso();
+    $qso['id'] = $id;
+    $qso['call'] = $call;
+    $qso['email'] = strtolower($call) . '@example.org';
+    return $qso;
+};
+$patchMatrixFake = new FakeWavelog(
+    qsos: [
+        $makeMatrixQso(801, 'DL1PSE'),
+        $makeMatrixQso(802, 'DL2TNX'),
+        $makeMatrixQso(803, 'DL3BOTH'),
+        $makeMatrixQso(804, 'DL4NONE'),
+    ],
+);
+$patchMatrixApp = new Application(
+    $patchMatrixConfig,
+    $patchMatrixFake,
+    new SmtpMailer($patchMatrixConfig, static function (array $message): void {
+    }),
+);
+$patchMatrixResp = $patchMatrixApp->handle('POST', '/senden', [], [
+    'station_id' => '1',
+    'qso_id' => ['801', '802', '803', '804'],
+    'card_present' => ['801' => '1', '802' => '1', '803' => '1', '804' => '1'],
+    'pse_qsl' => ['801' => '1', '803' => '1'],
+    'tnx_qsl' => ['802' => '1', '803' => '1'],
+]);
+check($patchMatrixResp->status === 303 && count($patchMatrixFake->patches) === 4, 'Alle vier PSE/TNX-Kombinationen senden und patchen Wavelog');
+$patchesById = [];
+foreach ($patchMatrixFake->patches as [$patchedId, $patchedFields]) {
+    $patchesById[$patchedId] = $patchedFields;
+}
+check(
+    ($patchesById[801] ?? null) === ['qsl_sent' => 'R'],
+    'Nur PSE QSL aktiv setzt ausschließlich qsl_sent=R in Wavelog'
+);
+check(
+    ($patchesById[802]['qsl_sent'] ?? '') === 'Y'
+    && ($patchesById[802]['qsl_sent_via'] ?? '') === 'E'
+    && !empty($patchesById[802]['qslsdate']),
+    'Nur TNX QSL aktiv setzt qsl_sent=Y, qsl_sent_via=E und qslsdate'
+);
+check(
+    ($patchesById[803]['qsl_sent'] ?? '') === 'Y'
+    && ($patchesById[803]['qsl_sent_via'] ?? '') === 'E'
+    && !empty($patchesById[803]['qslsdate']),
+    'Sind PSE QSL und TNX QSL beide aktiv, hat TNX QSL Vorrang (qsl_sent=Y)'
+);
+check(
+    ($patchesById[804]['qsl_sent'] ?? '') === 'Y'
+    && ($patchesById[804]['qsl_sent_via'] ?? '') === 'E'
+    && !empty($patchesById[804]['qslsdate']),
+    'Sind weder PSE QSL noch TNX QSL aktiv, bleibt der bisherige Versandstatus (qsl_sent=Y) erhalten'
+);
+
+$recvDir = tempDir();
+$recvConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'https://do4xy.de/qsl-mail/',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: $recvDir,
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$recvQso1 = sampleQso();
+$recvQso1['id'] = 901;
+$recvQso1['call'] = 'DL1CARD';
+$recvQso1['qso_date'] = '2026-06-16 17:06:00';
+$recvQso1['email'] = 'dl1card@example.org';
+$recvQso2 = sampleQso();
+$recvQso2['id'] = 902;
+$recvQso2['call'] = 'DL2CARD';
+$recvQso2['qso_date'] = '2026-06-17 09:15:00';
+$recvQso2['email'] = 'dl2card@example.org';
+$recvQso3 = sampleQso();
+$recvQso3['id'] = 903;
+$recvQso3['call'] = 'DL3NOIMG';
+$recvQso3['email'] = 'dl3noimg@example.org';
+$recvFake = new FakeWavelog(qsos: [$recvQso1, $recvQso2, $recvQso3]);
+$recvApp = new Application(
+    $recvConfig,
+    $recvFake,
+    new SmtpMailer($recvConfig, static function (array $message): void {
+    }),
+);
+
+$recvNavOperator = $recvApp->handle('GET', '/', ['station_id' => '1']);
+$recvNavTemplates = $recvApp->handle('GET', '/vorlagen', ['station_id' => '1']);
+check(
+    str_contains($recvNavOperator->body, 'href="/erhaltene-karten?station_id=1"')
+    && str_contains($recvNavOperator->body, 'Erhaltene Karten')
+    && str_contains($recvNavTemplates->body, 'href="/erhaltene-karten?station_id=1"'),
+    'Kopfzeilen-Navigation auf Übersicht und Vorlagen verlinkt auf /erhaltene-karten'
+);
+
+$recvEmpty = $recvApp->handle('GET', '/erhaltene-karten', ['station_id' => '1']);
+check(
+    $recvEmpty->status === 200
+    && str_contains($recvEmpty->body, 'noch keine QSL-Karten hochgeladen'),
+    'Ansicht /erhaltene-karten zeigt Leerhinweis ohne hochgeladene Karten'
+);
+
+$recvApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['901', '902', '903']]);
+$recvToken1 = (string) ($recvApp->store->latestByQso(901)['token'] ?? '');
+$recvToken2 = (string) ($recvApp->store->latestByQso(902)['token'] ?? '');
+$recvToken3 = (string) ($recvApp->store->latestByQso(903)['token'] ?? '');
+
+$recvFile1 = tempnam(sys_get_temp_dir(), 'qsl-recv-1');
+$recvFile2 = tempnam(sys_get_temp_dir(), 'qsl-recv-2');
+file_put_contents($recvFile1, pngBytes(120, 80));
+file_put_contents($recvFile2, pngBytes(120, 80));
+
+$recvApp->handle('POST', '/bestaetigen/' . $recvToken1, [], [], [
+    'card' => [
+        'name' => 'dl1card.png',
+        'type' => 'image/png',
+        'tmp_name' => $recvFile1,
+        'error' => UPLOAD_ERR_OK,
+        'size' => filesize($recvFile1),
+    ],
+]);
+$recvApp->handle('POST', '/bestaetigen/' . $recvToken2, [], [], [
+    'card' => [
+        'name' => 'dl2card.png',
+        'type' => 'image/png',
+        'tmp_name' => $recvFile2,
+        'error' => UPLOAD_ERR_OK,
+        'size' => filesize($recvFile2),
+    ],
+]);
+$recvApp->handle('POST', '/bestaetigen/' . $recvToken3);
+@unlink($recvFile1);
+@unlink($recvFile2);
+
+$recvPage = $recvApp->handle('GET', '/erhaltene-karten', ['station_id' => '1']);
+check(
+    $recvPage->status === 200
+    && str_contains($recvPage->body, 'DL1CARD')
+    && str_contains($recvPage->body, '2026-06-16')
+    && str_contains($recvPage->body, 'DL2CARD')
+    && str_contains($recvPage->body, '2026-06-17')
+    && !str_contains($recvPage->body, 'DL3NOIMG')
+    && str_contains($recvPage->body, '/uploads/' . $recvToken1 . '?download=1')
+    && str_contains($recvPage->body, 'download="qsl-DL1CARD-2026-06-16.png"')
+    && str_contains($recvPage->body, 'In Wavelog hochgeladen')
+    && str_contains($recvPage->body, '<strong id="received-open-count">2</strong>'),
+    'Ansicht /erhaltene-karten listet hochgeladene Karten mit Rufzeichen, Datum, Download-Link und Wavelog-Kontrollbox'
+);
+
+$recvDownload = $recvApp->handle('GET', '/uploads/' . $recvToken1, ['download' => '1']);
+check(
+    $recvDownload->status === 200
+    && ($recvDownload->headers['Content-Type'] ?? '') === 'image/png'
+    && ($recvDownload->headers['Content-Disposition'] ?? '') === 'attachment; filename="qsl-DL1CARD-2026-06-16.png"',
+    'Download-Link liefert erhaltenes Kartenbild als Dateianhang mit Rufzeichen und Datum'
+);
+$recvInline = $recvApp->handle('GET', '/uploads/' . $recvToken1);
+check(
+    $recvInline->status === 200
+    && !isset($recvInline->headers['Content-Disposition']),
+    'Inline-Ansicht /uploads/{token} bleibt ohne Download-Header abrufbar'
+);
+
+$recvAjaxOn = $recvApp->handle('POST', '/erhaltene-karten/status', [], [
+    'token' => $recvToken1,
+    'wavelog_uploaded' => '1',
+    'ajax' => '1',
+]);
+check(
+    $recvAjaxOn->status === 200
+    && str_contains($recvAjaxOn->body, '"ok":true')
+    && str_contains($recvAjaxOn->body, '"wavelog_uploaded":true'),
+    'AJAX-Toggle speichert Status In Wavelog hochgeladen als JSON'
+);
+
+$recvReloadedApp = new Application(
+    $recvConfig,
+    $recvFake,
+    new SmtpMailer($recvConfig, static function (array $message): void {
+    }),
+);
+$recvReloadedPage = $recvReloadedApp->handle('GET', '/erhaltene-karten', ['station_id' => '1']);
+$recvStored1 = $recvReloadedApp->store->getByToken($recvToken1);
+check(
+    !empty($recvStored1['wavelog_uploaded_at'])
+    && str_contains($recvReloadedPage->body, 'name="wavelog_uploaded" value="1" checked')
+    && str_contains($recvReloadedPage->body, '<strong id="received-open-count">1</strong>'),
+    'Status In Wavelog hochgeladen bleibt nach Neuladen in SQLite erhalten'
+);
+
+$recvFormOff = $recvReloadedApp->handle('POST', '/erhaltene-karten/status', [], [
+    'token' => $recvToken1,
+    'station_id' => '1',
+]);
+$recvStored1Off = $recvReloadedApp->store->getByToken($recvToken1);
+check(
+    $recvFormOff->status === 303
+    && str_contains((string) ($recvFormOff->headers['Location'] ?? ''), '/erhaltene-karten?')
+    && empty($recvStored1Off['wavelog_uploaded_at']),
+    'Abhaken über Formular-POST setzt wavelog_uploaded_at zurück und leitet auf /erhaltene-karten um'
+);
+
+$recvAjaxMissing = $recvReloadedApp->handle('POST', '/erhaltene-karten/status', [], [
+    'token' => 'unbekannt',
+    'wavelog_uploaded' => '1',
+    'ajax' => '1',
+]);
+check(
+    $recvAjaxMissing->status === 404
+    && str_contains($recvAjaxMissing->body, '"ok":false'),
+    'Unbekannter Token liefert 404 beim Speichern des Wavelog-Upload-Status'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

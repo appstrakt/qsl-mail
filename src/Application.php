@@ -99,6 +99,12 @@ final class Application
             if ($method === 'POST' && $path === '/vorlagen/loeschen') {
                 return $this->deleteMailTemplate($post);
             }
+            if ($method === 'GET' && $path === '/erhaltene-karten') {
+                return $this->receivedCardsPage($query);
+            }
+            if ($method === 'POST' && $path === '/erhaltene-karten/status') {
+                return $this->updateReceivedCardStatus($post);
+            }
             if ($method === 'POST' && $path === '/senden') {
                 return $this->sendCards($post);
             }
@@ -121,7 +127,7 @@ final class Application
                 return $this->confirmReceipt($match[1], $query, $post, $files, $effectiveAcceptLanguage);
             }
             if ($method === 'GET' && preg_match('#^/uploads/([^/]+)$#', $path, $match)) {
-                return $this->showUpload($match[1]);
+                return $this->showUpload($match[1], self::toBool($query['download'] ?? false));
             }
             if ($method === 'GET' && $path === '/static/app.css') {
                 $css = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css');
@@ -554,11 +560,7 @@ final class Application
                 $this->mailer?->send($message);
                 $this->store->markSent($recordToken);
                 $mailSent = true;
-                $client->patchQso((int) $qso['id'], [
-                    'qsl_sent' => 'Y',
-                    'qsl_sent_via' => 'E',
-                    'qslsdate' => date('Y-m-d'),
-                ]);
+                $client->patchQso((int) $qso['id'], self::wavelogSendPatch($fields));
                 $sent++;
             } catch (\Throwable $exc) {
                 if ($recordToken !== null && !$mailSent) {
@@ -769,7 +771,137 @@ final class Application
         return is_file($path) && Cards::isPortrait($path);
     }
 
-    private function showUpload(string $token): Response
+    /** @return array<string, string> */
+    private static function wavelogSendPatch(array $fields, ?string $today = null): array
+    {
+        $pseQsl = !empty($fields['pse_qsl']);
+        $tnxQsl = !empty($fields['tnx_qsl']);
+        if ($pseQsl && !$tnxQsl) {
+            return ['qsl_sent' => 'R'];
+        }
+        return [
+            'qsl_sent' => 'Y',
+            'qsl_sent_via' => 'E',
+            'qslsdate' => $today ?? date('Y-m-d'),
+        ];
+    }
+
+    private function receivedCardsPage(array $query): Response
+    {
+        $stationId = (int) ($query['station_id'] ?? 0);
+        $notice = isset($query['notice']) ? (string) $query['notice'] : null;
+        $error = isset($query['error']) ? (string) $query['error'] : null;
+        $records = $this->store->listUploadedCards();
+        $cards = [];
+        $openCount = 0;
+        foreach ($records as $record) {
+            $uploadName = (string) ($record['upload_name'] ?? '');
+            if ($uploadName === '') {
+                continue;
+            }
+            $path = $this->store->uploadPath($uploadName);
+            $suffix = strtolower(pathinfo($uploadName, PATHINFO_EXTENSION));
+            $qso = json_decode((string) ($record['qso_json'] ?? ''), true);
+            $qso = is_array($qso) ? $qso : [];
+            [$qsoDate, $qsoTime] = Mapping::parseQsoDatetime($qso['qso_date'] ?? '');
+            $mode = strtoupper(Mapping::text($qso['submode'] ?? '') ?: Mapping::text($qso['mode'] ?? ''));
+            $bandMhz = Mapping::formatBandMhz($qso['freq'] ?? '', $qso['band'] ?? '');
+            $uploadedAt = (string) ($record['uploaded_at'] ?? '');
+            $uploadedDate = strlen($uploadedAt) >= 10 ? substr($uploadedAt, 0, 10) : $uploadedAt;
+            $wavelogUploaded = !empty($record['wavelog_uploaded_at']);
+            if (!$wavelogUploaded) {
+                $openCount++;
+            }
+            $cards[] = [
+                'token' => (string) ($record['token'] ?? ''),
+                'qso_id' => (int) ($record['qso_id'] ?? 0),
+                'station_id' => (int) ($record['station_id'] ?? 0),
+                'callsign' => (string) ($record['callsign'] ?? ''),
+                'first_name' => (string) ($record['first_name'] ?? ''),
+                'last_name' => (string) ($record['last_name'] ?? ''),
+                'qso_date' => $qsoDate,
+                'qso_time' => $qsoTime,
+                'band_mhz' => $bandMhz,
+                'mode' => $mode,
+                'uploaded_at' => $uploadedAt,
+                'uploaded_date' => $uploadedDate,
+                'upload_name' => $uploadName,
+                'file_exists' => is_file($path),
+                'download_filename' => self::uploadDownloadFilename($record, $suffix),
+                'wavelog_uploaded' => $wavelogUploaded,
+                'wavelog_uploaded_at' => (string) ($record['wavelog_uploaded_at'] ?? ''),
+            ];
+        }
+        return Response::html($this->render('received_cards', [
+            'station_id' => $stationId,
+            'cards' => $cards,
+            'open_count' => $openCount,
+            'notice' => $notice,
+            'error' => $error,
+        ]));
+    }
+
+    private function updateReceivedCardStatus(array $post): Response
+    {
+        $token = trim((string) ($post['token'] ?? ''));
+        $uploaded = self::toBool($post['wavelog_uploaded'] ?? false);
+        $stationId = (int) ($post['station_id'] ?? 0);
+        $ajax = self::toBool($post['ajax'] ?? false);
+        $updated = $token !== '' && $this->store->setWavelogUploaded($token, $uploaded);
+        if ($ajax) {
+            if (!$updated) {
+                return Response::bytes(
+                    json_encode(['ok' => false, 'error' => 'Karte nicht gefunden'], JSON_THROW_ON_ERROR),
+                    'application/json; charset=UTF-8',
+                    404
+                );
+            }
+            return Response::bytes(
+                json_encode(['ok' => true, 'token' => $token, 'wavelog_uploaded' => $uploaded], JSON_THROW_ON_ERROR),
+                'application/json; charset=UTF-8'
+            );
+        }
+        $params = [];
+        if ($stationId > 0) {
+            $params['station_id'] = (string) $stationId;
+        }
+        if ($updated) {
+            $params['notice'] = 'Status gespeichert';
+        } else {
+            $params['error'] = 'Karte nicht gefunden';
+        }
+        return Response::redirect($this->localUrl('/erhaltene-karten?' . http_build_query($params)));
+    }
+
+    private static function uploadDownloadFilename(array $record, string $suffix): string
+    {
+        $call = strtoupper(trim((string) ($record['callsign'] ?? '')));
+        $safeCall = trim((string) preg_replace('/[^A-Za-z0-9_-]+/', '_', $call), '_');
+        $qso = json_decode((string) ($record['qso_json'] ?? ''), true);
+        $date = '';
+        if (is_array($qso) && !empty($qso['qso_date'])) {
+            [$date] = Mapping::parseQsoDatetime($qso['qso_date']);
+        }
+        if ($date === '') {
+            $uploadedAt = (string) ($record['uploaded_at'] ?? '');
+            $date = strlen($uploadedAt) >= 10 ? substr($uploadedAt, 0, 10) : '';
+        }
+        $safeDate = trim((string) preg_replace('/[^0-9-]+/', '', $date), '-');
+        $ext = (string) preg_replace('/[^a-z0-9]+/', '', strtolower($suffix));
+        if ($ext === '') {
+            $ext = 'png';
+        }
+        $parts = ['qsl'];
+        if ($safeCall !== '') {
+            $parts[] = $safeCall;
+        }
+        if ($safeDate !== '') {
+            $parts[] = $safeDate;
+        }
+        return implode('-', $parts) . '.' . $ext;
+    }
+
+    private function showUpload(string $token, bool $download = false): Response
     {
         $record = $this->store->getByToken($token);
         if ($record === null || empty($record['upload_name'])) {
@@ -786,7 +918,11 @@ final class Application
             'jpeg' => 'image/jpeg',
             'webp' => 'image/webp',
         ];
-        return Response::bytes((string) file_get_contents($path), $media[$suffix] ?? 'application/octet-stream');
+        $headers = ['Content-Type' => $media[$suffix] ?? 'application/octet-stream'];
+        if ($download) {
+            $headers['Content-Disposition'] = 'attachment; filename="' . self::uploadDownloadFilename($record, $suffix) . '"';
+        }
+        return new Response(200, (string) file_get_contents($path), $headers);
     }
 
     private function requireWavelog(): WavelogApi

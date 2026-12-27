@@ -36,6 +36,7 @@ foreach ($variables as $item) {
       </div>
       <nav class="top-nav" aria-label="Hauptnavigation">
         <a href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">Übersicht</a>
+        <a href="<?= $h($basePath) ?>/erhaltene-karten<?= $h($stationQuery) ?>">Erhaltene Karten</a>
         <a href="<?= $h($basePath) ?>/vorlagen<?= $h($stationQuery) ?>" class="active">E-Mail-Vorlagen</a>
       </nav>
     </div>

@@ -269,6 +269,22 @@ th { color: var(--muted); font-weight: 600; white-space: nowrap; }
   line-height: 1.55;
 }
 .mail-preview-html { font-size: 0.94rem; line-height: 1.55; }
+.received-thumb {
+  display: block;
+  width: 96px;
+  max-height: 68px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #f8f6f0;
+}
+.received-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+tr.is-uploaded { background: #f6faf7; }
 footer.note { color: var(--muted); font-size: 0.85rem; margin-top: 1rem; }
 
 @media print {

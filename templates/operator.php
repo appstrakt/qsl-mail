@@ -23,6 +23,7 @@ $assetBase = (string) ($assetBase ?? '');
       <nav class="top-nav" aria-label="Hauptnavigation">
         <?php $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'] : ''; ?>
         <a href="<?= $h($basePath) ?>/<?= $h($navStationQuery) ?>" class="active">Übersicht</a>
+        <a href="<?= $h($basePath) ?>/erhaltene-karten<?= $h($navStationQuery) ?>">Erhaltene Karten</a>
         <a href="<?= $h($basePath) ?>/vorlagen<?= $h($navStationQuery) ?>">E-Mail-Vorlagen</a>
       </nav>
     </div>
