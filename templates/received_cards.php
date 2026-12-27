@@ -51,6 +51,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
         <a href="<?= $h($basePath) ?>/erhaltene-karten<?= $h($stationQuery) ?>" class="active">Erhaltene Karten</a>
         <a href="<?= $h($basePath) ?>/vorlagen<?= $h($stationQuery) ?>">E-Mail-Vorlagen</a>
         <a href="<?= $h($basePath) ?>/kartendesign<?= $h($stationQuery) ?>">Kartendesign</a>
+        <a href="<?= $h($basePath) ?>/protokoll<?= $h($stationQuery) ?>">Protokoll</a>
       </nav>
     </div>
   </header>

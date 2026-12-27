@@ -18,6 +18,7 @@ final class FakeWavelog implements WavelogApi
     /** @var array<string, array{first_name:string,last_name:string,transient_error?:bool}> */
     public array $callsignLookups = [];
     public int $lookupCalls = 0;
+    public ?string $failNextPatchError = null;
 
     public function __construct(?array $stations = null, array $qsos = [], bool $supported = true, array $confirmations = [], array $callsignLookups = [])
     {
@@ -141,6 +142,11 @@ final class FakeWavelog implements WavelogApi
 
     public function patchQso(int $qsoId, array $fields): array
     {
+        if ($this->failNextPatchError !== null) {
+            $err = $this->failNextPatchError;
+            $this->failNextPatchError = null;
+            throw new WavelogError($err, 502);
+        }
         $this->patches[] = [$qsoId, $fields];
         $this->qsos[$qsoId] = array_merge($this->qsos[$qsoId], $fields);
         return $this->qsos[$qsoId];

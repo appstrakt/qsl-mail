@@ -2406,13 +2406,17 @@ $extractTopNav = static function (string $html): array {
     preg_match_all('/<a\b[^>]*>(.*?)<\/a>/s', $navMatch[1], $linkMatches);
     return array_map(static fn(string $label): string => trim(strip_tags($label)), $linkMatches[1] ?? []);
 };
-$expectedNavOrder = ['Übersicht', 'Erhaltene Karten', 'E-Mail-Vorlagen', 'Kartendesign'];
+$expectedNavOrder = ['Übersicht', 'Erhaltene Karten', 'E-Mail-Vorlagen', 'Kartendesign', 'Protokoll'];
+$protocolNavPage = $pageReloadedApp->handle('GET', '/protokoll', ['station_id' => '1']);
 check(
-    $extractTopNav($opStill50->body) === $expectedNavOrder
+    $protocolNavPage->status === 200
+    && str_contains($protocolNavPage->body, 'href="/protokoll?station_id=1" class="active">Protokoll</a>')
+    && $extractTopNav($opStill50->body) === $expectedNavOrder
     && $extractTopNav($rcAfterFilterClamp->body) === $expectedNavOrder
     && $extractTopNav($templatesNavPage->body) === $expectedNavOrder
-    && $extractTopNav($designPage->body) === $expectedNavOrder,
-    'Top-Navigation zeigt auf allen vier Betreiberseiten die Reihenfolge Übersicht, Erhaltene Karten, E-Mail-Vorlagen, Kartendesign'
+    && $extractTopNav($designPage->body) === $expectedNavOrder
+    && $extractTopNav($protocolNavPage->body) === $expectedNavOrder,
+    'Top-Navigation zeigt auf allen fünf Betreiberseiten die Reihenfolge Übersicht, Erhaltene Karten, E-Mail-Vorlagen, Kartendesign, Protokoll'
 );
 
 $designUploadTmp = tempnam(sys_get_temp_dir(), 'qsl-design-page');
@@ -2549,12 +2553,13 @@ $tOp = $themeApp->handle('GET', '/');
 $tDesign = $themeApp->handle('GET', '/kartendesign', ['station_id' => '1']);
 $tRecv = $themeApp->handle('GET', '/erhaltene-karten', ['station_id' => '1']);
 $tTpl = $themeApp->handle('GET', '/vorlagen', ['station_id' => '1']);
+$tProto = $themeApp->handle('GET', '/protokoll', ['station_id' => '1']);
 $tPrev = $themeApp->handle('GET', '/vorschau/42', ['station_id' => '1']);
 $tConf = $themeApp->handle('GET', '/bestaetigen/vorschau');
 $tConfErr = $themeApp->handle('GET', '/bestaetigen/ungueltig-theme');
 $expectedBs1 = 'https://do4xy.de/Wavelog/assets/css/darkly_wide/bootstrap.min.css';
 $expectedOv1 = 'https://do4xy.de/Wavelog/assets/css/darkly_wide/overrides.css';
-$allDynamicBodies = [$tOp->body, $tDesign->body, $tRecv->body, $tTpl->body, $tPrev->body, $tConf->body, $tConfErr->body];
+$allDynamicBodies = [$tOp->body, $tDesign->body, $tRecv->body, $tTpl->body, $tProto->body, $tPrev->body, $tConf->body, $tConfErr->body];
 $allMatchedTheme1 = true;
 foreach ($allDynamicBodies as $htmlBody) {
     if (
@@ -2611,6 +2616,168 @@ check(
     && str_contains($tRecovered->body, 'https://do4xy.de/Wavelog/assets/css/superhero_wide/overrides.css')
     && str_contains($tRecovered->body, 'JetBrainsMono-Regular.woff2'),
     'Nach Erreichbarkeit von Wavelog wird das aktive Theme nach kurzer Fehler-TTL wieder übernommen'
+);
+
+// Protokollierung: Versand, Antwort, Wavelog-Bestätigung, Fehlerfälle, Migration & /protokoll
+$migDir = tempDir();
+$legacyPdo = new \PDO('sqlite:' . $migDir . '/qslmail.db');
+$legacyPdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+$legacyPdo->exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)');
+$legacyPdo->exec("INSERT INTO settings (key, value, updated_at) VALUES ('legacy_key', 'keep', '2026-01-01T00:00:00+00:00')");
+$legacyPdo = null;
+$migratedStore = new Store($migDir);
+$migratedStore->logEvent(Store::EVENT_CARD_SENT, 101, 1, 'DL1MIG', '2026-01-01 10:00 UTC · 14 MHz · SSB', 'QSL-Karte per E-Mail verschickt');
+check(
+    $migratedStore->getSetting('legacy_key') === 'keep'
+    && count($migratedStore->listEventLogs()) === 1,
+    'Bestehende SQLite-Datenbank wird automatisch um event_log migriert ohne Altbestand zu verlieren'
+);
+
+$logQso1 = sampleQso();
+$logQso1['id'] = 701;
+$logQso1['call'] = 'DL7LOG';
+$logQso1['email'] = 'secret-mail-701@example.org';
+$logQso2 = sampleQso();
+$logQso2['id'] = 702;
+$logQso2['call'] = 'DK2FAIL';
+$logQso2['email'] = 'secret-mail-702@example.org';
+$logConfig = new Config(
+    wavelogUrl: 'http://wavelog.test',
+    wavelogToken: 'wl2_supersecret_token_xyz',
+    publicBaseUrl: 'https://do4xy.de/qsl-mail',
+    smtpHost: 'smtp.test',
+    smtpPassword: 'smtp_secret_password_xyz',
+    smtpFrom: 'qsl@example.org',
+    dataDir: tempDir(),
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+);
+$logFake = new FakeWavelog(qsos: [$logQso1, $logQso2]);
+$logFailNextMail = true;
+$logSentMessages = [];
+$logApp = new Application(
+    $logConfig,
+    $logFake,
+    new SmtpMailer($logConfig, static function (array $message) use (&$logFailNextMail, &$logSentMessages): void {
+        if ($logFailNextMail) {
+            throw new \RuntimeException('SMTP-Verbindung abgelehnt');
+        }
+        $logSentMessages[] = $message;
+    }),
+);
+
+// 1. Fehlgeschlagener Versand darf nicht als verschickt protokolliert werden
+$logApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['702']]);
+check(
+    $logApp->store->listEventLogs() === [],
+    'Fehlgeschlagener Versand erzeugt keinen card_sent-Protokolleintrag'
+);
+
+// 2. Erfolgreicher Versand protokolliert card_sent ohne Token/Link/E-Mail/Secrets
+$logFailNextMail = false;
+$logApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['701']]);
+$logRecord1 = $logApp->store->latestByQso(701);
+$logToken1 = (string) ($logRecord1['token'] ?? '');
+$eventsAfterSend = $logApp->store->listEventLogs();
+check(
+    count($eventsAfterSend) === 1
+    && $eventsAfterSend[0]['event_type'] === Store::EVENT_CARD_SENT
+    && $eventsAfterSend[0]['qso_id'] === 701
+    && $eventsAfterSend[0]['callsign'] === 'DL7LOG'
+    && $eventsAfterSend[0]['created_at'] !== ''
+    && !str_contains(json_encode($eventsAfterSend), $logToken1)
+    && !str_contains(json_encode($eventsAfterSend), '/bestaetigen/')
+    && !str_contains(json_encode($eventsAfterSend), 'secret-mail-701@example.org')
+    && !str_contains(json_encode($eventsAfterSend), 'wl2_supersecret_token_xyz')
+    && !str_contains(json_encode($eventsAfterSend), 'smtp_secret_password_xyz'),
+    'Erfolgreicher Versand wird mit UTC-Zeitpunkt, Rufzeichen und QSO-Bezug ohne Secrets/Tokens protokolliert'
+);
+
+// 3. Ungültiger Upload darf weder Antwort noch Wavelog-Bestätigung protokollieren
+$badLogUpload = tempnam(sys_get_temp_dir(), 'qsl-log-bad');
+file_put_contents($badLogUpload, 'kein-bild-inhalt');
+$logApp->handle('POST', '/bestaetigen/' . $logToken1, [], [], [
+    'card' => [
+        'name' => 'kaputt.txt',
+        'type' => 'text/plain',
+        'tmp_name' => $badLogUpload,
+        'error' => UPLOAD_ERR_OK,
+        'size' => filesize($badLogUpload),
+    ],
+]);
+@unlink($badLogUpload);
+check(
+    count($logApp->store->listEventLogs()) === 1,
+    'Ungültiger Upload erzeugt keinen Protokolleintrag für Antwort oder Wavelog-Bestätigung'
+);
+
+// 4. Fehlgeschlagener Wavelog-PATCH darf nicht als in Wavelog bestätigt gelten
+$logFake->failNextPatchError = 'Wavelog 502 Bad Gateway';
+$logApp->handle('POST', '/bestaetigen/' . $logToken1);
+$eventsAfterFailedPatch = $logApp->store->listEventLogs();
+check(
+    count($eventsAfterFailedPatch) === 2
+    && $eventsAfterFailedPatch[0]['event_type'] === Store::EVENT_REPLY_RECEIVED
+    && $eventsAfterFailedPatch[1]['event_type'] === Store::EVENT_CARD_SENT
+    && $logApp->store->listEventLogs(Store::EVENT_WAVELOG_CONFIRMED) === [],
+    'Fehlgeschlagener Wavelog-PATCH protokolliert kein wavelog_confirmed, hält aber die eingegangene Antwort fest'
+);
+
+// 5. Erfolgreiche Bestätigung mit Karten-Upload + erfolgreichem Wavelog-PATCH (qsl_rcvd=Y)
+$goodLogUpload = tempnam(sys_get_temp_dir(), 'qsl-log-good');
+file_put_contents($goodLogUpload, pngBytes(120, 80));
+$logApp->handle('POST', '/bestaetigen/' . $logToken1, [], [], [
+    'card' => [
+        'name' => 'dl7log-card.png',
+        'type' => 'image/png',
+        'tmp_name' => $goodLogUpload,
+        'error' => UPLOAD_ERR_OK,
+        'size' => filesize($goodLogUpload),
+    ],
+]);
+@unlink($goodLogUpload);
+$eventsAfterConfirm = $logApp->store->listEventLogs();
+check(
+    count($eventsAfterConfirm) === 4
+    && $eventsAfterConfirm[0]['event_type'] === Store::EVENT_WAVELOG_CONFIRMED
+    && $eventsAfterConfirm[1]['event_type'] === Store::EVENT_REPLY_RECEIVED
+    && $eventsAfterConfirm[2]['event_type'] === Store::EVENT_REPLY_RECEIVED
+    && $eventsAfterConfirm[3]['event_type'] === Store::EVENT_CARD_SENT
+    && $eventsAfterConfirm[0]['id'] > $eventsAfterConfirm[1]['id']
+    && $eventsAfterConfirm[1]['id'] > $eventsAfterConfirm[3]['id'],
+    'Erfolgreicher Wavelog-PATCH protokolliert wavelog_confirmed und liefert neueste Einträge zuerst'
+);
+
+// 6. Zweiter leerer Klick auf bereits bestätigter Karte erzeugt keine Duplikate
+$logApp->handle('POST', '/bestaetigen/' . $logToken1);
+check(
+    count($logApp->store->listEventLogs()) === 4,
+    'Wiederholtes Absenden ohne neuen Upload auf bereits bestätigter Karte erzeugt keine doppelten Protokolleinträge'
+);
+
+// 7. Protokollseite /protokoll zeigt UTC-Zeiten, neueste zuerst, Filter und keine Secrets/Tokens
+$protoPage = $logApp->handle('GET', '/protokoll', ['station_id' => '1']);
+$posWavelog = strpos($protoPage->body, 'In Wavelog bestätigt</span>');
+$posReply = strpos($protoPage->body, 'Antwort eingegangen</span>');
+$posSent = strpos($protoPage->body, 'Karte verschickt</span>');
+$protoFiltered = $logApp->handle('GET', '/protokoll', ['station_id' => '1', 'event' => Store::EVENT_WAVELOG_CONFIRMED]);
+check(
+    $protoPage->status === 200
+    && str_contains($protoPage->body, 'Zeitpunkt (UTC)')
+    && (bool) preg_match('/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC/', $protoPage->body)
+    && $posWavelog !== false && $posReply !== false && $posSent !== false
+    && $posWavelog < $posReply && $posReply < $posSent
+    && str_contains($protoPage->body, 'DL7LOG')
+    && str_contains($protoPage->body, 'QSO #701')
+    && str_contains($protoPage->body, '<img class="brand-logo" src="/logo" alt="AppStrakt">')
+    && !str_contains($protoPage->body, $logToken1)
+    && !str_contains($protoPage->body, '/bestaetigen/')
+    && !str_contains($protoPage->body, 'secret-mail-701@example.org')
+    && !str_contains($protoPage->body, 'wl2_supersecret_token_xyz')
+    && !str_contains($protoPage->body, 'smtp_secret_password_xyz')
+    && $protoFiltered->status === 200
+    && str_contains($protoFiltered->body, 'In Wavelog bestätigt</span>')
+    && !str_contains($protoFiltered->body, 'Karte verschickt</span>'),
+    'Protokollseite /protokoll zeigt neueste Einträge zuerst in UTC, unterstützt Filterung und gibt keine Tokens/Secrets aus'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

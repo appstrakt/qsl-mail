@@ -10,6 +10,7 @@ final class Application
     private const SETTING_HIDE_WAVELOG_UPLOADED = 'hide_wavelog_uploaded';
     private const SETTING_OPERATOR_PER_PAGE = 'operator_per_page';
     private const SETTING_RECEIVED_PER_PAGE = 'received_cards_per_page';
+    private const SETTING_PROTOCOL_PER_PAGE = 'protocol_per_page';
     private const SETTING_SELECTED_TEMPLATE = 'selected_mail_template_id';
     public const ALLOWED_PAGE_SIZES = [10, 20, 50, 100];
     public const DEFAULT_PAGE_SIZE = 20;
@@ -118,6 +119,9 @@ final class Application
             }
             if ($method === 'POST' && $path === '/erhaltene-karten/aktion') {
                 return $this->receivedCardsBulkAction($post);
+            }
+            if ($method === 'GET' && $path === '/protokoll') {
+                return $this->protocolPage($query);
             }
             if ($method === 'POST' && $path === '/senden') {
                 return $this->sendCards($post);
@@ -657,6 +661,14 @@ final class Application
                 $this->mailer?->send($message);
                 $this->store->markSent($recordToken);
                 $mailSent = true;
+                $this->store->logEvent(
+                    Store::EVENT_CARD_SENT,
+                    (int) $qso['id'],
+                    $stationId,
+                    $call,
+                    self::qsoSummaryFromArray($qso),
+                    'QSL-Karte per E-Mail verschickt',
+                );
                 $client->patchQso((int) $qso['id'], self::wavelogSendPatch($fields));
                 $sent++;
             } catch (\Throwable $exc) {
@@ -817,13 +829,30 @@ final class Application
         $error = null;
         $notice = null;
         try {
+            $uploaded = false;
             $card = $files['card'] ?? null;
             if (is_array($card) && ($card['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK && ($card['name'] ?? '') !== '') {
                 $content = (string) file_get_contents($card['tmp_name']);
                 $this->validateUpload($card['type'] ?? null, $content, $messages);
                 $this->store->saveUpload($token, (string) $card['name'], $content);
+                $uploaded = true;
             }
-            if (empty($record['confirmed_at'])) {
+            $needsConfirm = empty($record['confirmed_at']);
+            $qsoSummary = self::qsoSummaryFromRecord($record);
+            if ($uploaded || $needsConfirm) {
+                $replyDetail = $uploaded && $needsConfirm
+                    ? 'Bestätigung mit hochgeladener Karte'
+                    : ($uploaded ? 'Gegenkarte hochgeladen' : 'Erhalt bestätigt');
+                $this->store->logEvent(
+                    Store::EVENT_REPLY_RECEIVED,
+                    (int) $record['qso_id'],
+                    (int) ($record['station_id'] ?? 0),
+                    (string) ($record['callsign'] ?? ''),
+                    $qsoSummary,
+                    $replyDetail,
+                );
+            }
+            if ($needsConfirm) {
                 $client = $this->requireWavelog();
                 $client->patchQso((int) $record['qso_id'], [
                     'qsl_rcvd' => 'Y',
@@ -831,6 +860,14 @@ final class Application
                     'qslrdate' => date('Y-m-d'),
                 ]);
                 $this->store->markConfirmed($token);
+                $this->store->logEvent(
+                    Store::EVENT_WAVELOG_CONFIRMED,
+                    (int) $record['qso_id'],
+                    (int) ($record['station_id'] ?? 0),
+                    (string) ($record['callsign'] ?? ''),
+                    $qsoSummary,
+                    'Erhalt in Wavelog bestätigt (qsl_rcvd=Y)',
+                );
             }
             $notice = $messages['notice_confirmed'];
         } catch (\Throwable $exc) {
@@ -881,6 +918,97 @@ final class Application
             'qsl_sent_via' => 'E',
             'qslsdate' => $today ?? date('Y-m-d'),
         ];
+    }
+
+    private function protocolPage(array $query): Response
+    {
+        $stationId = (int) ($query['station_id'] ?? 0);
+        $rawEvent = trim((string) ($query['event'] ?? ''));
+        $eventFilter = in_array($rawEvent, Store::EVENT_TYPES, true) ? $rawEvent : '';
+        $perPage = $this->resolvePerPage($query, self::SETTING_PROTOCOL_PER_PAGE);
+        $requestedPage = (int) ($query['page'] ?? 1);
+        $counts = $this->store->countEventLogsByType();
+        $records = $this->store->listEventLogs($eventFilter !== '' ? $eventFilter : null);
+        $entries = [];
+        foreach ($records as $record) {
+            $meta = self::eventLogMeta((string) ($record['event_type'] ?? ''));
+            $entries[] = [
+                'id' => (int) ($record['id'] ?? 0),
+                'event_type' => (string) ($record['event_type'] ?? ''),
+                'event_label' => $meta['label'],
+                'badge_class' => $meta['badge_class'],
+                'qso_id' => (int) ($record['qso_id'] ?? 0),
+                'station_id' => (int) ($record['station_id'] ?? 0),
+                'callsign' => (string) ($record['callsign'] ?? ''),
+                'qso_summary' => (string) ($record['qso_summary'] ?? ''),
+                'detail' => (string) ($record['detail'] ?? ''),
+                'created_at' => (string) ($record['created_at'] ?? ''),
+                'created_at_utc' => self::formatUtcTimestamp((string) ($record['created_at'] ?? '')),
+            ];
+        }
+        $paged = self::paginateItems($entries, $requestedPage, $perPage);
+        return Response::html($this->render('protocol', [
+            'station_id' => $stationId,
+            'event_filter' => $eventFilter,
+            'counts' => $counts,
+            'entries' => $paged['items'],
+            'page' => $paged['page'],
+            'per_page' => $paged['per_page'],
+            'total_items' => $paged['total_items'],
+            'total_pages' => $paged['total_pages'],
+            'page_start' => $paged['start_item'],
+            'page_end' => $paged['end_item'],
+            'allowed_page_sizes' => self::ALLOWED_PAGE_SIZES,
+        ]));
+    }
+
+    /** @return array{label:string,badge_class:string} */
+    private static function eventLogMeta(string $eventType): array
+    {
+        return match ($eventType) {
+            Store::EVENT_CARD_SENT => ['label' => 'Karte verschickt', 'badge_class' => 'log-badge-sent'],
+            Store::EVENT_REPLY_RECEIVED => ['label' => 'Antwort eingegangen', 'badge_class' => 'log-badge-reply'],
+            Store::EVENT_WAVELOG_CONFIRMED => ['label' => 'In Wavelog bestätigt', 'badge_class' => 'log-badge-wavelog'],
+            default => ['label' => $eventType, 'badge_class' => ''],
+        };
+    }
+
+    private static function formatUtcTimestamp(string $iso): string
+    {
+        $clean = trim($iso);
+        if ($clean === '') {
+            return '';
+        }
+        try {
+            $dt = (new \DateTimeImmutable($clean))->setTimezone(new \DateTimeZone('UTC'));
+            return $dt->format('Y-m-d H:i:s') . ' UTC';
+        } catch (\Throwable) {
+            return $clean;
+        }
+    }
+
+    private static function qsoSummaryFromRecord(array $record): string
+    {
+        $qso = json_decode((string) ($record['qso_json'] ?? ''), true);
+        return is_array($qso) ? self::qsoSummaryFromArray($qso) : '';
+    }
+
+    private static function qsoSummaryFromArray(array $qso): string
+    {
+        [$qsoDate, $qsoTime] = Mapping::parseQsoDatetime($qso['qso_date'] ?? '');
+        $mode = strtoupper(Mapping::text($qso['submode'] ?? '') ?: Mapping::text($qso['mode'] ?? ''));
+        $bandMhz = Mapping::formatBandMhz($qso['freq'] ?? '', $qso['band'] ?? '');
+        $parts = [];
+        if ($qsoDate !== '') {
+            $parts[] = $qsoDate . ($qsoTime !== '' ? ' ' . $qsoTime . ' UTC' : '');
+        }
+        if ($bandMhz !== '') {
+            $parts[] = is_numeric($bandMhz) ? ($bandMhz . ' MHz') : $bandMhz;
+        }
+        if ($mode !== '') {
+            $parts[] = $mode;
+        }
+        return implode(' · ', $parts);
     }
 
     private function receivedCardsPage(array $query): Response

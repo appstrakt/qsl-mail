@@ -10,6 +10,15 @@ final class Store
     public const STATUS_CONFIRMED = 'confirmed';
     public const STATUS_FAILED = 'failed';
 
+    public const EVENT_CARD_SENT = 'card_sent';
+    public const EVENT_REPLY_RECEIVED = 'reply_received';
+    public const EVENT_WAVELOG_CONFIRMED = 'wavelog_confirmed';
+    public const EVENT_TYPES = [
+        self::EVENT_CARD_SENT,
+        self::EVENT_REPLY_RECEIVED,
+        self::EVENT_WAVELOG_CONFIRMED,
+    ];
+
     private \PDO $pdo;
     public string $designDir;
     public string $uploadDir;
@@ -100,6 +109,21 @@ final class Store
                 is_default INTEGER NOT NULL DEFAULT 0,
                 updated_at TEXT NOT NULL
             )'
+        );
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS event_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_type TEXT NOT NULL,
+                qso_id INTEGER NOT NULL,
+                station_id INTEGER NOT NULL DEFAULT 0,
+                callsign TEXT NOT NULL,
+                qso_summary TEXT NOT NULL DEFAULT \'\',
+                detail TEXT NOT NULL DEFAULT \'\',
+                created_at TEXT NOT NULL
+            )'
+        );
+        $this->pdo->exec(
+            'CREATE INDEX IF NOT EXISTS idx_event_log_created ON event_log (created_at DESC, id DESC)'
         );
         $this->ensureDefaultMailTemplate();
     }
@@ -517,5 +541,87 @@ final class Store
     public function uploadPath(string $uploadName): string
     {
         return $this->uploadDir . '/' . $uploadName;
+    }
+
+    public function logEvent(
+        string $eventType,
+        int $qsoId,
+        int $stationId,
+        string $callsign,
+        string $qsoSummary = '',
+        string $detail = '',
+        ?string $createdAt = null,
+    ): int {
+        if (!in_array($eventType, self::EVENT_TYPES, true)) {
+            throw new \InvalidArgumentException('Unbekannter Protokoll-Ereignistyp: ' . $eventType);
+        }
+        $timestamp = ($createdAt !== null && trim($createdAt) !== '') ? trim($createdAt) : gmdate('c');
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO event_log (event_type, qso_id, station_id, callsign, qso_summary, detail, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([
+            $eventType,
+            $qsoId,
+            $stationId,
+            strtoupper(Mapping::text($callsign)),
+            Mapping::text($qsoSummary),
+            Mapping::text($detail),
+            $timestamp,
+        ]);
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    /** @return list<array{id:int,event_type:string,qso_id:int,station_id:int,callsign:string,qso_summary:string,detail:string,created_at:string}> */
+    public function listEventLogs(?string $eventType = null): array
+    {
+        if ($eventType !== null && in_array($eventType, self::EVENT_TYPES, true)) {
+            $stmt = $this->pdo->prepare(
+                'SELECT id, event_type, qso_id, station_id, callsign, qso_summary, detail, created_at
+                 FROM event_log
+                 WHERE event_type = ?
+                 ORDER BY created_at DESC, id DESC'
+            );
+            $stmt->execute([$eventType]);
+        } else {
+            $stmt = $this->pdo->query(
+                'SELECT id, event_type, qso_id, station_id, callsign, qso_summary, detail, created_at
+                 FROM event_log
+                 ORDER BY created_at DESC, id DESC'
+            );
+        }
+        $rows = $stmt ? $stmt->fetchAll(\PDO::FETCH_ASSOC) : [];
+        return array_map(static fn(array $row): array => [
+            'id' => (int) ($row['id'] ?? 0),
+            'event_type' => (string) ($row['event_type'] ?? ''),
+            'qso_id' => (int) ($row['qso_id'] ?? 0),
+            'station_id' => (int) ($row['station_id'] ?? 0),
+            'callsign' => (string) ($row['callsign'] ?? ''),
+            'qso_summary' => (string) ($row['qso_summary'] ?? ''),
+            'detail' => (string) ($row['detail'] ?? ''),
+            'created_at' => (string) ($row['created_at'] ?? ''),
+        ], $rows);
+    }
+
+    /** @return array{total:int,card_sent:int,reply_received:int,wavelog_confirmed:int} */
+    public function countEventLogsByType(): array
+    {
+        $counts = [
+            'total' => 0,
+            self::EVENT_CARD_SENT => 0,
+            self::EVENT_REPLY_RECEIVED => 0,
+            self::EVENT_WAVELOG_CONFIRMED => 0,
+        ];
+        $stmt = $this->pdo->query('SELECT event_type, COUNT(*) AS cnt FROM event_log GROUP BY event_type');
+        $rows = $stmt ? $stmt->fetchAll(\PDO::FETCH_ASSOC) : [];
+        foreach ($rows as $row) {
+            $type = (string) ($row['event_type'] ?? '');
+            $cnt = (int) ($row['cnt'] ?? 0);
+            if (array_key_exists($type, $counts)) {
+                $counts[$type] = $cnt;
+            }
+            $counts['total'] += $cnt;
+        }
+        return $counts;
     }
 }

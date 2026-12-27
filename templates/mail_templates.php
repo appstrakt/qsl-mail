@@ -44,6 +44,7 @@ foreach ($variables as $item) {
         <a href="<?= $h($basePath) ?>/erhaltene-karten<?= $h($stationQuery) ?>">Erhaltene Karten</a>
         <a href="<?= $h($basePath) ?>/vorlagen<?= $h($stationQuery) ?>" class="active">E-Mail-Vorlagen</a>
         <a href="<?= $h($basePath) ?>/kartendesign<?= $h($stationQuery) ?>">Kartendesign</a>
+        <a href="<?= $h($basePath) ?>/protokoll<?= $h($stationQuery) ?>">Protokoll</a>
       </nav>
     </div>
   </header>
