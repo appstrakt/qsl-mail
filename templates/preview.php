@@ -18,8 +18,17 @@ $cardUrl = $basePath . '/vorschau/' . (int) ($qso['id'] ?? 0) . '/karte?station_
 </head>
 <body>
   <header>
-    <h1>QSL-Vorschau</h1>
-    <p><?= $h($station['callsign'] ?? '') ?> &middot; <?= $h($fields['to_radio'] ?? '') ?></p>
+    <div class="header-bar">
+      <div class="header-brand">
+        <a class="brand-logo-link" href="<?= $h($basePath) ?>/?station_id=<?= $h($station['id'] ?? 0) ?>">
+          <img class="brand-logo" src="<?= $h($basePath) ?>/logo" alt="AppStrakt">
+        </a>
+        <div>
+          <h1>QSL-Vorschau</h1>
+          <p><?= $h($station['callsign'] ?? '') ?> &middot; <?= $h($fields['to_radio'] ?? '') ?></p>
+        </div>
+      </div>
+    </div>
   </header>
   <main class="preview-page">
     <section class="panel">

@@ -37,9 +37,14 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
 <body>
   <header>
     <div class="header-bar">
-      <div>
-        <h1>QSL-Mail</h1>
-        <p>Erhaltene QSL-Karten aus Bestätigungen herunterladen und abhaken</p>
+      <div class="header-brand">
+        <a class="brand-logo-link" href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">
+          <img class="brand-logo" src="<?= $h($basePath) ?>/logo" alt="AppStrakt">
+        </a>
+        <div>
+          <h1>QSL-Mail</h1>
+          <p>Erhaltene QSL-Karten aus Bestätigungen herunterladen und abhaken</p>
+        </div>
       </div>
       <nav class="top-nav" aria-label="Hauptnavigation">
         <a href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">Übersicht</a>

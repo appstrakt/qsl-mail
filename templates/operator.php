@@ -4,6 +4,7 @@ $h = static fn(mixed $value): string => htmlspecialchars((string) $value, ENT_QU
 $sources = ['qso' => 'QSO', 'qrz' => 'QRZ', 'hamqth' => 'HamQTH'];
 $basePath = (string) ($basePath ?? '');
 $assetBase = (string) ($assetBase ?? '');
+$navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'] : '';
 ?>
 <!DOCTYPE html>
 <html lang="de">
@@ -16,12 +17,16 @@ $assetBase = (string) ($assetBase ?? '');
 <body>
   <header>
     <div class="header-bar">
-      <div>
-        <h1>QSL-Mail</h1>
-        <p>Papierkarten aus Wavelog per E-Mail versenden</p>
+      <div class="header-brand">
+        <a class="brand-logo-link" href="<?= $h($basePath) ?>/<?= $h($navStationQuery) ?>">
+          <img class="brand-logo" src="<?= $h($basePath) ?>/logo" alt="AppStrakt">
+        </a>
+        <div>
+          <h1>QSL-Mail</h1>
+          <p>Papierkarten aus Wavelog per E-Mail versenden</p>
+        </div>
       </div>
       <nav class="top-nav" aria-label="Hauptnavigation">
-        <?php $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'] : ''; ?>
         <a href="<?= $h($basePath) ?>/<?= $h($navStationQuery) ?>" class="active">Übersicht</a>
         <a href="<?= $h($basePath) ?>/kartendesign<?= $h($navStationQuery) ?>">Kartendesign</a>
         <a href="<?= $h($basePath) ?>/erhaltene-karten<?= $h($navStationQuery) ?>">Erhaltene Karten</a>
@@ -50,22 +55,6 @@ $assetBase = (string) ($assetBase ?? '');
     </section>
 
     <?php if (!empty($station)): ?>
-    <section class="panel">
-      <h2>Kartendesign <?= $h($station['callsign'] ?? '') ?></h2>
-      <p class="muted">
-        <?= !empty($design_custom) ? 'Eigenes Design für dieses Stationsprofil.' : 'Vorgabe: DO4XY-Karte.' ?>
-        Format: DIN A6 (148 × 105 mm quer bzw. 105 × 148 mm hoch). Kopfzeile und Locator kommen aus dem Wavelog-Stationsprofil.
-      </p>
-      <img class="preview design card-a6<?= !empty($design_portrait) ? ' card-a6-portrait' : '' ?>" src="<?= $h($basePath) ?>/design/<?= $h($station['id']) ?>" alt="Aktuelles Kartendesign">
-      <form method="post" action="<?= $h($basePath) ?>/design" enctype="multipart/form-data" class="row" style="margin-top:0.8rem">
-        <input type="hidden" name="station_id" value="<?= $h($station['id']) ?>">
-        <label>Neues Design
-          <input type="file" name="design" accept="image/png,image/jpeg,image/webp" required>
-        </label>
-        <button type="submit">Design ersetzen</button>
-      </form>
-    </section>
-
     <section class="panel">
       <h2>QSO-Übersicht</h2>
       <p class="muted">

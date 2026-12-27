@@ -30,9 +30,14 @@ foreach ($variables as $item) {
 <body>
   <header>
     <div class="header-bar">
-      <div>
-        <h1>QSL-Mail</h1>
-        <p>E-Mail-Vorlagen für den QSL-Versand bearbeiten</p>
+      <div class="header-brand">
+        <a class="brand-logo-link" href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">
+          <img class="brand-logo" src="<?= $h($basePath) ?>/logo" alt="AppStrakt">
+        </a>
+        <div>
+          <h1>QSL-Mail</h1>
+          <p>E-Mail-Vorlagen für den QSL-Versand bearbeiten</p>
+        </div>
       </div>
       <nav class="top-nav" aria-label="Hauptnavigation">
         <a href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">Übersicht</a>

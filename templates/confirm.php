@@ -77,9 +77,12 @@ $cardForHtml = !empty($record)
 <body>
   <header>
     <div class="header-bar confirm-header-bar">
-      <div>
-        <h1><?= $h($t['page_title']) ?></h1>
-        <p><?= $h($t['subtitle']) ?></p>
+      <div class="header-brand">
+        <img class="brand-logo" src="<?= $h($basePath) ?>/logo" alt="AppStrakt">
+        <div>
+          <h1><?= $h($t['page_title']) ?></h1>
+          <p><?= $h($t['subtitle']) ?></p>
+        </div>
       </div>
       <?php if ($langUrls !== []): ?>
       <nav class="lang-switcher" aria-label="<?= $h($t['lang_label']) ?>">

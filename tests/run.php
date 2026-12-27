@@ -461,7 +461,19 @@ check(str_contains($appCss, '148mm') && str_contains($appCss, '105mm'), 'CSS beg
 $designResp = $app->handle('GET', '/design/1');
 check($designResp->status === 200 && ($designResp->headers['Content-Type'] ?? '') === 'image/png', 'Design-Vorschau liefert PNG');
 checkA6Png($designResp->body, true, 'Design-Vorschau');
-check(str_contains($page->body, 'card-a6') && !str_contains($page->body, 'card-a6-portrait'), 'Operator-Seite begrenzt Design-Vorschau auf DIN A6 quer');
+check(
+    !str_contains($page->body, 'Design ersetzen')
+    && !str_contains($page->body, '/design/1')
+    && !str_contains($page->body, 'card-a6'),
+    'Übersicht enthält den Kartendesign-Block nicht mehr'
+);
+$designOverviewPage = $app->handle('GET', '/kartendesign', ['station_id' => '1']);
+check(
+    $designOverviewPage->status === 200
+    && str_contains($designOverviewPage->body, 'card-a6')
+    && !str_contains($designOverviewPage->body, 'card-a6-portrait'),
+    'Kartendesign-Seite begrenzt Design-Vorschau auf DIN A6 quer'
+);
 
 $previewPageResp = $app->handle('GET', '/vorschau/42', ['station_id' => '1']);
 check($previewPageResp->status === 200 && str_starts_with($previewPageResp->headers['Content-Type'] ?? '', 'text/html'), 'Vorschau-Link liefert HTML-Seite statt Roh-PNG');
@@ -505,8 +517,12 @@ $portraitSave = $portraitEnv->app->handle('POST', '/design', [], ['station_id' =
     ],
 ]);
 check($portraitSave->status === 303, 'Hochformat-Design wird gespeichert');
-$portraitOperatorResp = $portraitEnv->app->handle('GET', '/');
-check(str_contains($portraitOperatorResp->body, 'card-a6-portrait'), 'Operator-Seite markiert Hochformat-Design');
+check(
+    str_starts_with((string) ($portraitSave->headers['Location'] ?? ''), '/kartendesign?station_id=1&notice='),
+    'Design-Upload springt standardmäßig auf /kartendesign zurück'
+);
+$portraitDesignPage = $portraitEnv->app->handle('GET', '/kartendesign', ['station_id' => '1']);
+check(str_contains($portraitDesignPage->body, 'card-a6-portrait'), 'Kartendesign-Seite markiert Hochformat-Design');
 $portraitDesignResp = $portraitEnv->app->handle('GET', '/design/1');
 checkA6Png($portraitDesignResp->body, false, 'Gespeichertes Hochformat-Design');
 $portraitPreviewPage = $portraitEnv->app->handle('GET', '/vorschau/42', ['station_id' => '1']);
@@ -552,8 +568,15 @@ $sub->app->assetBase = '/qsl-mail/public';
 $subPage = $sub->app->handle('GET', Application::stripBase('/qsl-mail/public/index.php', '/qsl-mail/public'));
 check($subPage->status === 200 && str_contains($subPage->body, 'DL1ABC'), 'Startseite im Unterordner wird ausgeliefert');
 check(str_contains($subPage->body, 'href="/qsl-mail/public/static/app.css"'), 'CSS nutzt den Unterpfad');
+check(str_contains($subPage->body, 'src="/qsl-mail/public/logo"'), 'Logo nutzt den Unterpfad');
 check(str_contains($subPage->body, 'action="/qsl-mail/public/"'), 'Stationswahl nutzt den Unterpfad');
-check(str_contains($subPage->body, 'src="/qsl-mail/public/design/'), 'Design nutzt den Unterpfad');
+$subDesignPage = $sub->app->handle('GET', Application::stripBase('/qsl-mail/public/kartendesign', '/qsl-mail/public'));
+check(
+    $subDesignPage->status === 200
+    && str_contains($subDesignPage->body, 'src="/qsl-mail/public/design/')
+    && str_contains($subDesignPage->body, 'src="/qsl-mail/public/logo"'),
+    'Kartendesign-Seite nutzt den Unterpfad'
+);
 check(str_contains($subPage->body, 'href="/qsl-mail/public/vorschau/'), 'Vorschau nutzt den Unterpfad');
 check(str_contains($subPage->body, 'formaction="/qsl-mail/public/kartenfelder"'), 'Speichern der Kartenfelder nutzt den Unterpfad');
 $subSaveFields = $sub->app->handle('POST', '/kartenfelder', [], [
@@ -2383,6 +2406,62 @@ check(
     && str_contains($designPageAfter->body, 'card-a6-portrait')
     && str_contains($designPageAfter->body, 'Eigenes Design für dieses Stationsprofil.'),
     'Upload auf /kartendesign speichert das Design und leitet zurück auf /kartendesign'
+);
+
+// Firmenlogo im Header aller Seiten und Auslieferung unter /qsl-mail/
+$logoResp = $app->handle('GET', '/logo');
+$logoInfo = @getimagesizefromstring($logoResp->body);
+check(
+    $logoResp->status === 200
+    && ($logoResp->headers['Content-Type'] ?? '') === 'image/png'
+    && str_starts_with($logoResp->body, "\x89PNG\r\n\x1a\n")
+    && is_array($logoInfo)
+    && ($logoInfo[0] ?? 0) > 0
+    && ($logoInfo[1] ?? 0) > 0,
+    'Route /logo liefert assets/Appstrakt-Logo-trans.png als gültiges PNG'
+);
+
+$logoTag = '<img class="brand-logo" src="/logo" alt="AppStrakt">';
+$confirmErrorPage = $app->handle('GET', '/bestaetigen/ungueltig-xyz');
+$confirmPreviewPageLogo = $app->handle('GET', '/bestaetigen/vorschau');
+$brokenLogoEnv = new Harness(sampleQso(), supported: false);
+$operatorErrorPage = $brokenLogoEnv->app->handle('GET', '/');
+$designErrorPage = $brokenLogoEnv->app->handle('GET', '/kartendesign');
+
+check(
+    str_contains($operatorErrorPage->body, 'banner error')
+    && str_contains($designErrorPage->body, 'banner error')
+    && str_contains($confirmErrorPage->body, 'banner error')
+    && str_contains($page->body, $logoTag)
+    && str_contains($designOverviewPage->body, $logoTag)
+    && str_contains($rcAfterFilterClamp->body, $logoTag)
+    && str_contains($templatesNavPage->body, $logoTag)
+    && str_contains($previewPageResp->body, $logoTag)
+    && str_contains($confirm->body, $logoTag)
+    && str_contains($confirmPreviewPageLogo->body, $logoTag)
+    && str_contains($confirmErrorPage->body, $logoTag)
+    && str_contains($operatorErrorPage->body, $logoTag)
+    && str_contains($designErrorPage->body, $logoTag),
+    'Alle Seiten (inkl. Bestätigungsseite, Vorschau und Fehlermeldungen) zeigen das Firmenlogo im Header'
+);
+
+$subRoot = new Harness(sampleQso());
+$subRoot->app->basePath = '/qsl-mail';
+$subRoot->app->assetBase = '/qsl-mail/public';
+$subRootLogo = $subRoot->app->handle('GET', Application::stripBase('/qsl-mail/logo', '/qsl-mail'));
+$subRootOverview = $subRoot->app->handle('GET', Application::stripBase('/qsl-mail/', '/qsl-mail'));
+$subRootDesign = $subRoot->app->handle('GET', Application::stripBase('/qsl-mail/kartendesign', '/qsl-mail'));
+$subRootPreview = $subRoot->app->handle('GET', Application::stripBase('/qsl-mail/vorschau/42', '/qsl-mail'), ['station_id' => '1']);
+$subRootConfirmErr = $subRoot->app->handle('GET', Application::stripBase('/qsl-mail/bestaetigen/ungueltig', '/qsl-mail'));
+$subRootLogoTag = '<img class="brand-logo" src="/qsl-mail/logo" alt="AppStrakt">';
+check(
+    $subRootLogo->status === 200
+    && ($subRootLogo->headers['Content-Type'] ?? '') === 'image/png'
+    && str_contains($subRootOverview->body, $subRootLogoTag)
+    && str_contains($subRootDesign->body, $subRootLogoTag)
+    && str_contains($subRootPreview->body, $subRootLogoTag)
+    && str_contains($subRootConfirmErr->body, $subRootLogoTag),
+    'Logo-Route und Header-Pfade funktionieren unter dem Unterverzeichnis /qsl-mail/'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

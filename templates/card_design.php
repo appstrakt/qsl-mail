@@ -18,9 +18,14 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
 <body>
   <header>
     <div class="header-bar">
-      <div>
-        <h1>QSL-Mail</h1>
-        <p>Kartendesign je Stationsprofil ansehen und ersetzen</p>
+      <div class="header-brand">
+        <a class="brand-logo-link" href="<?= $h($basePath) ?>/<?= $h($navStationQuery) ?>">
+          <img class="brand-logo" src="<?= $h($basePath) ?>/logo" alt="AppStrakt">
+        </a>
+        <div>
+          <h1>QSL-Mail</h1>
+          <p>Kartendesign je Stationsprofil ansehen und ersetzen</p>
+        </div>
       </div>
       <nav class="top-nav" aria-label="Hauptnavigation">
         <a href="<?= $h($basePath) ?>/<?= $h($navStationQuery) ?>">Übersicht</a>

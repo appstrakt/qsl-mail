@@ -140,6 +140,9 @@ final class Application
             if ($method === 'GET' && preg_match('#^/uploads/([^/]+)$#', $path, $match)) {
                 return $this->showUpload($match[1], self::toBool($query['download'] ?? false));
             }
+            if ($method === 'GET' && $path === '/logo') {
+                return $this->showLogo();
+            }
             if ($method === 'GET' && $path === '/static/app.css') {
                 $css = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css');
                 return Response::bytes($css, 'text/css; charset=UTF-8');
@@ -152,7 +155,6 @@ final class Application
                 'rows' => [],
                 'error' => $exc->getMessage(),
                 'notice' => null,
-                'design_custom' => false,
                 'hide_paper_sent' => false,
                 'hidden_paper_sent_count' => 0,
                 'hide_electronic' => false,
@@ -318,7 +320,6 @@ final class Application
                 'rows' => [],
                 'error' => $exc->getMessage(),
                 'notice' => $notice,
-                'design_custom' => false,
                 'hide_paper_sent' => $hidePaperSent,
                 'hidden_paper_sent_count' => 0,
                 'hide_electronic' => $hideElectronic,
@@ -334,14 +335,9 @@ final class Application
                 'selected_template_id' => $selectedTemplateId,
             ]));
         }
-        $station = $context['station'];
         $notes = array_values(array_filter([$notice, $context['notice'] ?? null], static fn($value) => is_string($value) && $value !== ''));
         $context['notice'] = $notes === [] ? null : implode(' ', $notes);
         $context['error'] = $error ?: ($context['error'] ?? null);
-        $context['design_custom'] = $station ? $this->store->hasCustomDesign((int) $station['id']) : false;
-        $context['design_portrait'] = $station
-            ? Cards::isPortrait($this->store->designPath((int) $station['id'], $this->config->defaultDesign))
-            : false;
         $context['mail_templates'] = $mailTemplates;
         $context['selected_template_id'] = $selectedTemplateId;
         return Response::html($this->render('operator', $context));
@@ -513,7 +509,7 @@ final class Application
     private function replaceDesign(array $post, array $files): Response
     {
         $stationId = (int) ($post['station_id'] ?? 0);
-        $returnPath = (($post['return_to'] ?? '') === 'kartendesign') ? '/kartendesign' : '/';
+        $returnPath = '/kartendesign';
         $file = $files['design'] ?? null;
         try {
             if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
@@ -531,6 +527,18 @@ final class Application
     {
         $path = $this->store->designPath($stationId, $this->config->defaultDesign);
         return Response::bytes(Cards::toPng((string) file_get_contents($path)), 'image/png');
+    }
+
+    private function showLogo(): Response
+    {
+        $path = QSLMAIL_ROOT . '/assets/Appstrakt-Logo-trans.png';
+        if (!is_file($path)) {
+            return new Response(404, '');
+        }
+        return new Response(200, (string) file_get_contents($path), [
+            'Content-Type' => 'image/png',
+            'Cache-Control' => 'public, max-age=86400',
+        ]);
     }
 
     private function previewPage(int $qsoId, int $stationId): Response
