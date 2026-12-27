@@ -30,6 +30,8 @@ $cardForHtml = !empty($record)
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title><?= $previewMode ? $h($t['preview_prefix']) . ' · ' : '' ?><?= $h($t['page_title']) ?></title>
+  <link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/darkly_wide/bootstrap.min.css">
+  <link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/darkly_wide/overrides.css">
   <link rel="stylesheet" href="<?= $h($assetBase) ?>/static/app.css">
   <?php if ($langAuto && $langUrls !== []): ?>
   <script>

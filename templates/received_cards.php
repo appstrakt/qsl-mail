@@ -32,6 +32,8 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Erhaltene Karten · QSL-Mail</title>
+  <link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/darkly_wide/bootstrap.min.css">
+  <link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/darkly_wide/overrides.css">
   <link rel="stylesheet" href="<?= $h($assetBase) ?>/static/app.css">
 </head>
 <body>

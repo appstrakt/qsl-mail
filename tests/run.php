@@ -2464,5 +2464,30 @@ check(
     'Logo-Route und Header-Pfade funktionieren unter dem Unterverzeichnis /qsl-mail/'
 );
 
+$wavelogThemeHref = 'https://do4xy.de/Wavelog/assets/css/darkly_wide/bootstrap.min.css';
+$wavelogOverridesHref = 'https://do4xy.de/Wavelog/assets/css/darkly_wide/overrides.css';
+$allThemedBodies = [
+    $page->body,
+    $designOverviewPage->body,
+    $rcAfterFilterClamp->body,
+    $templatesNavPage->body,
+    $previewPageResp->body,
+    $confirm->body,
+    $confirmPreviewPageLogo->body,
+    $confirmErrorPage->body,
+    $operatorErrorPage->body,
+];
+$allHaveWavelogTheme = true;
+foreach ($allThemedBodies as $htmlBody) {
+    if (
+        !str_contains($htmlBody, $wavelogThemeHref)
+        || !str_contains($htmlBody, $wavelogOverridesHref)
+    ) {
+        $allHaveWavelogTheme = false;
+        break;
+    }
+}
+check($allHaveWavelogTheme, 'Alle Seiten nutzen das aktive Wavelog-Theme darkly_wide');
+
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

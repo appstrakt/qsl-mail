@@ -14,6 +14,8 @@ $cardUrl = $basePath . '/vorschau/' . (int) ($qso['id'] ?? 0) . '/karte?station_
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>QSL-Vorschau <?= $h($fields['to_radio'] ?? '') ?></title>
+  <link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/darkly_wide/bootstrap.min.css">
+  <link rel="stylesheet" href="https://do4xy.de/Wavelog/assets/css/darkly_wide/overrides.css">
   <link rel="stylesheet" href="<?= $h($assetBase) ?>/static/app.css">
 </head>
 <body>
