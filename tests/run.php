@@ -2399,6 +2399,22 @@ check(
     'Eigene Kartendesign-Seite /kartendesign funktioniert und ist in allen Kopfzeilen verlinkt'
 );
 
+$extractTopNav = static function (string $html): array {
+    if (!preg_match('/<nav class="top-nav"[^>]*>(.*?)<\/nav>/s', $html, $navMatch)) {
+        return [];
+    }
+    preg_match_all('/<a\b[^>]*>(.*?)<\/a>/s', $navMatch[1], $linkMatches);
+    return array_map(static fn(string $label): string => trim(strip_tags($label)), $linkMatches[1] ?? []);
+};
+$expectedNavOrder = ['Übersicht', 'Erhaltene Karten', 'E-Mail-Vorlagen', 'Kartendesign'];
+check(
+    $extractTopNav($opStill50->body) === $expectedNavOrder
+    && $extractTopNav($rcAfterFilterClamp->body) === $expectedNavOrder
+    && $extractTopNav($templatesNavPage->body) === $expectedNavOrder
+    && $extractTopNav($designPage->body) === $expectedNavOrder,
+    'Top-Navigation zeigt auf allen vier Betreiberseiten die Reihenfolge Übersicht, Erhaltene Karten, E-Mail-Vorlagen, Kartendesign'
+);
+
 $designUploadTmp = tempnam(sys_get_temp_dir(), 'qsl-design-page');
 file_put_contents($designUploadTmp, pngBytes(200, 300));
 $designSaveFromPage = $pageReloadedApp->handle('POST', '/design', [], [

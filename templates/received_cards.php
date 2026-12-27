@@ -48,9 +48,9 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
       </div>
       <nav class="top-nav" aria-label="Hauptnavigation">
         <a href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">Übersicht</a>
-        <a href="<?= $h($basePath) ?>/kartendesign<?= $h($stationQuery) ?>">Kartendesign</a>
         <a href="<?= $h($basePath) ?>/erhaltene-karten<?= $h($stationQuery) ?>" class="active">Erhaltene Karten</a>
         <a href="<?= $h($basePath) ?>/vorlagen<?= $h($stationQuery) ?>">E-Mail-Vorlagen</a>
+        <a href="<?= $h($basePath) ?>/kartendesign<?= $h($stationQuery) ?>">Kartendesign</a>
       </nav>
     </div>
   </header>
