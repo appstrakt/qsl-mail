@@ -45,8 +45,8 @@ final class Store
                 card_name TEXT,
                 qso_json TEXT NOT NULL,
                 template_id INTEGER,
-                status TEXT NOT NULL DEFAULT 'sent',
-                error_message TEXT NOT NULL DEFAULT ''
+                status TEXT NOT NULL DEFAULT \'sent\',
+                error_message TEXT NOT NULL DEFAULT \'\'
             )'
         );
         $this->ensureColumn('sends', 'first_name', 'TEXT NOT NULL DEFAULT \'\'');
