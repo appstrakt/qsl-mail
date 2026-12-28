@@ -80,7 +80,7 @@ Uploads sind PNG, JPEG oder WebP und müssen ungefähr DIN A6 sein, quer 148 × 
 
 ## Kartendesigner
 
-Auf der Kartendesign-Seite öffnet **Layout bearbeiten** den Designer. Felder und freie Texte setzt man auf die Karte. Schrift, Größe, Farbe, Fett, Ausrichtung und Breite gelten für das gewählte Element.
+Auf der Kartendesign-Seite öffnet **Layout bearbeiten** den Designer. Felder und freie Texte setzt man auf die Karte. Schrift, Größe, Farbe, Fett, Ausrichtung und Breite gelten für das gewählte Element. Zu den Feldern gehören PSE QSL, TNX QSL und der Kommentar aus der Übersicht. PSE QSL und TNX QSL erscheinen auf der Karte nur, wenn das jeweilige Häkchen gesetzt ist. Ein leerer Kommentar bleibt leer. Ein schon gespeichertes Layout ohne diese Felder bleibt unverändert, bis man sie platziert.
 
 Ein echtes QSO der Station dient als Vorschau. Speichern gilt für dieses Design. Bei einer Blanko-Karte speichert jedes Konto sein eigenes Layout; die Blanko-Datei bleibt unverändert. Ohne gespeichertes Layout bleibt die bisherige Beschriftung. **Bisherige Beschriftung wiederherstellen** löscht das Layout.
 

@@ -223,7 +223,8 @@ final class Help
                 'intro' => 'Hier platziert man QSO-Daten, freie Texte und das eigene Rufzeichen auf einem Kartendesign.',
                 'items' => [
                     'QSO für die Vorschau: füllt die Felder mit einem echten QSO der Station. Ohne QSO zeigt die Karte nur freie Texte.',
-                    'Felder: antippen oder auf die Karte ziehen. Verfügbar sind Rufzeichen, Datum, UTC, Band, Modus, RST gesendet und empfangen, Name, QTH, Locator sowie eigenes Rufzeichen, QTH, Locator und Land.',
+                    'Felder: antippen oder auf die Karte ziehen. Verfügbar sind Rufzeichen, Datum, UTC, Band, Modus, RST gesendet und empfangen, Name, QTH, Locator, eigenes Rufzeichen, QTH, Locator und Land sowie PSE QSL, TNX QSL und Kommentar.',
+                    'PSE QSL und TNX QSL: gedruckt wird nur das gesetzte Häkchen aus der Übersicht. Ist das Häkchen aus, bleibt die Stelle leer. Ein leerer Kommentar bleibt leer.',
                     'Freier Text: bis zu 200 Zeichen, danach auf der Karte verschieben.',
                     'Eigenschaften: Schrift Sans, Serif oder Mono, Größe 6 bis 48 pt, Fett, Farbe, Ausrichtung links, Mitte oder rechts, Breite 5 bis 100 Prozent der Karte.',
                     'Verschieben: ziehen oder die Tasten Hoch, Links, Rechts und Runter. Element entfernen löscht nur das gewählte Element.',

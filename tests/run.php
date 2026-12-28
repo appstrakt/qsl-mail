@@ -7,6 +7,7 @@ require __DIR__ . '/FakeWavelog.php';
 use QslMail\Application;
 use QslMail\Auth;
 use QslMail\AuthUser;
+use QslMail\CardLayout;
 use QslMail\Cards;
 use QslMail\Config;
 use QslMail\CurlHttpClient;
@@ -176,6 +177,18 @@ check($fields['date_utc'] === '2026-06-01' && $fields['time_utc'] === '14:05', '
 check($fields['band_mhz'] === '14.2' && $fields['mode'] === 'USB' && $fields['rst'] === '59', 'Band Mode RST');
 check($fields['pse_qsl'] === true && $fields['tnx_qsl'] === false, 'PSE QSL ohne Empfang');
 check($fields['comment'] === '', 'Kommentar ist ohne Vorgabe leer');
+$layoutValues = CardLayout::values($fields);
+$layoutUnchecked = CardLayout::values(Mapping::cardFields(sampleQso(), $station, ['pse_qsl' => false, 'tnx_qsl' => true, 'comment' => '73 de DO4XY']));
+check(
+    ($layoutValues['pse_qsl'] ?? null) === 'PSE QSL'
+    && ($layoutValues['tnx_qsl'] ?? null) === ''
+    && ($layoutValues['comment'] ?? null) === ''
+    && ($layoutUnchecked['pse_qsl'] ?? null) === ''
+    && ($layoutUnchecked['tnx_qsl'] ?? null) === 'TNX QSL'
+    && ($layoutUnchecked['comment'] ?? null) === '73 de DO4XY'
+    && isset(CardLayout::FIELDS['pse_qsl'], CardLayout::FIELDS['tnx_qsl'], CardLayout::FIELDS['comment']),
+    'Layoutfelder drucken PSE QSL und TNX QSL nur bei gesetztem Häkchen und den Kommentar nur wenn er nicht leer ist'
+);
 check($fields['station_callsign'] === 'DO4XY' && $fields['station_city'] === 'Kelkheim' && $fields['station_gridsquare'] === 'JO40FE', 'Stationskopf');
 
 $tnx = Mapping::cardFields([
@@ -4902,6 +4915,8 @@ check(
     $neuDesigner->status === 200
     && str_contains($neuDesigner->body, 'data-field="call"') && str_contains($neuDesigner->body, 'data-field="rst_rcvd"')
     && str_contains($neuDesigner->body, 'data-field="my_call"') && str_contains($neuDesigner->body, 'data-field="qth"')
+    && str_contains($neuDesigner->body, 'data-field="pse_qsl"') && str_contains($neuDesigner->body, 'data-field="tnx_qsl"')
+    && str_contains($neuDesigner->body, 'data-field="comment"')
     && str_contains($neuDesigner->body, 'OE1XYZ')
     && str_contains($neuDesigner->body, 'Noch kein Layout')
     && str_contains($neuDesigner->body, 'name="csrf_token"')
@@ -4949,6 +4964,63 @@ check(
     && ($layoutMail['attachment'] ?? '') !== $neuPreviewBefore->body,
     'Versand zeichnet das gespeicherte Layout auf die Karte'
 );
+
+$qslLayout = $layoutJson([
+    ['id' => 'pse1', 'type' => 'field', 'field' => 'pse_qsl', 'x' => 0.08, 'y' => 0.62, 'w' => 0.28, 'font' => 'sans', 'size' => 14, 'bold' => true, 'color' => '#0c1c5c', 'align' => 'left'],
+    ['id' => 'tnx1', 'type' => 'field', 'field' => 'tnx_qsl', 'x' => 0.40, 'y' => 0.62, 'w' => 0.28, 'font' => 'sans', 'size' => 14, 'bold' => true, 'color' => '#0c1c5c', 'align' => 'left'],
+    ['id' => 'cmt1', 'type' => 'field', 'field' => 'comment', 'x' => 0.08, 'y' => 0.74, 'w' => 0.7, 'font' => 'serif', 'size' => 12, 'bold' => false, 'color' => '#003366', 'align' => 'left'],
+]);
+$cardApp->handle('POST', '/kartenfelder', [], [
+    'csrf_token' => csrfFrom($cardGet('neu', '/', ['station_id' => '15'])->body),
+    'station_id' => '15',
+    'card_present' => ['501' => '1'],
+    'pse_qsl' => ['501' => '1'],
+    'tnx_qsl' => ['501' => '1'],
+    'comment' => ['501' => 'vy 73 aus Hamburg'],
+], [], null, $cardCookies['neu']);
+$qslDesigner = $cardGet('neu', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']);
+$qslSave = $cardApp->handle('POST', '/kartendesigner/speichern', [], [
+    'csrf_token' => csrfFrom($qslDesigner->body), 'station_id' => '15', 'design' => (string) $neuOwnId, 'layout' => $qslLayout,
+], [], null, $cardCookies['neu']);
+$qslCardOn = $cardGet('neu', '/kartendesigner/karte', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']);
+$cardApp->handle('POST', '/kartenfelder', [], [
+    'csrf_token' => csrfFrom($cardGet('neu', '/', ['station_id' => '15'])->body),
+    'station_id' => '15',
+    'card_present' => ['501' => '1'],
+    'comment' => ['501' => ''],
+], [], null, $cardCookies['neu']);
+$qslCardOff = $cardGet('neu', '/kartendesigner/karte', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']);
+$qslDesignerOff = $cardGet('neu', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']);
+check(
+    str_contains($qslDesigner->body, '"pse_qsl":"PSE QSL"')
+    && str_contains($qslDesigner->body, '"tnx_qsl":"TNX QSL"')
+    && str_contains($qslDesigner->body, '"comment":"vy 73 aus Hamburg"')
+    && str_contains($qslDesignerOff->body, '"pse_qsl":""')
+    && str_contains($qslDesignerOff->body, '"tnx_qsl":""')
+    && str_contains($qslDesignerOff->body, '"comment":""')
+    && str_contains(urldecode((string) ($qslSave->headers['Location'] ?? '')), 'Layout für „Neu privat“ gespeichert')
+    && $qslCardOn->status === 200 && str_starts_with($qslCardOn->body, "\x89PNG")
+    && $qslCardOff->status === 200 && $qslCardOff->body !== $qslCardOn->body
+    && !str_contains($qslDesignerOff->body, 'vy 73 aus Hamburg')
+    && $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15', 'design' => (string) $neuOwnId])->body === $qslCardOff->body,
+    'Designer und gerenderte Karte zeigen PSE QSL, TNX QSL und Kommentar nur mit den Werten aus der Übersicht'
+);
+$oldLayoutAgain = $cardApp->handle('POST', '/kartendesigner/speichern', [], [
+    'csrf_token' => csrfFrom($cardGet('neu', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15'])->body),
+    'station_id' => '15', 'design' => (string) $neuOwnId, 'layout' => $textLayout,
+], [], null, $cardCookies['neu']);
+check(
+    str_contains(urldecode((string) ($oldLayoutAgain->headers['Location'] ?? '')), 'Layout für „Neu privat“ gespeichert')
+    && $cardGet('neu', '/kartendesigner/karte', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501'])->body === $neuPreviewAfter->body,
+    'Ein Layout ohne PSE QSL, TNX QSL und Kommentar bleibt unverändert'
+);
+$cardApp->handle('POST', '/kartenfelder', [], [
+    'csrf_token' => csrfFrom($cardGet('neu', '/', ['station_id' => '15'])->body),
+    'station_id' => '15',
+    'card_present' => ['501' => '1'],
+    'pse_qsl' => ['501' => '1'],
+    'comment' => ['501' => ''],
+], [], null, $cardCookies['neu']);
 
 $blankArt2 = $artPng(20, 80, 140);
 $blankUpload2 = $cardPost('thomas', '/kartendesign/hochladen', ['scope' => 'blank', 'name' => 'Blanko Designer', 'station_id' => '11'], ['design' => uploadFile($blankArt2, 'designer.png')]);

@@ -32,6 +32,9 @@ final class CardLayout
         'my_qth' => 'Eigenes QTH',
         'my_grid' => 'Eigener Locator',
         'my_country' => 'Eigenes Land',
+        'pse_qsl' => 'PSE QSL',
+        'tnx_qsl' => 'TNX QSL',
+        'comment' => 'Kommentar',
     ];
 
     public const FONTS = [
@@ -118,6 +121,9 @@ final class CardLayout
             'my_qth' => trim((string) ($fields['station_city'] ?? '')),
             'my_grid' => strtoupper(trim((string) ($fields['station_gridsquare'] ?? ''))),
             'my_country' => trim((string) ($fields['station_country'] ?? '')),
+            'pse_qsl' => !empty($fields['pse_qsl']) ? 'PSE QSL' : '',
+            'tnx_qsl' => !empty($fields['tnx_qsl']) ? 'TNX QSL' : '',
+            'comment' => Mapping::normalizeComment($fields['comment'] ?? ''),
         ];
     }
 
