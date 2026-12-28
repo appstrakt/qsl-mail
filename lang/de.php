@@ -39,7 +39,7 @@ return array (
     'login.password' => 'Passwort',
     'login.secret_placeholder' => 'Passwort oder wl2_…',
     'login.submit' => 'Anmelden',
-    'overview.subtitle' => 'Papierkarten aus Wavelog per E-Mail versenden',
+    'overview.subtitle' => 'QSL-Karten aus Wavelog per E-Mail versenden',
     'overview.station' => 'Stationsprofil',
     'overview.load_station' => 'Station laden',
     'overview.heading' => 'QSO-Übersicht',
@@ -685,9 +685,9 @@ return array (
       array (
         0 => 'QSO für die Vorschau: füllt die Felder mit einem echten QSO der Station. Ohne QSO zeigt die Karte nur freie Texte.',
         1 => 'Felder: antippen oder auf die Karte ziehen. Verfügbar sind Rufzeichen, Datum, UTC, Band, Modus, RST gesendet und empfangen, Name, QTH, Locator, eigenes Rufzeichen, QTH, Locator und Land sowie PSE QSL, TNX QSL und Kommentar.',
-        2 => 'PSE QSL und TNX QSL: gedruckt wird nur das gesetzte Häkchen aus der Übersicht. Ist das Häkchen aus, bleibt die Stelle leer. Ein leerer Kommentar bleibt leer.',
+        2 => 'PSE QSL und TNX QSL: gedruckt wird nur ein Kreuz, und nur wenn das Häkchen in der Übersicht gesetzt ist. Der Feldtext erscheint nicht. Das Feld ist ein Zeichen breit und hoch, passend zur Schriftgröße. Ist das Häkchen aus, bleibt die Stelle leer. Ein schon platziertes Feld übernimmt Kreuz und Zeichengröße, ohne neu gesetzt zu werden. Ein leerer Kommentar bleibt leer.',
         3 => 'Freier Text: bis zu 200 Zeichen, danach auf der Karte verschieben.',
-        4 => 'Eigenschaften: Schrift Sans, Serif oder Mono, Größe 6 bis 48 pt, Fett, Farbe, Ausrichtung links, Mitte oder rechts, Breite 5 bis 100 Prozent der Karte.',
+        4 => 'Eigenschaften: Schrift Sans, Serif oder Mono, Größe 6 bis 48 pt, Fett, Farbe, Ausrichtung links, Mitte oder rechts, Breite 5 bis 100 Prozent der Karte. PSE QSL und TNX QSL bleiben ein Zeichen breit; die Breite folgt der Schriftgröße.',
         5 => 'Verschieben: ziehen oder die Tasten Hoch, Links, Rechts und Runter. Element entfernen löscht nur das gewählte Element.',
         6 => 'Layout speichern: gilt für dieses Design. Bei einer Blanko-Karte gilt es nur für dieses Konto; die Blanko-Datei bleibt unverändert.',
         7 => 'Bisherige Beschriftung wiederherstellen: löscht das gespeicherte Layout. Ohne Layout wird die Karte wie bisher beschriftet.',
@@ -823,7 +823,7 @@ return array (
     'designer_color' => 'Farbe des gewählten Textes auf der Karte.',
     'designer_bold' => 'Setzt das gewählte Element fett.',
     'designer_align' => 'Richtet den Text links, mittig oder rechts in seiner Breite aus.',
-    'designer_width' => 'Breite des Elements, 5 bis 100 Prozent der Karte. Längerer Text bricht darin um.',
+    'designer_width' => 'Breite des Elements, 5 bis 100 Prozent der Karte. Längerer Text bricht darin um. PSE QSL und TNX QSL sind fest ein Zeichen breit.',
     'designer_text' => 'Freier Text, höchstens 200 Zeichen, unabhängig von den QSO-Feldern.',
     'protocol_event' => 'Zeigt alle Einträge oder nur Versand, eingegangene Antworten oder Bestätigungen in Wavelog.',
     'token' => 'Persönlicher Wavelog-API-v2-Token dieses Kontos. Nötig sind station:read, qso:read und qso:write. Der Token wird nach dem Speichern nicht wieder angezeigt.',
@@ -919,7 +919,7 @@ return array (
       'title' => 'Kartendesigner',
       'paragraphs' => 
       array (
-        0 => 'Auf der Kartendesign-Seite öffnet „Layout bearbeiten“ den Designer. Felder und freie Texte setzt man auf die Karte. Schrift, Größe, Farbe, Fett, Ausrichtung und Breite gelten für das gewählte Element.',
+        0 => 'Auf der Kartendesign-Seite öffnet „Layout bearbeiten“ den Designer. Felder und freie Texte setzt man auf die Karte. Schrift, Größe, Farbe, Fett, Ausrichtung und Breite gelten für das gewählte Element. PSE QSL und TNX QSL drucken nur ein Kreuz, wenn das Häkchen in der Übersicht gesetzt ist. Das Feld ist ein Zeichen groß. Schon platzierte Felder übernehmen das ohne neues Setzen.',
         1 => 'Ein echtes QSO der Station dient als Vorschau. Speichern gilt für dieses Design. Bei einer Blanko-Karte speichert jedes Konto sein eigenes Layout; die Blanko-Datei bleibt unverändert. Ohne gespeichertes Layout bleibt die bisherige Beschriftung. „Bisherige Beschriftung wiederherstellen“ löscht das Layout.',
       ),
     ),

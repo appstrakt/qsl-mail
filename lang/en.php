@@ -39,7 +39,7 @@ return array (
     'login.password' => 'Password',
     'login.secret_placeholder' => 'Password or wl2_…',
     'login.submit' => 'Sign in',
-    'overview.subtitle' => 'Send paper cards from Wavelog by email',
+    'overview.subtitle' => 'Send QSL cards from Wavelog by email',
     'overview.station' => 'Station profile',
     'overview.load_station' => 'Load station',
     'overview.heading' => 'QSO overview',
@@ -685,9 +685,9 @@ return array (
       array (
         0 => 'QSO for the preview: fills the fields with a real QSO of the station. Without a QSO the card shows only free text.',
         1 => 'Fields: tap or drag onto the card. Available are callsign, date, UTC, band, mode, RST sent and received, name, QTH, grid, own callsign, QTH, grid and country, as well as PSE QSL, TNX QSL, and comment.',
-        2 => 'PSE QSL and TNX QSL: only a set tick from the overview is printed. If the tick is off, the place stays empty. An empty comment stays empty.',
+        2 => 'PSE QSL and TNX QSL: only a cross is printed, and only when the tick in the overview is set. The field name is not printed. The field is one character wide and tall, matching the font size. If the tick is off, the place stays empty. A field that is already placed takes the cross and the character size without being placed again. An empty comment stays empty.',
         3 => 'Free text: up to 200 characters, then move it on the card.',
-        4 => 'Properties: font Sans, Serif, or Mono, size 6 to 48 pt, bold, color, alignment left, center, or right, width 5 to 100 percent of the card.',
+        4 => 'Properties: font Sans, Serif, or Mono, size 6 to 48 pt, bold, color, alignment left, center, or right, width 5 to 100 percent of the card. PSE QSL and TNX QSL stay one character wide; the width follows the font size.',
         5 => 'Move: drag or use the keys Up, Left, Right, and Down. Remove element deletes only the selected element.',
         6 => 'Save layout: applies to this design. For a blank card it applies only to this account; the blank file stays unchanged.',
         7 => 'Restore previous lettering: deletes the saved layout. Without a layout the card is lettered as before.',
@@ -823,7 +823,7 @@ return array (
     'designer_color' => 'Color of the selected text on the card.',
     'designer_bold' => 'Sets the selected element in bold.',
     'designer_align' => 'Aligns the text left, center, or right within its width.',
-    'designer_width' => 'Width of the element, 5 to 100 percent of the card. Longer text wraps inside it.',
+    'designer_width' => 'Width of the element, 5 to 100 percent of the card. Longer text wraps inside it. PSE QSL and TNX QSL stay one character wide.',
     'designer_text' => 'Free text, at most 200 characters, independent of the QSO fields.',
     'protocol_event' => 'Shows all entries, or only sends, received replies, or confirmations in Wavelog.',
     'token' => 'Personal Wavelog API v2 token of this account. Needed are station:read, qso:read, and qso:write. The token is not shown again after saving.',
@@ -919,7 +919,7 @@ return array (
       'title' => 'Card designer',
       'paragraphs' => 
       array (
-        0 => 'On the card design page, “Edit layout” opens the designer. Fields and free text are placed on the card. Font, size, color, bold, alignment, and width apply to the selected element.',
+        0 => 'On the card design page, “Edit layout” opens the designer. Fields and free text are placed on the card. Font, size, color, bold, alignment, and width apply to the selected element. PSE QSL and TNX QSL print only a cross when the tick in the overview is set. The field is one character in size. Fields that are already placed take this without being placed again.',
         1 => 'A real QSO of the station serves as the preview. Saving applies to this design. For a blank card each account stores its own layout; the blank file stays unchanged. Without a saved layout the previous lettering stays. “Restore previous lettering” deletes the layout.',
       ),
     ),

@@ -830,7 +830,12 @@ final class Application
 
     private function layoutFor(array $design, int $stationId): ?array
     {
-        return $this->store->getLayout($this->layoutKey($design, $stationId));
+        $layout = $this->store->getLayout($this->layoutKey($design, $stationId));
+        if ($layout === null) {
+            return null;
+        }
+        $portrait = Cards::isPortrait((string) $design['path']);
+        return CardLayout::fitMarks($layout, $portrait ? Cards::A6_SHORT_PX : Cards::A6_LONG_PX);
     }
 
     private function cardDesignerPage(array $query): Response
@@ -948,6 +953,8 @@ final class Application
             if ($layout['elements'] === []) {
                 throw new \InvalidArgumentException(I18n::t('msg.layout_minimum'));
             }
+            $portrait = Cards::isPortrait((string) $design['path']);
+            $layout = CardLayout::fitMarks($layout, $portrait ? Cards::A6_SHORT_PX : Cards::A6_LONG_PX);
             $this->store->saveLayout($this->layoutKey($design, $stationId), $layout);
         } catch (\InvalidArgumentException $exc) {
             return Response::redirect($this->localUrl($back . '&error=' . rawurlencode($exc->getMessage())));

@@ -180,14 +180,62 @@ check($fields['comment'] === '', 'Kommentar ist ohne Vorgabe leer');
 $layoutValues = CardLayout::values($fields);
 $layoutUnchecked = CardLayout::values(Mapping::cardFields(sampleQso(), $station, ['pse_qsl' => false, 'tnx_qsl' => true, 'comment' => '73 de DO4XY']));
 check(
-    ($layoutValues['pse_qsl'] ?? null) === 'PSE QSL'
+    ($layoutValues['pse_qsl'] ?? null) === CardLayout::MARK
     && ($layoutValues['tnx_qsl'] ?? null) === ''
     && ($layoutValues['comment'] ?? null) === ''
     && ($layoutUnchecked['pse_qsl'] ?? null) === ''
-    && ($layoutUnchecked['tnx_qsl'] ?? null) === 'TNX QSL'
+    && ($layoutUnchecked['tnx_qsl'] ?? null) === CardLayout::MARK
     && ($layoutUnchecked['comment'] ?? null) === '73 de DO4XY'
+    && CardLayout::MARK === '×'
     && isset(CardLayout::FIELDS['pse_qsl'], CardLayout::FIELDS['tnx_qsl'], CardLayout::FIELDS['comment']),
     'Layoutfelder drucken PSE QSL und TNX QSL nur bei gesetztem Häkchen und den Kommentar nur wenn er nicht leer ist'
+);
+$legacyMarkLayout = CardLayout::normalize([
+    'elements' => [
+        ['id' => 'pse1', 'type' => 'field', 'field' => 'pse_qsl', 'x' => 0.10, 'y' => 0.20, 'w' => 0.28, 'font' => 'sans', 'size' => 14, 'bold' => true, 'color' => '#0c1c5c', 'align' => 'left'],
+        ['id' => 'tnx1', 'type' => 'field', 'field' => 'tnx_qsl', 'x' => 0.40, 'y' => 0.20, 'w' => 0.28, 'font' => 'sans', 'size' => 14, 'bold' => true, 'color' => '#0c1c5c', 'align' => 'left'],
+        ['id' => 'call1', 'type' => 'field', 'field' => 'call', 'x' => 0.08, 'y' => 0.12, 'w' => 0.40, 'font' => 'sans', 'size' => 18, 'bold' => true, 'color' => '#aa0000', 'align' => 'left'],
+    ],
+]);
+$fittedMarkLayout = CardLayout::fitMarks($legacyMarkLayout, Cards::A6_LONG_PX);
+$plainDesign = pngBytes(874, 620);
+$markOn = Cards::renderBytes($plainDesign, $fields, $legacyMarkLayout);
+$markOff = Cards::renderBytes($plainDesign, Mapping::cardFields(sampleQso(), $station, ['pse_qsl' => false, 'tnx_qsl' => false, 'comment' => '']), $legacyMarkLayout);
+$markBase = Cards::toPng($plainDesign);
+$markBox = static function (float $x, float $y, int $pad = 36): array {
+    $left = (int) round($x * Cards::A6_LONG_PX);
+    $top = (int) round($y * Cards::A6_SHORT_PX);
+    return [$left, $top, $left + $pad, $top + $pad];
+};
+$changedIn = static function (string $base, string $rendered, array $box): int {
+    $a = imagecreatefromstring($base);
+    $b = imagecreatefromstring($rendered);
+    $changed = 0;
+    for ($y = $box[1]; $y <= $box[3]; $y++) {
+        for ($x = $box[0]; $x <= $box[2]; $x++) {
+            if (imagecolorat($a, $x, $y) !== imagecolorat($b, $x, $y)) {
+                $changed++;
+            }
+        }
+    }
+    return $changed;
+};
+checkA6Png($markOn, true, 'Karte mit PSE-Kreuz');
+check(
+    ($fittedMarkLayout['elements'][0]['x'] ?? null) === 0.10
+    && ($fittedMarkLayout['elements'][0]['y'] ?? null) === 0.20
+    && ($fittedMarkLayout['elements'][0]['w'] ?? 1) < 0.05
+    && ($fittedMarkLayout['elements'][1]['w'] ?? 1) < 0.05
+    && ($fittedMarkLayout['elements'][2]['w'] ?? null) === 0.40
+    && ($fittedMarkLayout['elements'][2]['x'] ?? null) === 0.08
+    && $changedIn($markBase, $markOn, $markBox(0.10, 0.20)) > 8
+    && $changedIn($markBase, $markOn, [140, 124, 210, 160]) === 0
+    && $changedIn($markBase, $markOn, $markBox(0.40, 0.20)) === 0
+    && $changedIn($markBase, $markOff, $markBox(0.10, 0.20)) === 0
+    && $changedIn($markBase, $markOff, $markBox(0.40, 0.20)) === 0
+    && !str_contains($markOn, 'PSE QSL')
+    && !str_contains($markOn, 'TNX QSL'),
+    'PSE QSL und TNX QSL zeichnen nur ein Kreuz in Zeichengröße; bestehende breite Felder behalten ihre Position'
 );
 check($fields['station_callsign'] === 'DO4XY' && $fields['station_city'] === 'Kelkheim' && $fields['station_gridsquare'] === 'JO40FE', 'Stationskopf');
 
@@ -4993,9 +5041,12 @@ $cardApp->handle('POST', '/kartenfelder', [], [
 $qslCardOff = $cardGet('neu', '/kartendesigner/karte', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']);
 $qslDesignerOff = $cardGet('neu', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']);
 check(
-    str_contains($qslDesigner->body, '"pse_qsl":"PSE QSL"')
-    && str_contains($qslDesigner->body, '"tnx_qsl":"TNX QSL"')
+    str_contains($qslDesigner->body, '"pse_qsl":"×"')
+    && str_contains($qslDesigner->body, '"tnx_qsl":"×"')
+    && str_contains($qslDesigner->body, 'nur ein Kreuz')
     && str_contains($qslDesigner->body, '"comment":"vy 73 aus Hamburg"')
+    && preg_match('/"field":"pse_qsl"[^}]*"w":(0\.0\d+)/', $qslDesignerOff->body, $savedPse) === 1
+    && (float) $savedPse[1] < 0.05
     && str_contains($qslDesignerOff->body, '"pse_qsl":""')
     && str_contains($qslDesignerOff->body, '"tnx_qsl":""')
     && str_contains($qslDesignerOff->body, '"comment":""')
@@ -5130,7 +5181,9 @@ $handbookNeedles = [
 ];
 $handbookOk = $handbookPage->status === 200
     && str_contains($handbookPage->body, 'href="/handbuch?station_id=15"')
-    && str_contains($cardGet('neu', '/', ['station_id' => '15'])->body, 'href="/handbuch?station_id=15"');
+    && str_contains($cardGet('neu', '/', ['station_id' => '15'])->body, 'href="/handbuch?station_id=15"')
+    && str_contains($handbookPage->body, 'nur ein Kreuz')
+    && str_contains($handbookMd, 'nur ein Kreuz');
 foreach ($handbookNeedles as $needle) {
     $handbookOk = $handbookOk && str_contains($handbookPage->body, $needle) && str_contains($handbookMd, $needle);
 }

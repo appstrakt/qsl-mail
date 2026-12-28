@@ -1132,6 +1132,12 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
   outline: 1px dashed transparent;
 }
 .designer-placed.is-selected { outline-color: var(--qsl-accent); background: rgba(255, 255, 255, 0.18); }
+.designer-placed.is-mark {
+  overflow: hidden;
+  white-space: nowrap;
+  text-align: center;
+  line-height: 1;
+}
 .designer-props label, .designer-props select, .designer-props input[type="number"] { display: block; width: 100%; margin-bottom: 0.45rem; }
 .designer-props input[type="color"] { width: 3.2rem; height: 2rem; padding: 0; }
 .designer-align { border: 0; padding: 0; margin: 0.3rem 0 0.6rem; }

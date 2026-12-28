@@ -337,6 +337,7 @@ final class Cards
     {
         $width = imagesx($image);
         $height = imagesy($image);
+        $layout = CardLayout::fitMarks($layout, $width);
         $values = CardLayout::values($fields, $qso);
         foreach ($layout['elements'] ?? [] as $element) {
             if (!is_array($element)) {
@@ -356,7 +357,10 @@ final class Cards
             $color = imagecolorallocate($image, (int) $rgb[0], (int) $rgb[1], (int) $rgb[2]);
             $boxX = (int) round(((float) ($element['x'] ?? 0)) * $width);
             $boxY = (int) round(((float) ($element['y'] ?? 0)) * $height);
-            $boxW = max(8, (int) round(((float) ($element['w'] ?? 0.28)) * $width));
+            $mark = ($element['type'] ?? '') === 'field' && CardLayout::isMark((string) ($element['field'] ?? ''));
+            $boxW = $mark
+                ? max(1, (int) round(((float) ($element['w'] ?? 0.03)) * $width))
+                : max(8, (int) round(((float) ($element['w'] ?? 0.28)) * $width));
             $align = (string) ($element['align'] ?? 'left');
             $lines = self::wrapText($text, $font, $size, $boxW);
             $lineHeight = (int) round($size * 1.25);

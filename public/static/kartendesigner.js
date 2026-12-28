@@ -30,9 +30,35 @@
   function selected() {
     return elements.find((item) => item.id === selectedId) || null;
   }
+  function isMark(item) {
+    return item && item.type === 'field' && (item.field === 'pse_qsl' || item.field === 'tnx_qsl');
+  }
+  function markWidth(item) {
+    const sizePx = Math.max(6, Math.round((item.size || 12) * (config.dpi || 150) / 72));
+    const canvas = markWidth.canvas || (markWidth.canvas = document.createElement('canvas'));
+    const ctx = canvas.getContext('2d');
+    const family = item.font === 'serif' ? 'QslSerif' : (item.font === 'mono' ? 'QslMono' : 'QslSans');
+    let glyph = sizePx;
+    if (ctx) {
+      ctx.font = (item.bold ? '700 ' : '400 ') + sizePx + 'px ' + family + ', sans-serif';
+      glyph = Math.max(1, Math.ceil(ctx.measureText('×').width));
+    }
+    const cardWidth = config.cardWidth || 874;
+    return Math.min(1, Math.max(0.01, Math.round((glyph / cardWidth) * 10000) / 10000));
+  }
+  function fitMarks() {
+    elements.forEach((item) => {
+      if (isMark(item)) {
+        item.w = markWidth(item);
+      }
+    });
+  }
   function labelOf(item) {
     if (item.type === 'text') {
       return item.text || config.fallbackText || 'Text';
+    }
+    if (isMark(item)) {
+      return '×';
     }
     const value = values[item.field];
     return value ? value : (fields[item.field] || item.field);
@@ -56,10 +82,11 @@
     return Math.max(11, size * (config.dpi || 150) / 72 * (width / (config.cardWidth || 874)));
   }
   function render() {
+    fitMarks();
     layer.replaceChildren();
     elements.forEach((item) => {
       const node = document.createElement('div');
-      node.className = 'designer-placed' + (item.id === selectedId ? ' is-selected' : '');
+      node.className = 'designer-placed' + (isMark(item) ? ' is-mark' : '') + (item.id === selectedId ? ' is-selected' : '');
       node.dataset.id = item.id;
       node.textContent = labelOf(item);
       node.style.left = (item.x * 100) + '%';
@@ -69,7 +96,11 @@
       node.style.fontSize = fontPx(item.size || 12) + 'px';
       node.style.fontWeight = item.bold ? '700' : '400';
       node.style.color = item.color || '#0c1c5c';
-      node.style.textAlign = item.align || 'left';
+      node.style.textAlign = isMark(item) ? 'center' : (item.align || 'left');
+      if (isMark(item)) {
+        node.style.height = fontPx(item.size || 12) + 'px';
+        node.style.lineHeight = fontPx(item.size || 12) + 'px';
+      }
       node.addEventListener('pointerdown', (event) => startDrag(event, item.id));
       layer.appendChild(node);
     });
@@ -93,7 +124,10 @@
     document.getElementById('prop-size').value = String(item.size || 12);
     document.getElementById('prop-bold').checked = !!item.bold;
     document.getElementById('prop-color').value = item.color || '#0c1c5c';
-    document.getElementById('prop-width').value = String(Math.round((item.w || 0.28) * 100));
+    const widthInput = document.getElementById('prop-width');
+    widthInput.value = String(Math.max(1, Math.round((item.w || 0.28) * 100)));
+    widthInput.disabled = isMark(item);
+    widthInput.min = isMark(item) ? '1' : '5';
     document.querySelectorAll('input[name="prop-align"]').forEach((input) => {
       input.checked = input.value === (item.align || 'left');
     });
@@ -113,6 +147,10 @@
       color: '#0c1c5c',
       align: 'left',
     }, partial);
+    if (isMark(item)) {
+      item.w = markWidth(item);
+      item.align = 'center';
+    }
     elements.push(item);
     selectedId = item.id;
     render();
@@ -203,7 +241,13 @@
   bind('prop-size', (item, node) => { item.size = clamp(parseInt(node.value || '12', 10) || 12, 6, 48); });
   bind('prop-bold', (item, node) => { item.bold = node.checked; });
   bind('prop-color', (item, node) => { item.color = node.value; });
-  bind('prop-width', (item, node) => { item.w = clamp((parseInt(node.value || '28', 10) || 28) / 100, 0.05, 1); });
+  bind('prop-width', (item, node) => {
+    if (isMark(item)) {
+      item.w = markWidth(item);
+      return;
+    }
+    item.w = clamp((parseInt(node.value || '28', 10) || 28) / 100, 0.05, 1);
+  });
   document.querySelectorAll('input[name="prop-align"]').forEach((input) => {
     input.addEventListener('change', () => {
       const item = selected();

@@ -15,6 +15,9 @@ final class CardLayout
     public const MAX_TEXT = 200;
     public const MIN_SIZE = 6;
     public const MAX_SIZE = 48;
+    /** Printed mark for a set PSE QSL or TNX QSL tick. One character, not the field name. */
+    public const MARK = '×';
+    private const DPI = 150;
 
     /** @var array<string, string> field key => German label */
     public const FIELDS = [
@@ -121,8 +124,8 @@ final class CardLayout
             'my_qth' => trim((string) ($fields['station_city'] ?? '')),
             'my_grid' => strtoupper(trim((string) ($fields['station_gridsquare'] ?? ''))),
             'my_country' => trim((string) ($fields['station_country'] ?? '')),
-            'pse_qsl' => !empty($fields['pse_qsl']) ? 'PSE QSL' : '',
-            'tnx_qsl' => !empty($fields['tnx_qsl']) ? 'TNX QSL' : '',
+            'pse_qsl' => !empty($fields['pse_qsl']) ? self::MARK : '',
+            'tnx_qsl' => !empty($fields['tnx_qsl']) ? self::MARK : '',
             'comment' => Mapping::normalizeComment($fields['comment'] ?? ''),
         ];
     }
@@ -134,6 +137,49 @@ final class CardLayout
         }
         $key = (string) ($element['field'] ?? '');
         return (string) ($values[$key] ?? '');
+    }
+
+    public static function isMark(string $field): bool
+    {
+        return $field === 'pse_qsl' || $field === 'tnx_qsl';
+    }
+
+    /**
+     * Existing PSE/TNX placements keep their position and take the width of one character
+     * at the layout font size. Other elements stay unchanged.
+     *
+     * @param array{elements?: list<array<string, mixed>>} $layout
+     * @return array{elements: list<array<string, mixed>>}
+     */
+    public static function fitMarks(array $layout, int $cardWidth): array
+    {
+        $elements = [];
+        foreach ($layout['elements'] ?? [] as $element) {
+            if (!is_array($element)) {
+                continue;
+            }
+            if (($element['type'] ?? '') === 'field' && self::isMark((string) ($element['field'] ?? ''))) {
+                $element['w'] = self::markWidth($element, $cardWidth);
+            }
+            $elements[] = $element;
+        }
+        return ['elements' => $elements];
+    }
+
+    /** Width of the cross as a fraction of the card, matching the element font size. */
+    public static function markWidth(array $element, int $cardWidth): float
+    {
+        $sizePx = max(6, (int) round(((int) ($element['size'] ?? 12)) * self::DPI / 72));
+        $glyph = $sizePx;
+        $font = self::fontFile((string) ($element['font'] ?? 'sans'), !empty($element['bold']));
+        if (is_string($font) && function_exists('imagettfbbox')) {
+            $bbox = imagettfbbox($sizePx, 0, $font, self::MARK);
+            if (is_array($bbox)) {
+                $glyph = max(1, abs($bbox[2] - $bbox[0]));
+            }
+        }
+        $fraction = $glyph / max(1, $cardWidth);
+        return round(min(1.0, max(0.01, $fraction)), 4);
     }
 
     public static function fontFile(string $font, bool $bold): ?string
@@ -193,7 +239,7 @@ final class CardLayout
             'text' => $text,
             'x' => self::fraction($item['x'] ?? 0, 'x'),
             'y' => self::fraction($item['y'] ?? 0, 'y'),
-            'w' => self::width($item['w'] ?? 0.28),
+            'w' => self::width($item['w'] ?? 0.28, $type === 'field' && self::isMark($field)),
             'font' => $font,
             'size' => self::size($item['size'] ?? 12),
             'bold' => !empty($item['bold']),
@@ -214,13 +260,14 @@ final class CardLayout
         return round($number, 4);
     }
 
-    private static function width(mixed $value): float
+    private static function width(mixed $value, bool $mark = false): float
     {
         if (!is_numeric($value)) {
             throw new \InvalidArgumentException(I18n::t('layout.bad_width'));
         }
         $number = (float) $value;
-        if ($number < 0.05 || $number > 1) {
+        $min = $mark ? 0.01 : 0.05;
+        if ($number < $min || $number > 1) {
             throw new \InvalidArgumentException(I18n::t('layout.width_range'));
         }
         return round($number, 4);
