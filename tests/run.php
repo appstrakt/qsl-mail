@@ -923,7 +923,9 @@ final class ConfirmationHttp implements HttpClient
             if ($this->forbidConfirmation) {
                 return new HttpResponse(403, '{"error":{"code":"insufficient_scope","message":"Missing confirmation:read"}}');
             }
-            if (str_contains($url, 'page=1')) {
+            parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+            $page = (string) ($query['page'] ?? '');
+            if ($page === '1') {
                 return new HttpResponse(200, json_encode([
                     'data' => [
                         ['qso_id' => 201, 'type' => 'LoTW'],
@@ -933,13 +935,16 @@ final class ConfirmationHttp implements HttpClient
                     'meta' => ['has_more' => true],
                 ], JSON_THROW_ON_ERROR));
             }
-            return new HttpResponse(200, json_encode([
-                'data' => [
-                    ['qso_id' => 203, 'type' => 'Clublog'],
-                    ['qso_id' => 204, 'type' => 'QRZ.com'],
-                ],
-                'meta' => ['has_more' => false],
-            ], JSON_THROW_ON_ERROR));
+            if ($page === '2') {
+                return new HttpResponse(200, json_encode([
+                    'data' => [
+                        ['qso_id' => 203, 'type' => 'Clublog'],
+                        ['qso_id' => 204, 'type' => 'QRZ.com'],
+                    ],
+                    'meta' => ['has_more' => false],
+                ], JSON_THROW_ON_ERROR));
+            }
+            return new HttpResponse(400, '{"error":{"code":"invalid_page","message":"Unexpected page"}}');
         }
         if (str_contains($url, '/qso') && str_contains($url, 'qsl_filter=')) {
             return new HttpResponse(200, json_encode([
@@ -957,8 +962,14 @@ final class ConfirmationHttp implements HttpClient
 $confHttp = new ConfirmationHttp(false);
 $confClient = new WavelogClient('https://wavelog.test', 'wl2_test', $confHttp);
 $confMap = $confClient->listElectronicConfirmations(1, Selection::ELECTRONIC_CONFIRMATION_TYPES, '2026-06-01', '2026-06-05');
+$confPages = array_map(static function (string $url): string {
+    parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+    return (string) ($query['page'] ?? '');
+}, $confHttp->urls);
 check(
-    ($confMap[201] ?? []) === ['lotw']
+    $confPages === ['1', '2']
+    && !$confClient->confirmationListTruncated()
+    && ($confMap[201] ?? []) === ['lotw']
     && ($confMap[202] ?? []) === ['eqsl']
     && ($confMap[203] ?? []) === ['clublog']
     && ($confMap[204] ?? []) === ['qrz']
@@ -1541,7 +1552,7 @@ check(
 $confirmPrevCard = $confirmPrevApp->handle('GET', '/bestaetigen/vorschau/karte', ['station_id' => '1']);
 check(
     $confirmPrevCard->status === 200
-    && $confirmPrevCard->contentType === 'image/png'
+    && ($confirmPrevCard->headers['Content-Type'] ?? '') === 'image/png'
     && str_starts_with($confirmPrevCard->body, "\x89PNG"),
     'GET /bestaetigen/vorschau/karte liefert die gerenderte Beispiel-QSL-Karte als PNG'
 );
