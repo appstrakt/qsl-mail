@@ -7,3 +7,27 @@ $footerBase = htmlspecialchars((string) ($basePath ?? ''), ENT_QUOTES | ENT_SUBS
       <span class="footer-copyright">© 2026 Appstrakt</span>
     </div>
   </footer>
+  <script>
+    (function () {
+      // Wavelog themes colour header and footer in their own stylesheets, so the effective background is
+      // measured: only surfaces light enough for the dark logo artwork (contrast >= 3:1) drop the light field.
+      function luminance(el) {
+        for (; el; el = el.parentElement) {
+          var c = (getComputedStyle(el).backgroundColor.match(/[\d.]+/g) || []).map(Number);
+          if (c.length >= 3 && (c.length < 4 || c[3] > 0)) {
+            return [0.2126, 0.7152, 0.0722].reduce(function (sum, weight, i) {
+              var v = c[i] / 255;
+              return sum + weight * (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+            }, 0);
+          }
+        }
+        return 1;
+      }
+      ['header.qsl-header', 'footer.qsl-footer'].forEach(function (selector) {
+        var el = document.querySelector(selector);
+        if (el) {
+          el.setAttribute('data-qsl-surface', luminance(el) >= 0.6 ? 'light' : 'dark');
+        }
+      });
+    })();
+  </script>

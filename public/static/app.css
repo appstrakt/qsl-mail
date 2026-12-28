@@ -85,14 +85,21 @@ header.qsl-header p {
 }
 .brand-logo-link:hover { text-decoration: none; }
 
+/* Both logos are transparent with dark artwork: on dark theme surfaces they sit on a light rounded
+   field, on light surfaces (data-qsl-surface="light", set by _footer.php) they stand on their own. */
 .brand-logo {
   display: block;
   height: 42px;
   width: auto;
   max-width: 180px;
   flex-shrink: 0;
-  background: transparent;
-  border-radius: 8px;
+  background-color: #f8f9fa;
+  border-radius: 10px;
+}
+
+[data-qsl-surface="light"] .brand-logo {
+  background-color: transparent;
+  border-radius: 0;
 }
 
 /* Wavelog header dropdown: Bootstrap navbar/dropdown classes styled by the loaded theme; fallbacks only apply without a theme.
@@ -302,7 +309,6 @@ main {
   flex: 1 0 auto;
 }
 
-/* The AppStrakt logo has dark lettering; the light chip keeps it readable on dark Wavelog themes. */
 .qsl-footer {
   background-color: var(--qsl-surface);
   border-top: 1px solid var(--qsl-border);
@@ -324,9 +330,15 @@ main {
 .footer-logo-chip {
   display: inline-flex;
   align-items: center;
-  padding: 0.25rem 0.55rem;
-  background-color: #ffffff;
-  border-radius: 6px;
+  padding: 0.3rem 0.6rem;
+  background-color: #f8f9fa;
+  border-radius: 8px;
+}
+
+[data-qsl-surface="light"] .footer-logo-chip {
+  padding: 0.3rem 0;
+  background-color: transparent;
+  border-radius: 0;
 }
 
 .footer-logo {

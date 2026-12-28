@@ -2658,6 +2658,58 @@ check(
     'Footer mit AppStrakt-Logo und „© 2026 Appstrakt“ unter dem Inhalt aller Seiten, AppStrakt-Logo nicht mehr im Header'
 );
 
+$logoAlphaStats = static function (string $png): array {
+    $img = imagecreatefromstring($png);
+    $w = imagesx($img);
+    $h = imagesy($img);
+    $alphaAt = static fn(int $x, int $y): int => (imagecolorat($img, $x, $y) >> 24) & 127;
+    $stats = [
+        'corners' => [$alphaAt(0, 0), $alphaAt($w - 1, 0), $alphaAt(0, $h - 1), $alphaAt($w - 1, $h - 1)],
+        'transparent' => 0, 'opaque' => 0, 'lightVisible' => 0,
+    ];
+    for ($y = 0; $y < $h; $y++) {
+        for ($x = 0; $x < $w; $x++) {
+            $c = imagecolorat($img, $x, $y);
+            $alpha = ($c >> 24) & 127;
+            $stats['transparent'] += $alpha === 127 ? 1 : 0;
+            $stats['opaque'] += $alpha === 0 ? 1 : 0;
+            if ($alpha < 127 && min(($c >> 16) & 255, ($c >> 8) & 255, $c & 255) > 200) {
+                $stats['lightVisible']++;
+            }
+        }
+    }
+    $stats['pixels'] = $w * $h;
+    return $stats;
+};
+$appLogoAlpha = $logoAlphaStats($appLogoResp->body);
+$footerLogoAlpha = $logoAlphaStats($logoResp->body);
+check(
+    $appLogoInfo[0] === 256 && $appLogoAlpha['corners'] === [127, 127, 127, 127]
+    && $appLogoAlpha['transparent'] > $appLogoAlpha['pixels'] / 2 && $appLogoAlpha['opaque'] > 0
+    && $appLogoAlpha['lightVisible'] === 0
+    && $footerLogoAlpha['corners'] === [127, 127, 127, 127]
+    && $footerLogoAlpha['transparent'] > $footerLogoAlpha['pixels'] / 2 && $footerLogoAlpha['opaque'] > 0
+    && $footerLogoAlpha['lightVisible'] === 0,
+    'Beide Logos haben transparenten Hintergrund ohne weißen Saum (QSL-Mail 256 px, AppStrakt)'
+);
+
+$surfaceOk = true;
+foreach ($footerPages as $footerPage) {
+    $scriptAt = strpos($footerPage->body, "el.setAttribute('data-qsl-surface'");
+    $surfaceOk = $surfaceOk && $scriptAt !== false
+        && $scriptAt > strpos($footerPage->body, '<footer class="qsl-footer navbar-light bg-light">')
+        && str_contains($footerPage->body, "['header.qsl-header', 'footer.qsl-footer']");
+}
+$appCss = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css');
+check(
+    $surfaceOk
+    && preg_match('/\.brand-logo \{[^}]*background-color: #f8f9fa;[^}]*border-radius: 10px;/', $appCss) === 1
+    && preg_match('/\.footer-logo-chip \{[^}]*background-color: #f8f9fa;[^}]*border-radius: 8px;/', $appCss) === 1
+    && preg_match('/\[data-qsl-surface="light"\] \.brand-logo \{[^}]*background-color: transparent;/', $appCss) === 1
+    && preg_match('/\[data-qsl-surface="light"\] \.footer-logo-chip \{[^}]*background-color: transparent;/', $appCss) === 1,
+    'Logos stehen auf dunklen Theme-Flächen auf hellem Feld, auf hellen Flächen frei (Helligkeit von Header und Footer gemessen)'
+);
+
 $subRootNavPages = [
     'Übersicht' => '/qsl-mail/',
     'Erhaltene Karten' => '/qsl-mail/erhaltene-karten',
