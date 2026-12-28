@@ -19,7 +19,14 @@ final class Store
         self::EVENT_WAVELOG_CONFIRMED,
     ];
 
+    /** Data of the former single-operator setup belongs to this account. */
+    public const LEGACY_ACCOUNT_ID = 1;
+    /** Settings shared by all accounts (e.g. the Wavelog theme cache). */
+    public const GLOBAL_ACCOUNT_ID = 0;
+    public const MIGRATION_BACKUP_PREFIX = 'qslmail.vor-benutzertrennung-';
+
     private \PDO $pdo;
+    private int $accountId = self::LEGACY_ACCOUNT_ID;
     public string $designDir;
     public string $uploadDir;
     public string $cardDir;
@@ -36,9 +43,11 @@ final class Store
         $this->cardDir = $dataDir . '/cards';
         $this->pdo = new \PDO('sqlite:' . $dataDir . '/qslmail.db');
         $this->pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $this->migrateToAccounts();
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS sends (
                 id INTEGER PRIMARY KEY,
+                account_id INTEGER NOT NULL DEFAULT 1,
                 token TEXT UNIQUE NOT NULL,
                 qso_id INTEGER NOT NULL,
                 station_id INTEGER NOT NULL,
@@ -65,44 +74,14 @@ final class Store
         $this->ensureColumn('sends', 'status', 'TEXT NOT NULL DEFAULT \'sent\'');
         $this->ensureColumn('sends', 'error_message', 'TEXT NOT NULL DEFAULT \'\'');
         $this->ensureColumn('sends', 'wavelog_uploaded_at', 'TEXT');
-        $this->pdo->exec(
-            'CREATE TABLE IF NOT EXISTS callbook_lookups (
-                qso_id INTEGER PRIMARY KEY,
-                callsign TEXT NOT NULL,
-                email TEXT,
-                email_source TEXT,
-                looked_up_at TEXT NOT NULL
-            )'
-        );
-        $this->pdo->exec(
-            'CREATE TABLE IF NOT EXISTS contact_names (
-                qso_id INTEGER PRIMARY KEY,
-                callsign TEXT NOT NULL,
-                first_name TEXT NOT NULL DEFAULT \'\',
-                last_name TEXT NOT NULL DEFAULT \'\',
-                source TEXT,
-                looked_up_at TEXT NOT NULL
-            )'
-        );
-        $this->pdo->exec(
-            'CREATE TABLE IF NOT EXISTS card_options (
-                qso_id INTEGER PRIMARY KEY,
-                pse_qsl INTEGER,
-                tnx_qsl INTEGER,
-                comment TEXT NOT NULL DEFAULT \'\',
-                updated_at TEXT NOT NULL
-            )'
-        );
-        $this->pdo->exec(
-            'CREATE TABLE IF NOT EXISTS settings (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL,
-                updated_at TEXT NOT NULL
-            )'
-        );
+        $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_sends_account ON sends (account_id, qso_id)');
+        foreach (self::ACCOUNT_KEYED_TABLES as $table => $definition) {
+            $this->pdo->exec('CREATE TABLE IF NOT EXISTS ' . $table . ' (' . $definition . ')');
+        }
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS mail_templates (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id INTEGER NOT NULL DEFAULT 1,
                 name TEXT NOT NULL,
                 subject TEXT NOT NULL,
                 body TEXT NOT NULL,
@@ -113,6 +92,7 @@ final class Store
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS event_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id INTEGER NOT NULL DEFAULT 1,
                 event_type TEXT NOT NULL,
                 qso_id INTEGER NOT NULL,
                 station_id INTEGER NOT NULL DEFAULT 0,
@@ -125,6 +105,7 @@ final class Store
         $this->pdo->exec(
             'CREATE INDEX IF NOT EXISTS idx_event_log_created ON event_log (created_at DESC, id DESC)'
         );
+        $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_event_log_account ON event_log (account_id, created_at DESC)');
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -164,9 +145,38 @@ final class Store
                 role TEXT NOT NULL DEFAULT \'operator\',
                 first_login_at TEXT NOT NULL,
                 last_login_at TEXT NOT NULL,
-                login_count INTEGER NOT NULL DEFAULT 0
+                login_count INTEGER NOT NULL DEFAULT 0,
+                password_hash TEXT,
+                must_set_password INTEGER NOT NULL DEFAULT 1
             )'
         );
+        $this->ensureColumn('wavelog_users', 'password_hash', 'TEXT');
+        $this->ensureColumn('wavelog_users', 'must_set_password', 'INTEGER NOT NULL DEFAULT 1');
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS accounts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                label TEXT NOT NULL DEFAULT \'\',
+                wavelog_token_enc TEXT,
+                token_hint TEXT NOT NULL DEFAULT \'\',
+                token_owner TEXT NOT NULL DEFAULT \'\',
+                token_user_id INTEGER,
+                token_invalid INTEGER NOT NULL DEFAULT 0,
+                token_saved_at TEXT,
+                created_at TEXT NOT NULL
+            )'
+        );
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS account_identities (
+                auth_source TEXT NOT NULL,
+                user_ref TEXT NOT NULL,
+                account_id INTEGER NOT NULL,
+                linked_at TEXT NOT NULL,
+                PRIMARY KEY (auth_source, user_ref)
+            )'
+        );
+        $legacy = $this->pdo->prepare('INSERT OR IGNORE INTO accounts (id, label, created_at) VALUES (?, ?, ?)');
+        $legacy->execute([self::LEGACY_ACCOUNT_ID, 'Bisheriger Betrieb', gmdate('c')]);
+        $this->migrateLegacyDesigns();
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS auth_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -179,36 +189,162 @@ final class Store
         $this->ensureDefaultMailTemplate();
     }
 
+    /** Tables whose primary key includes the account; old single-operator versions are rebuilt by the migration. */
+    private const ACCOUNT_KEYED_TABLES = [
+        'callbook_lookups' => 'account_id INTEGER NOT NULL, qso_id INTEGER NOT NULL, callsign TEXT NOT NULL, email TEXT,
+            email_source TEXT, looked_up_at TEXT NOT NULL, PRIMARY KEY (account_id, qso_id)',
+        'contact_names' => 'account_id INTEGER NOT NULL, qso_id INTEGER NOT NULL, callsign TEXT NOT NULL,
+            first_name TEXT NOT NULL DEFAULT \'\', last_name TEXT NOT NULL DEFAULT \'\', source TEXT, looked_up_at TEXT NOT NULL,
+            PRIMARY KEY (account_id, qso_id)',
+        'card_options' => 'account_id INTEGER NOT NULL, qso_id INTEGER NOT NULL, pse_qsl INTEGER, tnx_qsl INTEGER,
+            comment TEXT NOT NULL DEFAULT \'\', updated_at TEXT NOT NULL, PRIMARY KEY (account_id, qso_id)',
+        'settings' => 'account_id INTEGER NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL,
+            PRIMARY KEY (account_id, key)',
+    ];
+    private const ACCOUNT_COLUMN_TABLES = ['sends', 'event_log', 'mail_templates'];
+
+    /**
+     * One-time move from the single-operator schema: every existing row goes to the legacy account
+     * (the Wavelog theme cache becomes global). A copy of the database is written first.
+     */
+    private function migrateToAccounts(): void
+    {
+        $pending = [];
+        foreach (array_merge(self::ACCOUNT_COLUMN_TABLES, array_keys(self::ACCOUNT_KEYED_TABLES)) as $table) {
+            $columns = $this->columns($table);
+            if ($columns !== [] && !in_array('account_id', $columns, true)) {
+                $pending[$table] = $columns;
+            }
+        }
+        if ($pending === []) {
+            return;
+        }
+        $this->backupDatabase();
+        $this->pdo->beginTransaction();
+        try {
+            foreach ($pending as $table => $columns) {
+                if (in_array($table, self::ACCOUNT_COLUMN_TABLES, true)) {
+                    $this->pdo->exec('ALTER TABLE ' . $table . ' ADD COLUMN account_id INTEGER NOT NULL DEFAULT ' . self::LEGACY_ACCOUNT_ID);
+                    continue;
+                }
+                $accountExpr = $table === 'settings'
+                    ? 'CASE WHEN key = ' . $this->pdo->quote(WavelogTheme::CACHE_KEY) . ' THEN ' . self::GLOBAL_ACCOUNT_ID . ' ELSE ' . self::LEGACY_ACCOUNT_ID . ' END'
+                    : (string) self::LEGACY_ACCOUNT_ID;
+                $list = implode(', ', $columns);
+                $this->pdo->exec('ALTER TABLE ' . $table . ' RENAME TO ' . $table . '_einzelbetrieb');
+                $this->pdo->exec('CREATE TABLE ' . $table . ' (' . self::ACCOUNT_KEYED_TABLES[$table] . ')');
+                $this->pdo->exec(
+                    'INSERT INTO ' . $table . ' (account_id, ' . $list . ') SELECT ' . $accountExpr . ', ' . $list . ' FROM ' . $table . '_einzelbetrieb'
+                );
+                $this->pdo->exec('DROP TABLE ' . $table . '_einzelbetrieb');
+            }
+            $this->pdo->commit();
+        } catch (\Throwable $exc) {
+            $this->pdo->rollBack();
+            throw $exc;
+        }
+    }
+
+    private function backupDatabase(): void
+    {
+        $target = $this->dataDir . '/' . self::MIGRATION_BACKUP_PREFIX . gmdate('Ymd-His') . '.db';
+        if (is_file($target)) {
+            return;
+        }
+        try {
+            $this->pdo->exec('VACUUM INTO ' . $this->pdo->quote($target));
+        } catch (\Throwable) {
+            if (!@copy($this->dataDir . '/qslmail.db', $target)) {
+                throw new \RuntimeException('Sicherungskopie vor der Umstellung auf Benutzerkonten fehlgeschlagen');
+            }
+        }
+    }
+
+    /** Card designs used to live directly in designs/; they belong to the legacy account. */
+    private function migrateLegacyDesigns(): void
+    {
+        $legacyFiles = glob($this->designDir . '/*.png') ?: [];
+        if ($legacyFiles === []) {
+            return;
+        }
+        $targetDir = $this->accountDesignDir(self::LEGACY_ACCOUNT_ID);
+        foreach ($legacyFiles as $file) {
+            $target = $targetDir . '/' . basename($file);
+            if (!is_file($target)) {
+                rename($file, $target);
+            }
+        }
+    }
+
+    /** @return list<string> */
+    private function columns(string $table): array
+    {
+        $stmt = $this->pdo->query('PRAGMA table_info(' . $table . ')');
+        return $stmt ? array_map('strval', $stmt->fetchAll(\PDO::FETCH_COLUMN, 1)) : [];
+    }
+
+    public function useAccount(int $accountId): void
+    {
+        $this->accountId = $accountId;
+    }
+
+    public function accountId(): int
+    {
+        return $this->accountId;
+    }
+
     public function getSetting(string $key, ?string $default = null): ?string
     {
-        $stmt = $this->pdo->prepare('SELECT value FROM settings WHERE key = ?');
-        $stmt->execute([$key]);
-        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
-        return $row === false ? $default : (string) $row['value'];
+        return $this->readSetting($this->accountId, $key, $default);
     }
 
     public function setSetting(string $key, string $value): void
     {
+        $this->writeSetting($this->accountId, $key, $value);
+    }
+
+    public function getGlobalSetting(string $key, ?string $default = null): ?string
+    {
+        return $this->readSetting(self::GLOBAL_ACCOUNT_ID, $key, $default);
+    }
+
+    public function setGlobalSetting(string $key, string $value): void
+    {
+        $this->writeSetting(self::GLOBAL_ACCOUNT_ID, $key, $value);
+    }
+
+    private function readSetting(int $accountId, string $key, ?string $default): ?string
+    {
+        $stmt = $this->pdo->prepare('SELECT value FROM settings WHERE account_id = ? AND key = ?');
+        $stmt->execute([$accountId, $key]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? $default : (string) $row['value'];
+    }
+
+    private function writeSetting(int $accountId, string $key, string $value): void
+    {
         $stmt = $this->pdo->prepare(
-            'INSERT INTO settings (key, value, updated_at)
-             VALUES (?, ?, ?)
-             ON CONFLICT(key) DO UPDATE SET
+            'INSERT INTO settings (account_id, key, value, updated_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(account_id, key) DO UPDATE SET
                 value = excluded.value,
                 updated_at = excluded.updated_at'
         );
-        $stmt->execute([$key, $value, gmdate('c')]);
+        $stmt->execute([$accountId, $key, $value, gmdate('c')]);
     }
 
     /** @return list<array{id:int,name:string,subject:string,body:string,is_default:bool,updated_at:string}> */
     public function listMailTemplates(): array
     {
         $this->ensureDefaultMailTemplate();
-        $stmt = $this->pdo->query(
+        $stmt = $this->pdo->prepare(
             'SELECT id, name, subject, body, is_default, updated_at
              FROM mail_templates
+             WHERE account_id = ?
              ORDER BY is_default DESC, id ASC'
         );
-        $rows = $stmt ? $stmt->fetchAll(\PDO::FETCH_ASSOC) : [];
+        $stmt->execute([$this->accountId]);
+        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         return array_map([self::class, 'hydrateMailTemplate'], $rows);
     }
 
@@ -219,9 +355,9 @@ final class Store
             return null;
         }
         $stmt = $this->pdo->prepare(
-            'SELECT id, name, subject, body, is_default, updated_at FROM mail_templates WHERE id = ?'
+            'SELECT id, name, subject, body, is_default, updated_at FROM mail_templates WHERE id = ? AND account_id = ?'
         );
-        $stmt->execute([$id]);
+        $stmt->execute([$id, $this->accountId]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);
         return $row === false ? null : self::hydrateMailTemplate($row);
     }
@@ -263,7 +399,7 @@ final class Store
         $existing = ($id !== null && $id > 0) ? $this->getMailTemplate($id) : null;
 
         if ($makeDefault) {
-            $this->pdo->exec('UPDATE mail_templates SET is_default = 0');
+            $this->pdo->prepare('UPDATE mail_templates SET is_default = 0 WHERE account_id = ?')->execute([$this->accountId]);
         }
 
         if ($existing !== null) {
@@ -271,18 +407,17 @@ final class Store
             $stmt = $this->pdo->prepare(
                 'UPDATE mail_templates
                  SET name = ?, subject = ?, body = ?, is_default = ?, updated_at = ?
-                 WHERE id = ?'
+                 WHERE id = ? AND account_id = ?'
             );
-            $stmt->execute([$cleanName, $cleanSubject, $cleanBody, $isDefault ? 1 : 0, $now, $existing['id']]);
+            $stmt->execute([$cleanName, $cleanSubject, $cleanBody, $isDefault ? 1 : 0, $now, $existing['id'], $this->accountId]);
             $savedId = $existing['id'];
         } else {
-            $count = (int) $this->pdo->query('SELECT COUNT(*) FROM mail_templates')->fetchColumn();
-            $isDefault = $makeDefault || $count === 0;
+            $isDefault = $makeDefault || $this->countMailTemplates() === 0;
             $stmt = $this->pdo->prepare(
-                'INSERT INTO mail_templates (name, subject, body, is_default, updated_at)
-                 VALUES (?, ?, ?, ?, ?)'
+                'INSERT INTO mail_templates (account_id, name, subject, body, is_default, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?)'
             );
-            $stmt->execute([$cleanName, $cleanSubject, $cleanBody, $isDefault ? 1 : 0, $now]);
+            $stmt->execute([$this->accountId, $cleanName, $cleanSubject, $cleanBody, $isDefault ? 1 : 0, $now]);
             $savedId = (int) $this->pdo->lastInsertId();
         }
 
@@ -295,14 +430,15 @@ final class Store
         if ($existing === null) {
             return false;
         }
-        $count = (int) $this->pdo->query('SELECT COUNT(*) FROM mail_templates')->fetchColumn();
-        if ($count <= 1) {
+        if ($this->countMailTemplates() <= 1) {
             return false;
         }
-        $stmt = $this->pdo->prepare('DELETE FROM mail_templates WHERE id = ?');
-        $stmt->execute([$id]);
+        $stmt = $this->pdo->prepare('DELETE FROM mail_templates WHERE id = ? AND account_id = ?');
+        $stmt->execute([$id, $this->accountId]);
         if ($existing['is_default']) {
-            $firstId = $this->pdo->query('SELECT id FROM mail_templates ORDER BY id ASC LIMIT 1')->fetchColumn();
+            $first = $this->pdo->prepare('SELECT id FROM mail_templates WHERE account_id = ? ORDER BY id ASC LIMIT 1');
+            $first->execute([$this->accountId]);
+            $firstId = $first->fetchColumn();
             if ($firstId !== false) {
                 $promote = $this->pdo->prepare('UPDATE mail_templates SET is_default = 1 WHERE id = ?');
                 $promote->execute([(int) $firstId]);
@@ -311,17 +447,24 @@ final class Store
         return true;
     }
 
+    private function countMailTemplates(): int
+    {
+        $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM mail_templates WHERE account_id = ?');
+        $stmt->execute([$this->accountId]);
+        return (int) $stmt->fetchColumn();
+    }
+
     private function ensureDefaultMailTemplate(): void
     {
-        $count = (int) $this->pdo->query('SELECT COUNT(*) FROM mail_templates')->fetchColumn();
-        if ($count > 0) {
+        if ($this->countMailTemplates() > 0) {
             return;
         }
         $stmt = $this->pdo->prepare(
-            'INSERT INTO mail_templates (name, subject, body, is_default, updated_at)
-             VALUES (?, ?, ?, 1, ?)'
+            'INSERT INTO mail_templates (account_id, name, subject, body, is_default, updated_at)
+             VALUES (?, ?, ?, ?, 1, ?)'
         );
         $stmt->execute([
+            $this->accountId,
             MailTemplates::DEFAULT_NAME,
             MailTemplates::DEFAULT_SUBJECT,
             MailTemplates::DEFAULT_BODY,
@@ -344,8 +487,8 @@ final class Store
 
     public function contactNames(int $qsoId): ?array
     {
-        $stmt = $this->pdo->prepare('SELECT qso_id, callsign, first_name, last_name, source, looked_up_at FROM contact_names WHERE qso_id = ?');
-        $stmt->execute([$qsoId]);
+        $stmt = $this->pdo->prepare('SELECT qso_id, callsign, first_name, last_name, source, looked_up_at FROM contact_names WHERE account_id = ? AND qso_id = ?');
+        $stmt->execute([$this->accountId, $qsoId]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);
         if ($row === false) {
             return null;
@@ -363,9 +506,9 @@ final class Store
     public function saveContactNames(int $qsoId, string $callsign, string $firstName, string $lastName, ?string $source): void
     {
         $stmt = $this->pdo->prepare(
-            'INSERT INTO contact_names (qso_id, callsign, first_name, last_name, source, looked_up_at)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT(qso_id) DO UPDATE SET
+            'INSERT INTO contact_names (account_id, qso_id, callsign, first_name, last_name, source, looked_up_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(account_id, qso_id) DO UPDATE SET
                 callsign = excluded.callsign,
                 first_name = excluded.first_name,
                 last_name = excluded.last_name,
@@ -373,6 +516,7 @@ final class Store
                 looked_up_at = excluded.looked_up_at'
         );
         $stmt->execute([
+            $this->accountId,
             $qsoId,
             $callsign,
             Mapping::text($firstName),
@@ -393,8 +537,8 @@ final class Store
 
     public function cardOptions(int $qsoId): ?array
     {
-        $stmt = $this->pdo->prepare('SELECT qso_id, pse_qsl, tnx_qsl, comment, updated_at FROM card_options WHERE qso_id = ?');
-        $stmt->execute([$qsoId]);
+        $stmt = $this->pdo->prepare('SELECT qso_id, pse_qsl, tnx_qsl, comment, updated_at FROM card_options WHERE account_id = ? AND qso_id = ?');
+        $stmt->execute([$this->accountId, $qsoId]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);
         if ($row === false) {
             return null;
@@ -411,15 +555,16 @@ final class Store
     public function saveCardOptions(int $qsoId, ?bool $pseQsl, ?bool $tnxQsl, string $comment): void
     {
         $stmt = $this->pdo->prepare(
-            'INSERT INTO card_options (qso_id, pse_qsl, tnx_qsl, comment, updated_at)
-             VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT(qso_id) DO UPDATE SET
+            'INSERT INTO card_options (account_id, qso_id, pse_qsl, tnx_qsl, comment, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT(account_id, qso_id) DO UPDATE SET
                 pse_qsl = excluded.pse_qsl,
                 tnx_qsl = excluded.tnx_qsl,
                 comment = excluded.comment,
                 updated_at = excluded.updated_at'
         );
         $stmt->execute([
+            $this->accountId,
             $qsoId,
             $pseQsl === null ? null : ($pseQsl ? 1 : 0),
             $tnxQsl === null ? null : ($tnxQsl ? 1 : 0),
@@ -430,8 +575,8 @@ final class Store
 
     public function callbookLookup(int $qsoId): ?array
     {
-        $stmt = $this->pdo->prepare('SELECT qso_id, callsign, email, email_source, looked_up_at FROM callbook_lookups WHERE qso_id = ?');
-        $stmt->execute([$qsoId]);
+        $stmt = $this->pdo->prepare('SELECT qso_id, callsign, email, email_source, looked_up_at FROM callbook_lookups WHERE account_id = ? AND qso_id = ?');
+        $stmt->execute([$this->accountId, $qsoId]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);
         return $row === false ? null : $row;
     }
@@ -439,33 +584,47 @@ final class Store
     public function saveCallbookLookup(int $qsoId, string $callsign, ?string $email, ?string $source): void
     {
         $stmt = $this->pdo->prepare(
-            'INSERT INTO callbook_lookups (qso_id, callsign, email, email_source, looked_up_at)
-             VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT(qso_id) DO UPDATE SET
+            'INSERT INTO callbook_lookups (account_id, qso_id, callsign, email, email_source, looked_up_at)
+             VALUES (?, ?, ?, ?, ?, ?)
+             ON CONFLICT(account_id, qso_id) DO UPDATE SET
                 callsign = excluded.callsign,
                 email = excluded.email,
                 email_source = excluded.email_source,
                 looked_up_at = excluded.looked_up_at'
         );
-        $stmt->execute([$qsoId, $callsign, $email, $source, gmdate('c')]);
+        $stmt->execute([$this->accountId, $qsoId, $callsign, $email, $source, gmdate('c')]);
     }
 
     public function designPath(int $stationId, string $defaultDesign): string
     {
-        $custom = $this->designDir . '/' . $stationId . '.png';
+        $custom = $this->customDesignPath($stationId);
         return is_file($custom) ? $custom : $defaultDesign;
     }
 
     public function saveDesign(int $stationId, string $pngBytes): string
     {
-        $path = $this->designDir . '/' . $stationId . '.png';
+        $path = $this->customDesignPath($stationId);
         file_put_contents($path, $pngBytes);
         return $path;
     }
 
     public function hasCustomDesign(int $stationId): bool
     {
-        return is_file($this->designDir . '/' . $stationId . '.png');
+        return is_file($this->customDesignPath($stationId));
+    }
+
+    private function customDesignPath(int $stationId): string
+    {
+        return $this->accountDesignDir($this->accountId) . '/' . max(0, $stationId) . '.png';
+    }
+
+    private function accountDesignDir(int $accountId): string
+    {
+        $dir = $this->designDir . '/' . $accountId;
+        if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+            throw new \RuntimeException('Designverzeichnis konnte nicht angelegt werden');
+        }
+        return $dir;
     }
 
     public function createSend(
@@ -486,10 +645,11 @@ final class Store
         $cardName = $token . '.png';
         file_put_contents($this->cardDir . '/' . $cardName, $cardPng);
         $stmt = $this->pdo->prepare(
-            'INSERT INTO sends (token, qso_id, station_id, callsign, first_name, last_name, email, email_source, sent_at, card_name, qso_json, template_id, status, error_message)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO sends (account_id, token, qso_id, station_id, callsign, first_name, last_name, email, email_source, sent_at, card_name, qso_json, template_id, status, error_message)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
+            $this->accountId,
             $token,
             $qsoId,
             $stationId,
@@ -524,6 +684,7 @@ final class Store
         $stmt->execute([self::STATUS_FAILED, trim($errorMessage), $token]);
     }
 
+    /** Any account: the token from the e-mail is the only key the QSL recipient has. */
     public function getByToken(string $token): ?array
     {
         $stmt = $this->pdo->prepare('SELECT * FROM sends WHERE token = ?');
@@ -532,10 +693,19 @@ final class Store
         return $row === false ? null : $row;
     }
 
+    /** Only sends of the active account, for operator pages. */
+    public function getOwnByToken(string $token): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM sends WHERE token = ? AND account_id = ?');
+        $stmt->execute([$token, $this->accountId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : $row;
+    }
+
     public function latestByQso(int $qsoId): ?array
     {
-        $stmt = $this->pdo->prepare('SELECT * FROM sends WHERE qso_id = ? ORDER BY id DESC LIMIT 1');
-        $stmt->execute([$qsoId]);
+        $stmt = $this->pdo->prepare('SELECT * FROM sends WHERE account_id = ? AND qso_id = ? ORDER BY id DESC LIMIT 1');
+        $stmt->execute([$this->accountId, $qsoId]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);
         return $row === false ? null : $row;
     }
@@ -560,15 +730,17 @@ final class Store
     /** @return list<array<string, mixed>> */
     public function listUploadedCards(): array
     {
-        $stmt = $this->pdo->query(
+        $stmt = $this->pdo->prepare(
             'SELECT * FROM sends
-             WHERE uploaded_at IS NOT NULL
+             WHERE account_id = ?
+               AND uploaded_at IS NOT NULL
                AND uploaded_at != \'\'
                AND upload_name IS NOT NULL
                AND upload_name != \'\'
              ORDER BY uploaded_at DESC, id DESC'
         );
-        return $stmt ? $stmt->fetchAll(\PDO::FETCH_ASSOC) : [];
+        $stmt->execute([$this->accountId]);
+        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
     }
 
     public function setWavelogUploaded(string $token, bool $uploaded): bool
@@ -577,10 +749,11 @@ final class Store
             'UPDATE sends
              SET wavelog_uploaded_at = ?
              WHERE token = ?
+               AND account_id = ?
                AND upload_name IS NOT NULL
                AND upload_name != \'\''
         );
-        $stmt->execute([$uploaded ? gmdate('c') : null, $token]);
+        $stmt->execute([$uploaded ? gmdate('c') : null, $token, $this->accountId]);
         return $stmt->rowCount() > 0;
     }
 
@@ -608,10 +781,11 @@ final class Store
         }
         $timestamp = ($createdAt !== null && trim($createdAt) !== '') ? trim($createdAt) : gmdate('c');
         $stmt = $this->pdo->prepare(
-            'INSERT INTO event_log (event_type, qso_id, station_id, callsign, qso_summary, detail, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO event_log (account_id, event_type, qso_id, station_id, callsign, qso_summary, detail, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
+            $this->accountId,
             $eventType,
             $qsoId,
             $stationId,
@@ -630,18 +804,20 @@ final class Store
             $stmt = $this->pdo->prepare(
                 'SELECT id, event_type, qso_id, station_id, callsign, qso_summary, detail, created_at
                  FROM event_log
-                 WHERE event_type = ?
+                 WHERE account_id = ? AND event_type = ?
                  ORDER BY created_at DESC, id DESC'
             );
-            $stmt->execute([$eventType]);
+            $stmt->execute([$this->accountId, $eventType]);
         } else {
-            $stmt = $this->pdo->query(
+            $stmt = $this->pdo->prepare(
                 'SELECT id, event_type, qso_id, station_id, callsign, qso_summary, detail, created_at
                  FROM event_log
+                 WHERE account_id = ?
                  ORDER BY created_at DESC, id DESC'
             );
+            $stmt->execute([$this->accountId]);
         }
-        $rows = $stmt ? $stmt->fetchAll(\PDO::FETCH_ASSOC) : [];
+        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         return array_map(static fn(array $row): array => [
             'id' => (int) ($row['id'] ?? 0),
             'event_type' => (string) ($row['event_type'] ?? ''),
@@ -663,8 +839,9 @@ final class Store
             self::EVENT_REPLY_RECEIVED => 0,
             self::EVENT_WAVELOG_CONFIRMED => 0,
         ];
-        $stmt = $this->pdo->query('SELECT event_type, COUNT(*) AS cnt FROM event_log GROUP BY event_type');
-        $rows = $stmt ? $stmt->fetchAll(\PDO::FETCH_ASSOC) : [];
+        $stmt = $this->pdo->prepare('SELECT event_type, COUNT(*) AS cnt FROM event_log WHERE account_id = ? GROUP BY event_type');
+        $stmt->execute([$this->accountId]);
+        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
         foreach ($rows as $row) {
             $type = (string) ($row['event_type'] ?? '');
             $cnt = (int) ($row['cnt'] ?? 0);
@@ -754,18 +931,50 @@ final class Store
         $stmt->execute([gmdate('c', $timestamp), $id]);
     }
 
-    /** Remembers a Wavelog account after a successful token login; callsign and role follow the latest login. */
-    public function recordWavelogLogin(int $userId, string $callsign, string $role, int $timestamp): void
+    /**
+     * Remembers a Wavelog account after a successful login; callsign and role follow the latest login.
+     * A token login always asks for a new password, a password login clears that request.
+     */
+    public function recordWavelogLogin(int $userId, string $callsign, string $role, int $timestamp, bool $mustSetPassword = true): void
     {
         $now = gmdate('c', $timestamp);
         $stmt = $this->pdo->prepare(
-            'INSERT INTO wavelog_users (user_id, callsign, role, first_login_at, last_login_at, login_count)
-             VALUES (?, ?, ?, ?, ?, 1)
+            'INSERT INTO wavelog_users (user_id, callsign, role, first_login_at, last_login_at, login_count, must_set_password)
+             VALUES (?, ?, ?, ?, ?, 1, ?)
              ON CONFLICT(user_id) DO UPDATE SET
                 callsign = excluded.callsign, role = excluded.role,
-                last_login_at = excluded.last_login_at, login_count = login_count + 1'
+                last_login_at = excluded.last_login_at, login_count = login_count + 1,
+                must_set_password = excluded.must_set_password'
         );
-        $stmt->execute([$userId, $callsign, $role, $now, $now]);
+        $stmt->execute([$userId, $callsign, $role, $now, $now, $mustSetPassword ? 1 : 0]);
+    }
+
+    /** @return list<array{user_id:int,callsign:string,role:string,password_hash:?string,must_set_password:bool}> */
+    public function findWavelogUsersByCallsign(string $callsign): array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM wavelog_users WHERE callsign = ? COLLATE NOCASE ORDER BY user_id ASC');
+        $stmt->execute([$callsign]);
+        return array_map(static fn(array $row): array => [
+            'user_id' => (int) $row['user_id'],
+            'callsign' => (string) $row['callsign'],
+            'role' => (string) $row['role'],
+            'password_hash' => $row['password_hash'] !== null && $row['password_hash'] !== '' ? (string) $row['password_hash'] : null,
+            'must_set_password' => (int) $row['must_set_password'] === 1,
+        ], $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    public function setWavelogPassword(int $userId, string $passwordHash): void
+    {
+        $stmt = $this->pdo->prepare('UPDATE wavelog_users SET password_hash = ?, must_set_password = 0 WHERE user_id = ?');
+        $stmt->execute([$passwordHash, $userId]);
+    }
+
+    public function wavelogPasswordHash(int $userId): ?string
+    {
+        $stmt = $this->pdo->prepare('SELECT password_hash FROM wavelog_users WHERE user_id = ?');
+        $stmt->execute([$userId]);
+        $hash = $stmt->fetchColumn();
+        return is_string($hash) && $hash !== '' ? $hash : null;
     }
 
     /** @return array{user_id:int,callsign:string,role:string,first_login_at:string,last_login_at:string,login_count:int}|null */
@@ -794,7 +1003,102 @@ final class Store
             'first_login_at' => (string) $row['first_login_at'],
             'last_login_at' => (string) $row['last_login_at'],
             'login_count' => (int) $row['login_count'],
+            'has_password' => ($row['password_hash'] ?? null) !== null && $row['password_hash'] !== '',
+            'must_set_password' => (int) ($row['must_set_password'] ?? 1) === 1,
         ];
+    }
+
+    /** @return array{id:int,label:string,has_token:bool,token_enc:?string,token_hint:string,token_owner:string,token_user_id:?int,token_invalid:bool,token_saved_at:?string}|null */
+    public function getAccount(int $accountId): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM accounts WHERE id = ?');
+        $stmt->execute([$accountId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ($row === false) {
+            return null;
+        }
+        $enc = $row['wavelog_token_enc'] !== null && $row['wavelog_token_enc'] !== '' ? (string) $row['wavelog_token_enc'] : null;
+        return [
+            'id' => (int) $row['id'],
+            'label' => (string) $row['label'],
+            'has_token' => $enc !== null,
+            'token_enc' => $enc,
+            'token_hint' => (string) $row['token_hint'],
+            'token_owner' => (string) $row['token_owner'],
+            'token_user_id' => $row['token_user_id'] !== null ? (int) $row['token_user_id'] : null,
+            'token_invalid' => (int) $row['token_invalid'] === 1,
+            'token_saved_at' => $row['token_saved_at'] !== null ? (string) $row['token_saved_at'] : null,
+        ];
+    }
+
+    public function createAccount(string $label): int
+    {
+        $stmt = $this->pdo->prepare('INSERT INTO accounts (label, created_at) VALUES (?, ?)');
+        $stmt->execute([mb_substr($label, 0, 64), gmdate('c')]);
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    public function accountIdForIdentity(string $authSource, string $userRef): ?int
+    {
+        $stmt = $this->pdo->prepare('SELECT account_id FROM account_identities WHERE auth_source = ? AND user_ref = ?');
+        $stmt->execute([$authSource, $userRef]);
+        $id = $stmt->fetchColumn();
+        return $id === false ? null : (int) $id;
+    }
+
+    public function linkIdentity(string $authSource, string $userRef, int $accountId): void
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT OR IGNORE INTO account_identities (auth_source, user_ref, account_id, linked_at) VALUES (?, ?, ?, ?)'
+        );
+        $stmt->execute([$authSource, $userRef, $accountId, gmdate('c')]);
+    }
+
+    public function unlinkIdentity(string $authSource, string $userRef): void
+    {
+        $stmt = $this->pdo->prepare('DELETE FROM account_identities WHERE auth_source = ? AND user_ref = ?');
+        $stmt->execute([$authSource, $userRef]);
+    }
+
+    /** Whether a login of this source already took over the data of the former single-operator setup. */
+    public function legacyAccountClaimed(string $authSource): bool
+    {
+        $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM account_identities WHERE auth_source = ? AND account_id = ?');
+        $stmt->execute([$authSource, self::LEGACY_ACCOUNT_ID]);
+        return (int) $stmt->fetchColumn() > 0;
+    }
+
+    public function firstUserId(): ?int
+    {
+        $id = $this->pdo->query('SELECT MIN(id) FROM users')->fetchColumn();
+        return $id === null || $id === false ? null : (int) $id;
+    }
+
+    public function saveAccountToken(int $accountId, string $encryptedToken, string $hint, string $owner, int $wavelogUserId): void
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE accounts SET wavelog_token_enc = ?, token_hint = ?, token_owner = ?, token_user_id = ?, token_invalid = 0, token_saved_at = ?
+             WHERE id = ?'
+        );
+        $stmt->execute([$encryptedToken, $hint, $owner, $wavelogUserId, gmdate('c'), $accountId]);
+    }
+
+    public function markAccountTokenInvalid(int $accountId): void
+    {
+        $stmt = $this->pdo->prepare('UPDATE accounts SET token_invalid = 1 WHERE id = ?');
+        $stmt->execute([$accountId]);
+    }
+
+    /** @return array<string,int> rows per table for the given account, used to report the migration */
+    public function countAccountData(int $accountId): array
+    {
+        $counts = [];
+        foreach (['sends', 'event_log', 'mail_templates', 'callbook_lookups', 'contact_names', 'card_options', 'settings'] as $table) {
+            $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM ' . $table . ' WHERE account_id = ?');
+            $stmt->execute([$accountId]);
+            $counts[$table] = (int) $stmt->fetchColumn();
+        }
+        return $counts;
     }
 
     public function createSession(string $idHash, string $authSource, string $userRef, string $csrfToken, int $createdAt, int $expiresAt): void

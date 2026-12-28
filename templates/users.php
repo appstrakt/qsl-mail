@@ -60,7 +60,7 @@ $eventLabels = [
 <?php if ($wavelogMode): ?>
       <section class="panel card">
         <h2>Angemeldete Wavelog-Benutzer</h2>
-        <p class="muted">Anmeldung mit Wavelog-Konto und persönlichem API-Token. Jeder Wavelog-Benutzer kann sich anmelden; Konten und Token werden in Wavelog verwaltet. Administrator ist das Wavelog-Konto, dem der in qsl-mail eingetragene API-Token gehört, alle anderen sind Betreiber.</p>
+        <p class="muted">Jeder Wavelog-Benutzer kann sich mit Rufzeichen anmelden: beim ersten Mal (und bei vergessenem Passwort) mit seinem persönlichen API-Token, danach mit einem eigenen Passwort. Administrator ist das Wavelog-Konto, dem der in qsl-mail eingetragene API-Token gehört, alle anderen sind Betreiber. Die Daten jedes Kontos sieht nur das Konto selbst.</p>
 <?php if ($wavelogUsers === []): ?>
         <p class="muted">Noch niemand hat sich angemeldet.</p>
 <?php else: ?>
@@ -74,6 +74,7 @@ $eventLabels = [
                 <th>Erste Anmeldung</th>
                 <th>Letzte Anmeldung</th>
                 <th>Anmeldungen</th>
+                <th>Passwort</th>
               </tr>
             </thead>
             <tbody>
@@ -85,6 +86,7 @@ $eventLabels = [
                 <td class="nowrap"><?= $h($wlUser['first_login_utc']) ?></td>
                 <td class="nowrap"><?= $h($wlUser['last_login_utc']) ?></td>
                 <td class="nowrap"><?= $h($wlUser['login_count']) ?></td>
+                <td class="nowrap"><?= !empty($wlUser['has_password']) && empty($wlUser['must_set_password']) ? 'festgelegt' : 'noch offen' ?></td>
               </tr>
 <?php endforeach; ?>
             </tbody>

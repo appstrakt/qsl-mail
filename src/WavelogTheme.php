@@ -189,7 +189,7 @@ final class WavelogTheme
     /** @return array<string, mixed>|null */
     private function readCache(): ?array
     {
-        $raw = $this->store->getSetting(self::CACHE_KEY);
+        $raw = $this->store->getGlobalSetting(self::CACHE_KEY);
         if ($raw === null || $raw === '') {
             return null;
         }
@@ -202,7 +202,7 @@ final class WavelogTheme
     {
         $encoded = json_encode($entry, JSON_UNESCAPED_SLASHES);
         if (is_string($encoded)) {
-            $this->store->setSetting(self::CACHE_KEY, $encoded);
+            $this->store->setGlobalSetting(self::CACHE_KEY, $encoded);
         }
     }
 

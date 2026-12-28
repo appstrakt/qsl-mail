@@ -19,6 +19,7 @@ use QslMail\Selection;
 use QslMail\SmtpMailer;
 use QslMail\Store;
 use QslMail\Tests\FakeWavelog;
+use QslMail\TokenVault;
 use QslMail\WavelogClient;
 use QslMail\WavelogTheme;
 use QslMail\WavelogUserDirectory;
@@ -422,8 +423,10 @@ final class Harness
     public array $lookups = ['qrz' => [], 'hamqth' => []];
     public Application $app;
     public FakeWavelog $fake;
+    /** @var array<string, FakeWavelog> Wavelog as seen with a personal token stored for an account */
+    public array $tokenFakes = [];
 
-    public function __construct(array $qso, bool $supported = true, ?callable $qrz = null, ?callable $hamqth = null)
+    public function __construct(array $qso, bool $supported = true, ?callable $qrz = null, ?callable $hamqth = null, int $minPasswordLength = 8)
     {
         $config = new Config(
             wavelogUrl: 'https://wavelog.test',
@@ -433,6 +436,7 @@ final class Harness
             smtpFrom: 'qsl@example.org',
             dataDir: tempDir(),
             defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+            minPasswordLength: $minPasswordLength,
         );
         $this->fake = new FakeWavelog(qsos: [$qso], supported: $supported);
         $qrz ??= function (string $call) {
@@ -459,7 +463,10 @@ final class Harness
             }
         };
         $themeResolver = new WavelogTheme($store, $config->wavelogUrl, $themeHttp);
-        $this->app = new Application($config, $this->fake, $mailer, $qrz, $hamqth, $store, 3.0, $themeResolver);
+        $this->app = new Application(
+            $config, $this->fake, $mailer, $qrz, $hamqth, $store, 3.0, $themeResolver,
+            fn(string $token): FakeWavelog => $this->tokenFakes[$token] ??= new FakeWavelog(),
+        );
     }
 }
 
@@ -3463,31 +3470,72 @@ check(
 $wlLoginPage = $wlApp->handle('GET', '/anmelden');
 check(
     $wlLoginPage->status === 200 && str_contains($wlLoginPage->body, 'Rufzeichen (Wavelog-Konto)')
-    && str_contains($wlLoginPage->body, 'Persönlicher Wavelog-API-Token') && !str_contains($wlLoginPage->body, 'bin/benutzer.php'),
-    'Anmeldeseite im Modus wavelog fragt Rufzeichen und persönlichen API-Token ab'
+    && str_contains($wlLoginPage->body, 'Passwort oder Wavelog-API-Token') && str_contains($wlLoginPage->body, 'Erste Anmeldung, Passwort vergessen')
+    && !str_contains($wlLoginPage->body, 'bin/benutzer.php'),
+    'Anmeldeseite im Modus wavelog fragt Rufzeichen und Passwort oder (erste Anmeldung, Wiederherstellung) API-Token ab'
 );
+
+/** Sets the own password after a token login; returns the response of the form post. */
+function wlSetPassword(Application $app, array $cookies, string $password): Response
+{
+    $csrf = csrfFrom($app->handle('GET', '/konto', [], [], [], null, $cookies)->body);
+    return $app->handle('POST', '/konto/passwort', [], [
+        'csrf_token' => $csrf, 'new_password' => $password, 'new_password_repeat' => $password,
+    ], [], null, $cookies);
+}
 
 $tokenCallsBefore = $wlFake->tokenCalls;
 [$wlOpLogin, $wlOpCookie] = loginAs($wlApp, 'DL1ABC', $opToken, '/protokoll');
 $wlOpCookies = [Auth::SESSION_COOKIE => $wlOpCookie];
 $wlOpUser = $wlApp->store->getWavelogUser(12);
+$wlOpAccountId = $wlApp->store->accountIdForIdentity('wavelog', '12');
+$wlOpAccountRow = $wlOpAccountId !== null ? $wlApp->store->getAccount($wlOpAccountId) : null;
 check(
-    $wlOpLogin->status === 303 && ($wlOpLogin->headers['Location'] ?? '') === '/protokoll' && is_string($wlOpCookie)
+    $wlOpLogin->status === 303 && ($wlOpLogin->headers['Location'] ?? '') === '/konto' && is_string($wlOpCookie)
     && str_contains((string) setCookieHeader($wlOpLogin, Auth::SESSION_COOKIE), 'HttpOnly; Secure; SameSite=Lax')
     && $wlOpUser !== null && $wlOpUser['callsign'] === 'DL1ABC' && $wlOpUser['role'] === AuthUser::ROLE_OPERATOR
-    && $wlFake->tokenCalls === $tokenCallsBefore + 2,
-    'Wavelog-Benutzer meldet sich mit Rufzeichen und eigenem Token an und wird Betreiber'
+    && $wlOpUser['must_set_password'] === true
+    && $wlFake->tokenCalls === $tokenCallsBefore + 2
+    && $wlOpAccountId !== null && $wlOpAccountId !== Store::LEGACY_ACCOUNT_ID
+    && $wlOpAccountRow !== null && $wlOpAccountRow['has_token'] && $wlOpAccountRow['token_hint'] === substr($opToken, -4)
+    && $wlOpAccountRow['token_user_id'] === 12,
+    'Erste Anmeldung mit Rufzeichen und Token: Betreiber mit eigenem Konto, Token verschlüsselt hinterlegt, weiter zum Passwort festlegen'
 );
 $tokenCallsAfterLogin = $wlFake->tokenCalls;
+$wlOpForced = $wlApp->handle('GET', '/', [], [], [], null, $wlOpCookies);
+$wlOpForcedToken = $wlApp->handle('POST', '/konto/token', [], ['csrf_token' => csrfFrom($wlApp->handle('GET', '/konto', [], [], [], null, $wlOpCookies)->body), 'wavelog_token' => $opToken], [], null, $wlOpCookies);
+$wlOpFirstAccount = $wlApp->handle('GET', '/konto', [], [], [], null, $wlOpCookies);
+$wlOpShortPw = wlSetPassword($wlApp, $wlOpCookies, 'kurz123');
+$wlOpSetPw = wlSetPassword($wlApp, $wlOpCookies, 'op-passwort-123');
 $wlOpHome = $wlApp->handle('GET', '/', [], [], [], null, $wlOpCookies);
 $wlOpUsers = $wlApp->handle('GET', '/benutzer', [], [], [], null, $wlOpCookies);
 $wlOpAccount = $wlApp->handle('GET', '/konto', [], [], [], null, $wlOpCookies);
 check(
-    $wlOpHome->status === 200 && str_contains($wlOpHome->body, 'Abmelden (DL1ABC)') && !str_contains($wlOpHome->body, 'href="/benutzer')
+    $wlOpForced->status === 303 && ($wlOpForced->headers['Location'] ?? '') === '/konto' && $wlOpForcedToken->status === 403
+    && $wlOpFirstAccount->status === 200 && str_contains($wlOpFirstAccount->body, 'Passwort festlegen')
+    && !str_contains($wlOpFirstAccount->body, 'name="current_password"') && str_contains($wlOpFirstAccount->body, 'mindestens 8 Zeichen')
+    && ($wlOpShortPw->headers['Location'] ?? '') === '/konto?fehler=passwortregel'
+    && ($wlOpSetPw->headers['Location'] ?? '') === '/konto?hinweis=passwort-festgelegt'
+    && $wlApp->store->getWavelogUser(12)['has_password'] === true && $wlApp->store->getWavelogUser(12)['must_set_password'] === false
+    && $wlOpHome->status === 200 && str_contains($wlOpHome->body, 'Abmelden (DL1ABC)') && !str_contains($wlOpHome->body, 'href="/benutzer')
     && $wlOpUsers->status === 403
-    && $wlOpAccount->status === 200 && !str_contains($wlOpAccount->body, 'action="/konto/passwort"') && str_contains($wlOpAccount->body, 'speichert den Token nicht')
+    && $wlOpAccount->status === 200 && str_contains($wlOpAccount->body, 'name="current_password"')
+    && str_contains($wlOpAccount->body, 'hinterlegt') && str_contains($wlOpAccount->body, '…' . substr($opToken, -4))
+    && !str_contains($wlOpAccount->body, $opToken)
     && $wlFake->tokenCalls === $tokenCallsAfterLogin,
-    'Sitzung trägt ohne weitere Wavelog-Abfrage; Betreiber sieht keine Benutzerseite und kein Passwortformular'
+    'Nach der Token-Anmeldung muss erst ein Passwort (Mindestlänge) festgelegt werden; danach trägt die Sitzung ohne weitere Token-Prüfung'
+);
+
+$tokenCallsBeforePw = $wlFake->tokenCalls;
+[$wlPwLogin, $wlPwCookie] = loginAs($wlApp, 'dl1abc', 'op-passwort-123', '/protokoll');
+$wlPwWrong = loginAs($wlApp, 'DL1ABC', 'falsches-passwort');
+$wlPwOther = loginAs($wlApp, 'DO4XY', 'op-passwort-123');
+check(
+    $wlPwLogin->status === 303 && ($wlPwLogin->headers['Location'] ?? '') === '/protokoll' && $wlPwCookie !== null
+    && $wlPwWrong[1] === null && str_contains($wlPwWrong[0]->body, 'Rufzeichen, Passwort oder Token ist falsch.')
+    && $wlPwOther[1] === null
+    && $wlFake->tokenCalls === $tokenCallsBeforePw,
+    'Danach meldet sich der Wavelog-Benutzer mit Rufzeichen und Passwort an, ohne Wavelog zu fragen'
 );
 
 $wlMismatch = loginAs($wlApp, 'DO4XY', $opToken);
@@ -3501,7 +3549,7 @@ $wlFake->tokenFailure = 403;
 $wlRevoked = loginAs($wlApp, 'DL0QSL', $clubToken);
 $wlFake->tokenFailure = null;
 $sameMessage = static fn(array $result): bool => $result[0]->status === 200 && $result[1] === null
-    && str_contains($result[0]->body, 'Rufzeichen oder Token ist falsch.');
+    && str_contains($result[0]->body, 'Rufzeichen, Passwort oder Token ist falsch.');
 check(
     $sameMessage($wlMismatch) && $sameMessage($wlUnknown) && $sameMessage($wlBadFormat) && $sameMessage($wlDown) && $sameMessage($wlRevoked)
     && $wlFake->tokenCalls === $tokenCallsBeforeFormat + 2,
@@ -3517,6 +3565,7 @@ check(
 
 [$wlAdminLogin, $wlAdminCookie] = loginAs($wlApp, 'do4xy', $adminToken);
 $wlAdminCookies = [Auth::SESSION_COOKIE => $wlAdminCookie];
+wlSetPassword($wlApp, $wlAdminCookies, 'admin-passwort-123');
 $wlUsersPage = $wlApp->handle('GET', '/benutzer', [], [], [], null, $wlAdminCookies);
 $wlAdminCsrf = csrfFrom($wlUsersPage->body);
 $wlCreate = $wlApp->handle('POST', '/benutzer/anlegen', [], [
@@ -3532,17 +3581,26 @@ check(
     && !str_contains($wlUsersPage->body, '/benutzer/anlegen') && !str_contains($wlUsersPage->body, '/benutzer/passwort')
     && ($wlCreate->headers['Location'] ?? '') === '/benutzer?fehler=nicht-verfuegbar'
     && ($wlReset->headers['Location'] ?? '') === '/benutzer?fehler=nicht-verfuegbar'
-    && $wlApp->store->countUsers() === 0,
-    'Besitzer des qsl-mail-Tokens wird Administrator; /benutzer zeigt nur Anmeldungen, Anlegen und Passwort-Reset sind aus'
+    && $wlApp->store->countUsers() === 0
+    && $wlApp->store->accountIdForIdentity('wavelog', '1') === Store::LEGACY_ACCOUNT_ID
+    && $wlApp->store->accountIdForIdentity('wavelog', '40') !== Store::LEGACY_ACCOUNT_ID,
+    'Besitzer des qsl-mail-Tokens wird Administrator und übernimmt die bisherigen Daten; /benutzer zeigt nur Anmeldungen'
 );
 $wlAppDown = (new Harness(sampleQso()));
 $wlAppDown->fake->tokenOwners = [$adminToken => ['owner' => 'DO4XY', 'user_id' => 1]];
 $wlAppDown->fake->appTokenOwner = null;
 $wlAppDown->app->auth = new Auth($wlAppDown->app->store, Auth::MODE_WAVELOG, null, new WavelogUserDirectory($wlAppDown->app->store, $wlAppDown->fake));
-loginAs($wlAppDown->app, 'DO4XY', $adminToken);
+[, $wlDownCookie] = loginAs($wlAppDown->app, 'DO4XY', $adminToken);
+$wlNoAppToken = new Harness(sampleQso());
+$wlNoAppToken->fake->tokenOwners = [$adminToken => ['owner' => 'DO4XY', 'user_id' => 1]];
+$wlNoAppToken->app->auth = new Auth($wlNoAppToken->app->store, Auth::MODE_WAVELOG, null, new WavelogUserDirectory($wlNoAppToken->app->store, $wlNoAppToken->fake, false));
+[, $wlNoAppCookie] = loginAs($wlNoAppToken->app, 'DO4XY', $adminToken);
 check(
-    $wlAppDown->app->store->getWavelogUser(1)['role'] === AuthUser::ROLE_OPERATOR,
-    'Lässt sich der Besitzer des qsl-mail-Tokens nicht ermitteln, gibt es keinen Administrator'
+    $wlDownCookie === null && $wlAppDown->app->store->getWavelogUser(1) === null
+    && str_contains((string) json_encode($wlAppDown->app->store->listAuthLog(10)), 'Besitzer des qsl-mail-Tokens nicht ermittelbar')
+    && $wlNoAppCookie !== null && $wlNoAppToken->app->store->getWavelogUser(1)['role'] === AuthUser::ROLE_OPERATOR
+    && $wlNoAppToken->app->store->accountIdForIdentity('wavelog', '1') !== Store::LEGACY_ACCOUNT_ID,
+    'Lässt sich der Besitzer des qsl-mail-Tokens nicht ermitteln, wird niemand eingelassen, bevor die bisherigen Daten zugeordnet sind; ohne App-Token gibt es keinen Administrator'
 );
 
 $wlTokenInName = loginAs($wlApp, $opToken, $opToken);
@@ -3592,6 +3650,26 @@ check(
     $wlBadLogout->status === 403 && ($wlLogout->headers['Location'] ?? '') === '/anmelden?abgemeldet=1'
     && $wlAfterLogout->status === 303 && $wlExpired->status === 303,
     'Im Modus wavelog gelten CSRF beim Abmelden und die Sitzungsdauer von 12 Stunden wie bei der lokalen Anmeldung'
+);
+[, $wlFirstPwCookie] = loginAs($throttleWl->app, 'DL1ABC', $opToken);
+wlSetPassword($throttleWl->app, [Auth::SESSION_COOKIE => $wlFirstPwCookie], 'erstes-passwort-1');
+for ($i = 0; $i < 5; $i++) {
+    loginAs($throttleWl->app, 'DL1ABC', 'vergessen-' . $i);
+}
+[$wlPwLocked, $wlPwLockedCookie] = loginAs($throttleWl->app, 'DL1ABC', 'erstes-passwort-1');
+[$wlRecover, $wlRecoverCookie] = loginAs($throttleWl->app, 'DL1ABC', $opToken);
+$wlRecoverCookies = [Auth::SESSION_COOKIE => $wlRecoverCookie];
+$wlRecoverAccount = $throttleWl->app->handle('GET', '/konto', [], [], [], null, $wlRecoverCookies);
+$wlRecoverSet = wlSetPassword($throttleWl->app, $wlRecoverCookies, 'neues-passwort-2');
+$throttleWlNow += 15 * 60 + 1;
+check(
+    $wlPwLocked->status === 429 && $wlPwLockedCookie === null
+    && $wlRecover->status === 303 && ($wlRecover->headers['Location'] ?? '') === '/konto' && $wlRecoverCookie !== null
+    && str_contains($wlRecoverAccount->body, 'Passwort festlegen') && !str_contains($wlRecoverAccount->body, 'name="current_password"')
+    && ($wlRecoverSet->headers['Location'] ?? '') === '/konto?hinweis=passwort-festgelegt'
+    && loginAs($throttleWl->app, 'DL1ABC', 'erstes-passwort-1')[1] === null
+    && loginAs($throttleWl->app, 'DL1ABC', 'neues-passwort-2')[1] !== null,
+    'Passwort vergessen oder gesperrt: Anmeldung mit dem Wavelog-Token setzt ein neues Passwort, das alte gilt nicht mehr'
 );
 
 $wlLocalSession = new Harness(sampleQso());
@@ -3648,6 +3726,340 @@ check(
     && $cliResetCode === 0 && str_contains($cliResetOut, 'Sitzungen beendet') && $cliAfterReset->status === 303
     && loginAs($cliApp, 'chef', 'neues-cli-passwort')[1] !== null,
     'Per CLI angelegter Admin kann sich anmelden; passwort-setzen beendet alle seine Sitzungen'
+);
+
+// ---------------------------------------------------------------------------
+// Benutzertrennung: jedes Konto sieht nur seine Daten und nutzt seinen eigenen Wavelog-Token
+// ---------------------------------------------------------------------------
+
+$vaultKey = 'test-schluessel-' . bin2hex(random_bytes(8));
+$vaultSecret = 'wl2_' . bin2hex(random_bytes(20));
+$sodiumVault = new TokenVault($vaultKey);
+$opensslVault = new TokenVault($vaultKey, false);
+$sodiumCipher = $sodiumVault->encrypt($vaultSecret);
+$opensslCipher = $opensslVault->encrypt($vaultSecret);
+$vaultDir = tempDir();
+$fileVault = TokenVault::forDataDir($vaultDir);
+$fileCipher = $fileVault->encrypt($vaultSecret);
+check(
+    str_starts_with($sodiumCipher, 's1:') && str_starts_with($opensslCipher, 'g1:')
+    && !str_contains($sodiumCipher, $vaultSecret) && !str_contains($opensslCipher, $vaultSecret)
+    && $sodiumVault->decrypt($sodiumCipher) === $vaultSecret && $sodiumVault->decrypt($opensslCipher) === $vaultSecret
+    && $opensslVault->decrypt($opensslCipher) === $vaultSecret
+    && (new TokenVault('anderer-schluessel'))->decrypt($sodiumCipher) === null
+    && $sodiumVault->decrypt('s1:kaputt') === null
+    && is_file($vaultDir . '/secret.key') && (fileperms($vaultDir . '/secret.key') & 0077) === 0
+    && TokenVault::forDataDir($vaultDir)->decrypt($fileCipher) === $vaultSecret
+    && TokenVault::hint($vaultSecret) === substr($vaultSecret, -4),
+    'Token-Tresor verschlüsselt mit sodium oder AES-256-GCM, Schlüssel aus data/secret.key (nur für den Eigentümer lesbar) oder der Konfiguration'
+);
+
+$sepEnv = new Harness(sampleQso());
+$sepApp = $sepEnv->app;
+$sepStore = $sepApp->store;
+$sepApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42']]);
+preg_match('#/bestaetigen/([A-Za-z0-9_-]+)#', $sepEnv->sent[0]['text'] ?? '', $sepLegacyMatch);
+$sepLegacyToken = $sepLegacyMatch[1] ?? '';
+$sepApp->handle('GET', '/', ['station_id' => '1', 'hide_paper_sent' => '1']);
+
+$thomasToken = 'wl2_' . bin2hex(random_bytes(20));
+$bobToken = 'wl2_' . bin2hex(random_bytes(20));
+$sepEnv->fake->tokenOwners = [
+    $thomasToken => ['owner' => 'DO4XY', 'user_id' => 1],
+    $bobToken => ['owner' => 'DL2BOB', 'user_id' => 2],
+];
+$bobQso = sampleQso();
+$bobQso['id'] = 77;
+$bobQso['call'] = 'OE1XYZ';
+$bobQso['station_callsign'] = 'DL2BOB';
+$sepEnv->tokenFakes[$bobToken] = new FakeWavelog(
+    stations: [[
+        'id' => 1, 'name' => 'DL2BOB Portabel', 'callsign' => 'DL2BOB', 'city' => 'Wien', 'gridsquare' => 'JN88EF',
+        'country' => 'AUSTRIA', 'active' => true, 'qrz_upload' => 'disabled',
+    ]],
+    qsos: [$bobQso],
+);
+$sepEnv->tokenFakes[$bobToken]->appTokenOwner = ['owner' => 'DL2BOB', 'user_id' => 2];
+$bobFake = $sepEnv->tokenFakes[$bobToken];
+
+$sepApp->auth = new Auth($sepStore, Auth::MODE_LOCAL);
+$sepStore->createUser('thomas', LocalUserDirectory::hashPassword('thomas-passwort-1'), AuthUser::ROLE_ADMIN, false);
+$sepStore->createUser('bob', LocalUserDirectory::hashPassword('bob-passwort-12'), AuthUser::ROLE_OPERATOR, false);
+[, $thomasCookie] = loginAs($sepApp, 'thomas', 'thomas-passwort-1');
+[, $bobCookie] = loginAs($sepApp, 'bob', 'bob-passwort-12');
+$thomasCookies = [Auth::SESSION_COOKIE => $thomasCookie];
+$bobCookies = [Auth::SESSION_COOKIE => $bobCookie];
+$thomasAccount = $sepStore->accountIdForIdentity('local', (string) $sepStore->getUserByUsername('thomas')['id']);
+$bobAccount = $sepStore->accountIdForIdentity('local', (string) $sepStore->getUserByUsername('bob')['id']);
+
+$thomasHome = $sepApp->handle('GET', '/', ['station_id' => '1'], [], [], null, $thomasCookies);
+$bobHomeNoToken = $sepApp->handle('GET', '/', ['station_id' => '1'], [], [], null, $bobCookies);
+$bobAccountNoToken = $sepApp->handle('GET', '/konto', [], [], [], null, $bobCookies);
+$thomasAccountPage = $sepApp->handle('GET', '/konto', [], [], [], null, $thomasCookies);
+check(
+    $thomasAccount === Store::LEGACY_ACCOUNT_ID && $bobAccount !== null && $bobAccount !== Store::LEGACY_ACCOUNT_ID
+    && $thomasHome->status === 200 && str_contains($thomasHome->body, 'DL1ABC')
+    && str_contains($thomasAccountPage->body, 'Token aus config.toml')
+    && $bobHomeNoToken->status === 200 && !str_contains($bobHomeNoToken->body, 'DL1ABC')
+    && str_contains($bobHomeNoToken->body, 'noch kein Wavelog-API-Token hinterlegt')
+    && str_contains($bobAccountNoToken->body, 'nicht hinterlegt') && str_contains($bobAccountNoToken->body, 'action="/konto/token"'),
+    'Erster lokaler Benutzer übernimmt die bisherigen Daten samt Token aus config.toml; ein neuer Benutzer sieht ohne eigenen Token keine fremden QSOs'
+);
+
+$bobCsrf = csrfFrom($bobAccountNoToken->body);
+$bobWrongFormat = $sepApp->handle('POST', '/konto/token', [], ['csrf_token' => $bobCsrf, 'wavelog_token' => 'kein-token'], [], null, $bobCookies);
+$bobUnknown = $sepApp->handle('POST', '/konto/token', [], ['csrf_token' => $bobCsrf, 'wavelog_token' => 'wl2_' . bin2hex(random_bytes(20))], [], null, $bobCookies);
+$bobSave = $sepApp->handle('POST', '/konto/token', [], ['csrf_token' => $bobCsrf, 'wavelog_token' => $bobToken], [], null, $bobCookies);
+$bobAccountWithToken = $sepApp->handle('GET', '/konto', ['hinweis' => 'token-gespeichert'], [], [], null, $bobCookies);
+$bobCheck = $sepApp->handle('POST', '/konto/token/pruefen', [], ['csrf_token' => $bobCsrf], [], null, $bobCookies);
+$bobHome = $sepApp->handle('GET', '/', ['station_id' => '1'], [], [], null, $bobCookies);
+$thomasHomeAfter = $sepApp->handle('GET', '/', ['station_id' => '1'], [], [], null, $thomasCookies);
+$bobAccountRow = $sepStore->getAccount((int) $bobAccount);
+check(
+    ($bobWrongFormat->headers['Location'] ?? '') === '/konto?fehler=token-format'
+    && ($bobUnknown->headers['Location'] ?? '') === '/konto?fehler=token-abgelehnt'
+    && ($bobSave->headers['Location'] ?? '') === '/konto?hinweis=token-gespeichert'
+    && str_contains($bobAccountWithToken->body, 'hinterlegt') && str_contains($bobAccountWithToken->body, '…' . substr($bobToken, -4))
+    && str_contains($bobAccountWithToken->body, 'Verbindung prüfen') && !str_contains($bobAccountWithToken->body, $bobToken)
+    && str_contains($bobCheck->body, 'Verbindung in Ordnung: Wavelog-Konto DL2BOB, 1 Stationsprofil(e).') && !str_contains($bobCheck->body, $bobToken)
+    && $bobAccountRow !== null && $bobAccountRow['token_owner'] === 'DL2BOB' && str_starts_with((string) $bobAccountRow['token_enc'], 's1:')
+    && $bobHome->status === 200 && str_contains($bobHome->body, 'OE1XYZ') && !str_contains($bobHome->body, 'DL1ABC')
+    && str_contains($thomasHomeAfter->body, 'DL1ABC') && !str_contains($thomasHomeAfter->body, 'OE1XYZ'),
+    'Eigener Token unter /konto: Format und Wavelog-Prüfung, nur die letzten Zeichen sichtbar, Verbindungstest; QSOs kommen danach aus dem eigenen Wavelog-Konto'
+);
+
+$bobSentBefore = count($sepEnv->sent);
+$bobSend = $sepApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['77'], 'csrf_token' => $bobCsrf], [], null, $bobCookies);
+preg_match('#/bestaetigen/([A-Za-z0-9_-]+)#', $sepEnv->sent[$bobSentBefore]['text'] ?? '', $bobTokenMatch);
+$bobSendToken = $bobTokenMatch[1] ?? '';
+$bobTplSave = $sepApp->handle('POST', '/vorlagen/speichern', [], [
+    'csrf_token' => $bobCsrf, 'station_id' => '1', 'name' => 'Bobs Vorlage', 'subject' => 'QSL von Bob', 'body' => 'Hallo {{rufzeichen}}',
+], [], null, $bobCookies);
+$bobDesignUpload = tempnam(sys_get_temp_dir(), 'qsl-bob-design');
+file_put_contents($bobDesignUpload, pngBytes(300, 200));
+$bobDesign = $sepApp->handle('POST', '/design', [], ['station_id' => '1', 'csrf_token' => $bobCsrf], [
+    'design' => ['name' => 'bob.png', 'type' => 'image/png', 'tmp_name' => $bobDesignUpload, 'error' => UPLOAD_ERR_OK, 'size' => filesize($bobDesignUpload)],
+], null, $bobCookies);
+$sepApp->handle('GET', '/', ['station_id' => '1', 'filter_submitted' => '1'], [], [], null, $bobCookies);
+
+$thomasProtocol = $sepApp->handle('GET', '/protokoll', [], [], [], null, $thomasCookies);
+$bobProtocol = $sepApp->handle('GET', '/protokoll', [], [], [], null, $bobCookies);
+$thomasTemplates = $sepApp->handle('GET', '/vorlagen', ['station_id' => '1'], [], [], null, $thomasCookies);
+$bobTemplates = $sepApp->handle('GET', '/vorlagen', ['station_id' => '1'], [], [], null, $bobCookies);
+$thomasDesign = $sepApp->handle('GET', '/design/1', [], [], [], null, $thomasCookies);
+$bobDesignImage = $sepApp->handle('GET', '/design/1', [], [], [], null, $bobCookies);
+$thomasPreviewOfBob = $sepApp->handle('GET', '/vorschau/77', ['station_id' => '1'], [], [], null, $thomasCookies);
+$thomasReceived = $sepApp->handle('GET', '/erhaltene-karten', [], [], [], null, $thomasCookies);
+$thomasUsers = $sepApp->handle('GET', '/benutzer', [], [], [], null, $thomasCookies);
+$sepStore->useAccount(Store::LEGACY_ACCOUNT_ID);
+$thomasFilter = $sepStore->getSetting('hide_paper_sent');
+$thomasTemplateNames = array_column($sepStore->listMailTemplates(), 'name');
+$sepStore->useAccount((int) $bobAccount);
+$bobFilter = $sepStore->getSetting('hide_paper_sent');
+$bobTemplateNames = array_column($sepStore->listMailTemplates(), 'name');
+$bobSendRow = $sepStore->getOwnByToken($bobSendToken);
+$bobSeesLegacy = $sepStore->getOwnByToken($sepLegacyToken);
+check(
+    $bobSend->status === 303 && $bobSendToken !== '' && $bobSendRow !== null && (int) $bobSendRow['account_id'] === $bobAccount
+    && $bobSeesLegacy === null
+    && $bobFake->patches !== [] && $bobFake->patches[0][0] === 77 && $sepEnv->fake->patches[0][0] === 42 && count($sepEnv->fake->patches) === 1
+    && str_contains($bobProtocol->body, 'OE1XYZ') && !str_contains($bobProtocol->body, 'DL1ABC')
+    && str_contains($thomasProtocol->body, 'DL1ABC') && !str_contains($thomasProtocol->body, 'OE1XYZ'),
+    'Versand und Protokoll gehören dem Konto: Wavelog-Update mit dem eigenen Token, fremde Versände bleiben unsichtbar, auch für den Administrator'
+);
+check(
+    ($bobTplSave->status === 303) && in_array('Bobs Vorlage', $bobTemplateNames, true) && !in_array('Bobs Vorlage', $thomasTemplateNames, true)
+    && str_contains($bobTemplates->body, 'Bobs Vorlage') && !str_contains($thomasTemplates->body, 'Bobs Vorlage')
+    && $bobDesign->status === 303 && is_file($sepStore->dataDir . '/designs/' . $bobAccount . '/1.png')
+    && !is_file($sepStore->dataDir . '/designs/1/1.png') && $thomasDesign->body !== $bobDesignImage->body
+    && $thomasFilter === '1' && $bobFilter === '0'
+    && !str_contains($thomasPreviewOfBob->body, 'OE1XYZ'),
+    'E-Mail-Vorlagen, Kartendesigns und Filtereinstellungen sind je Konto getrennt'
+);
+check(
+    $thomasReceived->status === 200 && !str_contains($thomasReceived->body, 'OE1XYZ')
+    && $thomasUsers->status === 200 && !str_contains($thomasUsers->body, 'OE1XYZ') && !str_contains($thomasUsers->body, $bobToken),
+    'Auch der Administrator sieht über die normalen Seiten keine Karten oder Daten anderer Konten'
+);
+
+$bobConfirmPage = $sepApp->handle('GET', '/bestaetigen/' . $bobSendToken);
+$bobConfirmCard = $sepApp->handle('GET', '/bestaetigen/' . $bobSendToken . '/karte');
+$bobConfirmUpload = tempnam(sys_get_temp_dir(), 'qsl-bob-reply');
+file_put_contents($bobConfirmUpload, pngBytes());
+$bobPatchesBefore = count($bobFake->patches);
+$legacyPatchesBefore = count($sepEnv->fake->patches);
+$bobConfirm = $sepApp->handle('POST', '/bestaetigen/' . $bobSendToken, [], [], [
+    'card' => ['name' => 'antwort.png', 'type' => 'image/png', 'tmp_name' => $bobConfirmUpload, 'error' => UPLOAD_ERR_OK, 'size' => filesize($bobConfirmUpload)],
+]);
+$legacyConfirm = $sepApp->handle('POST', '/bestaetigen/' . $sepLegacyToken, [], [], []);
+$bobLastPatch = $bobFake->patches[array_key_last($bobFake->patches)] ?? [0, []];
+$bobReceivedPage = $sepApp->handle('GET', '/erhaltene-karten', [], [], [], null, $bobCookies);
+$thomasReceivedAfter = $sepApp->handle('GET', '/erhaltene-karten', [], [], [], null, $thomasCookies);
+$bobProtocolAfter = $sepApp->handle('GET', '/protokoll', [], [], [], null, $bobCookies);
+$thomasProtocolAfter = $sepApp->handle('GET', '/protokoll', [], [], [], null, $thomasCookies);
+check(
+    $bobConfirmPage->status === 200 && str_contains($bobConfirmPage->body, 'OE1XYZ')
+    && $bobConfirmCard->status === 200
+    && $bobConfirm->status === 200 && str_contains($bobConfirm->body, 'Empfang bestätigt')
+    && count($bobFake->patches) === $bobPatchesBefore + 1 && $bobLastPatch[0] === 77 && ($bobLastPatch[1]['qsl_rcvd'] ?? '') === 'Y'
+    && $legacyConfirm->status === 200 && count($sepEnv->fake->patches) === $legacyPatchesBefore + 1
+    && str_contains($bobReceivedPage->body, 'OE1XYZ') && !str_contains($thomasReceivedAfter->body, 'OE1XYZ')
+    && substr_count($bobProtocolAfter->body, 'OE1XYZ') >= 2 && !str_contains($thomasProtocolAfter->body, 'OE1XYZ'),
+    'Bestätigungslink funktioniert ohne Anmeldung, trifft das Konto des QSO-Eigentümers und bestätigt mit dessen Token in Wavelog'
+);
+
+$revokedFake = new FakeWavelog();
+$revokedFake->stationFailure = 401;
+$sepEnv->tokenFakes[$bobToken] = $revokedFake;
+$bobRevokedHome = $sepApp->handle('GET', '/', ['station_id' => '1'], [], [], null, $bobCookies);
+$bobInvalidAfterRevoke = $sepStore->getAccount((int) $bobAccount)['token_invalid'];
+$revokedCallsAfterFirst = $revokedFake->stationCalls;
+$bobRevokedAgain = $sepApp->handle('GET', '/', ['station_id' => '1'], [], [], null, $bobCookies);
+$bobRevokedAccount = $sepApp->handle('GET', '/konto', [], [], [], null, $bobCookies);
+$thomasDuringBobRevoked = $sepApp->handle('GET', '/', ['station_id' => '1'], [], [], null, $thomasCookies);
+$sepEnv->tokenFakes[$bobToken] = $bobFake;
+$bobResave = $sepApp->handle('POST', '/konto/token', [], ['csrf_token' => $bobCsrf, 'wavelog_token' => $bobToken], [], null, $bobCookies);
+$bobHomeRestored = $sepApp->handle('GET', '/', ['station_id' => '1'], [], [], null, $bobCookies);
+check(
+    $revokedCallsAfterFirst >= 1 && $bobInvalidAfterRevoke === true
+    && str_contains($bobRevokedHome->body, 'Wavelog hat den hinterlegten API-Token abgelehnt')
+    && str_contains($bobRevokedAgain->body, 'Bitte unter „Konto“ einen neuen Token hinterlegen') && $revokedFake->stationCalls === $revokedCallsAfterFirst
+    && str_contains($bobRevokedAccount->body, 'von Wavelog abgelehnt')
+    && str_contains($thomasDuringBobRevoked->body, 'DL1ABC')
+    && ($bobResave->headers['Location'] ?? '') === '/konto?hinweis=token-gespeichert'
+    && $sepStore->getAccount((int) $bobAccount)['token_invalid'] === false
+    && str_contains($bobHomeRestored->body, 'OE1XYZ'),
+    'Widerruft Wavelog den Token (401), verlangt qsl-mail einen neuen Token und fragt Wavelog bis dahin nicht mehr ab; andere Konten laufen weiter'
+);
+
+$sepDbBytes = '';
+foreach (glob($sepStore->dataDir . '/qslmail.db*') ?: [] as $dbPart) {
+    $sepDbBytes .= (string) file_get_contents($dbPart);
+}
+$sepPages = $bobAccountWithToken->body . $bobCheck->body . $bobHome->body . $bobProtocolAfter->body . $thomasUsers->body
+    . $bobRevokedAccount->body . implode('', $bobSave->headers) . json_encode($sepStore->listAuthLog(1000));
+check(
+    !str_contains($sepDbBytes, $bobToken) && !str_contains($sepDbBytes, $thomasToken)
+    && !str_contains($sepPages, $bobToken) && str_contains(json_encode($sepStore->listAuthLog(1000)), 'token_saved'),
+    'Der eigene Token liegt nur verschlüsselt in der Datenbank und erscheint weder auf Seiten noch im Anmeldeprotokoll'
+);
+
+$minEnv = new Harness(sampleQso(), true, null, null, 14);
+$minApp = $minEnv->app;
+$minApp->auth = new Auth($minApp->store, Auth::MODE_LOCAL, null, null, $minEnv->app->config->minPasswordLength);
+$minApp->store->createUser('chef', LocalUserDirectory::hashPassword('altes-pw-9'), AuthUser::ROLE_ADMIN, false);
+[$minOldLogin, $minCookie] = loginAs($minApp, 'chef', 'altes-pw-9');
+$minCookies = [Auth::SESSION_COOKIE => $minCookie];
+$minUsersPage = $minApp->handle('GET', '/benutzer', [], [], [], null, $minCookies);
+$minCsrf = csrfFrom($minUsersPage->body);
+$minCreateShort = $minApp->handle('POST', '/benutzer/anlegen', [], [
+    'csrf_token' => $minCsrf, 'username' => 'kurz', 'role' => 'operator', 'password' => 'dreizehn-zch', 'password_repeat' => 'dreizehn-zch',
+], [], null, $minCookies);
+$minCreateOk = $minApp->handle('POST', '/benutzer/anlegen', [], [
+    'csrf_token' => $minCsrf, 'username' => 'lang', 'role' => 'operator', 'password' => 'vierzehn-zeich', 'password_repeat' => 'vierzehn-zeich',
+], [], null, $minCookies);
+$minResetShort = $minApp->handle('POST', '/benutzer/passwort', [], [
+    'csrf_token' => $minCsrf, 'user_id' => (string) $minApp->store->getUserByUsername('lang')['id'], 'password' => 'zu-kurz-123', 'password_repeat' => 'zu-kurz-123',
+], [], null, $minCookies);
+$minChangeShort = $minApp->handle('POST', '/konto/passwort', [], [
+    'csrf_token' => $minCsrf, 'current_password' => 'altes-pw-9', 'new_password' => 'neu-kurz-123', 'new_password_repeat' => 'neu-kurz-123',
+], [], null, $minCookies);
+$minChangeError = $minApp->handle('GET', '/konto', ['fehler' => 'passwortregel'], [], [], null, $minCookies);
+$minChangeOk = $minApp->handle('POST', '/konto/passwort', [], [
+    'csrf_token' => $minCsrf, 'current_password' => 'altes-pw-9', 'new_password' => 'ein-langes-passwort', 'new_password_repeat' => 'ein-langes-passwort',
+], [], null, $minCookies);
+check(
+    $minApp->config->minPasswordLength === 14 && $minOldLogin->status === 303 && $minCookie !== null
+    && str_contains($minUsersPage->body, 'mindestens 14 Zeichen')
+    && ($minCreateShort->headers['Location'] ?? '') === '/benutzer?fehler=passwortregel' && $minApp->store->getUserByUsername('kurz') === null
+    && ($minCreateOk->headers['Location'] ?? '') !== '/benutzer?fehler=passwortregel' && $minApp->store->getUserByUsername('lang') !== null
+    && ($minResetShort->headers['Location'] ?? '') === '/benutzer?fehler=passwortregel'
+    && ($minChangeShort->headers['Location'] ?? '') === '/konto?fehler=passwortregel'
+    && str_contains($minChangeError->body, 'mindestens 14 Zeichen')
+    && ($minChangeOk->headers['Location'] ?? '') === '/konto?hinweis=passwort-geaendert',
+    'Mindestlänge aus [auth] min_password_length gilt für Anlegen, Ändern und Zurücksetzen; vorhandene kürzere Passwörter bleiben gültig'
+);
+$minTomlDir = tempDir();
+file_put_contents($minTomlDir . '/config.toml', "[auth]\nmode = \"local\"\nmin_password_length = 10\n");
+$minTomlLow = tempDir();
+file_put_contents($minTomlLow . '/config.toml', "[auth]\nmin_password_length = 3\n");
+$minTomlNone = tempDir();
+file_put_contents($minTomlNone . '/config.toml', "[auth]\nmode = \"local\"\n");
+$loadMinLength = static function (string $path): int {
+    $previous = getenv('QSLMAIL_CONFIG');
+    putenv('QSLMAIL_CONFIG=' . $path);
+    try {
+        return Config::load()->minPasswordLength;
+    } finally {
+        putenv($previous === false ? 'QSLMAIL_CONFIG' : 'QSLMAIL_CONFIG=' . $previous);
+    }
+};
+check(
+    $loadMinLength($minTomlDir . '/config.toml') === 10
+    && $loadMinLength($minTomlLow . '/config.toml') === 6
+    && $loadMinLength($minTomlNone . '/config.toml') === 8
+    && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/config.example.toml'), 'min_password_length = 8'),
+    'min_password_length wird aus config.toml gelesen (Standard 8, mindestens 6) und ist in config.example.toml dokumentiert'
+);
+
+$offEnv = new Harness(sampleQso());
+$offEnv->app->store->saveAccountToken(Store::LEGACY_ACCOUNT_ID, TokenVault::forDataDir($offEnv->app->store->dataDir)->encrypt($bobToken), substr($bobToken, -4), 'DL2BOB', 2);
+$offEnv->tokenFakes[$bobToken] = new FakeWavelog(qsos: [$bobQso]);
+$offHome = $offEnv->app->handle('GET', '/', ['station_id' => '1']);
+check(
+    $offEnv->app->auth === null && str_contains($offHome->body, 'DL1ABC') && !str_contains($offHome->body, 'OE1XYZ'),
+    'Modus off arbeitet wie bisher mit dem Token aus config.toml'
+);
+
+$migDir = tempDir();
+$migPdo = new PDO('sqlite:' . $migDir . '/qslmail.db');
+$migPdo->exec("CREATE TABLE sends (id INTEGER PRIMARY KEY, token TEXT UNIQUE NOT NULL, qso_id INTEGER NOT NULL, station_id INTEGER NOT NULL,
+    callsign TEXT NOT NULL, first_name TEXT NOT NULL DEFAULT '', last_name TEXT NOT NULL DEFAULT '', email TEXT NOT NULL, email_source TEXT,
+    sent_at TEXT NOT NULL, confirmed_at TEXT, uploaded_at TEXT, upload_name TEXT, card_name TEXT, qso_json TEXT NOT NULL, template_id INTEGER,
+    status TEXT NOT NULL DEFAULT 'sent', error_message TEXT NOT NULL DEFAULT '', wavelog_uploaded_at TEXT)");
+$migPdo->exec("CREATE TABLE callbook_lookups (qso_id INTEGER PRIMARY KEY, callsign TEXT NOT NULL, email TEXT, email_source TEXT, looked_up_at TEXT NOT NULL)");
+$migPdo->exec("CREATE TABLE contact_names (qso_id INTEGER PRIMARY KEY, callsign TEXT NOT NULL, first_name TEXT NOT NULL DEFAULT '', last_name TEXT NOT NULL DEFAULT '', source TEXT, looked_up_at TEXT NOT NULL)");
+$migPdo->exec("CREATE TABLE card_options (qso_id INTEGER PRIMARY KEY, pse_qsl INTEGER, tnx_qsl INTEGER, comment TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL)");
+$migPdo->exec("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)");
+$migPdo->exec("CREATE TABLE mail_templates (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL)");
+$migPdo->exec("CREATE TABLE event_log (id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL, qso_id INTEGER NOT NULL, station_id INTEGER NOT NULL DEFAULT 0,
+    callsign TEXT NOT NULL, qso_summary TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL)");
+$migPdo->exec("INSERT INTO sends (token, qso_id, station_id, callsign, email, sent_at, qso_json) VALUES ('alt-token-1', 42, 1, 'DL1ABC', 'a@b.test', '2026-01-01T00:00:00+00:00', '{}')");
+$migPdo->exec("INSERT INTO callbook_lookups VALUES (42, 'DL1ABC', 'a@b.test', 'qrz', '2026-01-01')");
+$migPdo->exec("INSERT INTO contact_names VALUES (42, 'DL1ABC', 'Anna', 'Alt', 'qrz', '2026-01-01')");
+$migPdo->exec("INSERT INTO card_options VALUES (42, 1, 0, 'alter Kommentar', '2026-01-01')");
+$migPdo->exec("INSERT INTO settings VALUES ('hide_paper_sent', '1', '2026-01-01'), ('" . WavelogTheme::CACHE_KEY . "', '{}', '2026-01-01')");
+$migPdo->exec("INSERT INTO mail_templates (name, subject, body, is_default, updated_at) VALUES ('Alte Vorlage', 'Betreff', 'Text', 1, '2026-01-01')");
+$migPdo->exec("INSERT INTO event_log (event_type, qso_id, station_id, callsign, created_at) VALUES ('card_sent', 42, 1, 'DL1ABC', '2026-01-01')");
+$migPdo = null;
+mkdir($migDir . '/designs', 0775, true);
+file_put_contents($migDir . '/designs/1.png', pngBytes(300, 200));
+$migStore = new Store($migDir);
+$migBackups = glob($migDir . '/' . Store::MIGRATION_BACKUP_PREFIX . '*.db') ?: [];
+$migCounts = $migStore->countAccountData(Store::LEGACY_ACCOUNT_ID);
+$migBackupPdo = $migBackups !== [] ? new PDO('sqlite:' . $migBackups[0]) : null;
+$migBackupSends = $migBackupPdo?->query('SELECT COUNT(*) FROM sends')->fetchColumn();
+$migSecondStore = new Store($migDir);
+check(
+    count($migBackups) === 1 && (int) $migBackupSends === 1
+    && $migCounts['sends'] === 1 && $migCounts['callbook_lookups'] === 1 && $migCounts['contact_names'] === 1
+    && $migCounts['card_options'] === 1 && $migCounts['settings'] === 1 && $migCounts['mail_templates'] === 1 && $migCounts['event_log'] === 1
+    && $migStore->getByToken('alt-token-1')['account_id'] == Store::LEGACY_ACCOUNT_ID
+    && $migStore->contactNames(42)['first_name'] === 'Anna' && $migStore->cardOptions(42)['comment'] === 'alter Kommentar'
+    && $migStore->getSetting('hide_paper_sent') === '1' && $migStore->getGlobalSetting(WavelogTheme::CACHE_KEY) === '{}'
+    && array_column($migStore->listMailTemplates(), 'name') === ['Alte Vorlage']
+    && is_file($migDir . '/designs/1/1.png') && !is_file($migDir . '/designs/1.png') && $migStore->hasCustomDesign(1)
+    && count(glob($migDir . '/' . Store::MIGRATION_BACKUP_PREFIX . '*.db') ?: []) === 1
+    && $migSecondStore->countAccountData(Store::LEGACY_ACCOUNT_ID) === $migCounts,
+    'Umstellung einer Datenbank aus dem Einzelbetrieb: Sicherungskopie, alle Daten und Designs gehören dem bisherigen Konto, nur einmal ausgeführt'
+);
+$migStore->useAccount(5);
+check(
+    $migStore->getByToken('alt-token-1') !== null && $migStore->getOwnByToken('alt-token-1') === null
+    && $migStore->contactNames(42) === null && $migStore->cardOptions(42) === null && $migStore->getSetting('hide_paper_sent') === null
+    && !$migStore->hasCustomDesign(1) && array_column($migStore->listMailTemplates(), 'name') !== ['Alte Vorlage']
+    && $migStore->listEventLogs() === [],
+    'Ein anderes Konto sieht nach der Umstellung nichts aus dem bisherigen Betrieb'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

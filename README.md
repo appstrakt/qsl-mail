@@ -4,7 +4,7 @@ Begleit-App in PHP, die offene Papierkarten aus Wavelog als gestaltete QSL per E
 
 Wavelog wird nur über **API v2** angesprochen. Stationen, Logbücher und die Wavelog-Konfiguration werden nicht geschrieben. Nach erfolgreichem Versand setzt die App `qsl_sent=Y`, `qsl_sent_via=E` und `qslsdate` auf das heutige Datum. Nach der Bestätigung setzt sie `qsl_rcvd=Y`, `qsl_rcvd_via=E` und `qslrdate`. Hochgeladene Gegenkarten bleiben in dieser App, weil Wavelog dafür keine API hat.
 
-Es wird **Wavelog 3.2.6 oder neuer** benötigt. Die App braucht PHP 8.1 oder neuer mit den Erweiterungen `curl`, `gd`, `pdo_sqlite`, `mbstring` und `fileinfo`.
+Es wird **Wavelog 3.2.6 oder neuer** benötigt. Die App braucht PHP 8.1 oder neuer mit den Erweiterungen `curl`, `gd`, `pdo_sqlite`, `mbstring` und `fileinfo`, für gespeicherte Wavelog-Token pro Konto außerdem `sodium` oder `openssl` (in PHP-Standardpaketen enthalten).
 
 ## Einrichtung
 
@@ -23,6 +23,8 @@ cp config.example.toml config.toml
 | HamQTH-Benutzer und Passwort | `[hamqth]` | `HAMQTH_USERNAME`, `HAMQTH_PASSWORD` |
 | SMTP | `[smtp]` | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` |
 | Anmeldung (`off`, `local`, `wavelog`) | `[auth]` `mode` | `QSLMAIL_AUTH_MODE` |
+| Mindestlänge neuer Passwörter (Standard 8) | `[auth]` `min_password_length` | `QSLMAIL_MIN_PASSWORD_LENGTH` |
+| Schlüssel für gespeicherte Wavelog-Token (optional) | `[auth]` `secret_key` | `QSLMAIL_SECRET_KEY` |
 
 QRZ- und HamQTH-Zugänge sowie SMTP liegen in der Konfiguration **dieser App**. Sie werden nicht aus Wavelog gelesen.
 
@@ -74,20 +76,46 @@ Den Befehl als derselbe Systembenutzer ausführen, unter dem PHP für die Domain
 
 - Weitere Benutzer legt ein Administrator unter **Benutzer** an. Rollen: **Administrator** (alles, inklusive Benutzerverwaltung) und **Betreiber** (alle Seiten außer Benutzerverwaltung).
 - Neue Benutzer und zurückgesetzte Passwörter müssen beim nächsten Anmelden ein eigenes Passwort festlegen. Es gibt keinen E-Mail-Versand für Passwörter.
-- Eigenes Passwort ändern: **Konto** im Menü. Passwörter haben mindestens 12 Zeichen.
+- Eigenes Passwort ändern: **Konto** im Menü. Neue Passwörter brauchen mindestens `min_password_length` Zeichen (Standard 8).
+- Jeder Benutzer hinterlegt unter **Konto** seinen eigenen Wavelog-API-Token (siehe [Getrennte Konten](#getrennte-konten)). Der erste Administrator übernimmt die bisherigen Daten und arbeitet ohne eigenen Token mit `wavelog_token` aus `config.toml` weiter.
 - Ausgesperrt: `php bin/benutzer.php passwort-setzen <name>` setzt ein neues Passwort und beendet alle Sitzungen dieses Benutzers. `php bin/benutzer.php liste` zeigt alle Benutzer.
 
 ### Wavelog-Konten (`mode = "wavelog"`)
 
-Jeder Benutzer der Wavelog-Instanz aus `wavelog_url` kann sich anmelden, mit dem **Rufzeichen seines Wavelog-Kontos** und einem **persönlichen API-v2-Token** (`wl2_…`). Es braucht weder MySQL-Zugang noch ein weiteres Secret; nur in `config.toml` unter `[auth]` `mode = "wavelog"` setzen.
+Jeder Benutzer der Wavelog-Instanz aus `wavelog_url` kann sich mit dem **Rufzeichen seines Wavelog-Kontos** anmelden. Es braucht weder MySQL-Zugang noch ein weiteres Secret; nur in `config.toml` unter `[auth]` `mode = "wavelog"` setzen.
 
-- Den Token legt jeder Benutzer in Wavelog selbst an. Für die Anmeldung reicht ein Token mit einem einzigen Lese-Recht (zum Beispiel `station:read`); qsl-mail prüft ihn nur über `GET /api/v2/token`.
-- qsl-mail schickt den Token bei der Anmeldung einmal an Wavelog und verwirft ihn danach. Er wird nicht gespeichert, nicht protokolliert und nicht in die Sitzung geschrieben.
+- **Erste Anmeldung:** Rufzeichen und persönlicher API-v2-Token (`wl2_…`, Scopes siehe [Wavelog-Token](#wavelog-token)). qsl-mail prüft den Token über `GET /api/v2/token`, speichert ihn verschlüsselt für dieses Konto und verlangt danach ein eigenes Passwort (mindestens `min_password_length` Zeichen).
+- **Danach:** Rufzeichen und Passwort. Wavelog wird dabei nicht gefragt; QSOs, Stationsprofile und Wavelog-Updates laufen mit dem gespeicherten Token.
+- **Passwort vergessen oder nach Fehlversuchen gesperrt:** wieder mit dem Token anmelden und unter **Konto** ein neues Passwort festlegen. Token- und Passwort-Anmeldungen werden getrennt gedrosselt, damit das auch während einer Passwort-Sperre geht. Das alte Passwort gilt danach nicht mehr.
+- **Token widerrufen:** Lehnt Wavelog den gespeicherten Token ab, ruft qsl-mail für dieses Konto nichts mehr ab und verlangt unter **Konto** einen neuen Token (oder eine neue Anmeldung mit dem neuen Token).
 - Wavelog liefert zum Token nur das Rufzeichen und die Benutzer-ID des Kontos, nicht den Benutzernamen. Angemeldet wird deshalb mit dem Rufzeichen; es muss zum Token passen (Groß- und Kleinschreibung egal).
-- Rollen: Wavelog gibt über die API nicht preis, wer Wavelog-Administrator ist. **Administrator** in qsl-mail ist deshalb das Wavelog-Konto, dem der in qsl-mail eingetragene `wavelog_token` gehört; alle anderen sind **Betreiber**.
+- Rollen: Wavelog gibt über die API nicht preis, wer Wavelog-Administrator ist. **Administrator** in qsl-mail ist deshalb das Wavelog-Konto, dem der in qsl-mail eingetragene `wavelog_token` gehört; alle anderen sind **Betreiber**. Dieses Konto übernimmt auch die bisherigen Daten. Solange qsl-mail den Besitzer von `wavelog_token` nicht ermitteln kann (Wavelog nicht erreichbar, Token ungültig) und die bisherigen Daten noch niemandem gehören, wird niemand zum ersten Mal eingelassen, damit sie nicht beim falschen Konto landen.
 - Club-Token: Wie in der Wavelog-API meldet ein Club-Token die Clubstation an (Rufzeichen der Clubstation), nicht das Mitglied. Ist die Mitgliedschaft in Wavelog beendet, lehnt Wavelog den Token ab und niemand wird eingelassen.
-- Ist Wavelog nicht erreichbar, lehnt qsl-mail jede Anmeldung mit derselben Meldung ab wie bei falschen Angaben. Laufende Sitzungen bleiben bis zum Ablauf gültig; ein in Wavelog widerrufener Token beendet eine laufende Sitzung nicht.
-- **Benutzer** zeigt in diesem Modus nur, wer sich angemeldet hat. Anlegen, Rollen und Passwort-Reset gibt es hier nicht; Konten werden in Wavelog verwaltet. Lokale Benutzer aus `mode = "local"` bleiben in der Datenbank, gelten aber nicht.
+- Ist Wavelog bei einer Token-Anmeldung nicht erreichbar, lehnt qsl-mail sie mit derselben Meldung ab wie bei falschen Angaben. Laufende Sitzungen bleiben bis zum Ablauf gültig.
+- **Benutzer** zeigt in diesem Modus, wer sich angemeldet hat und ob ein Passwort festgelegt ist. Anlegen, Rollen und Passwort-Reset gibt es hier nicht; Konten werden in Wavelog verwaltet. Lokale Benutzer aus `mode = "local"` bleiben in der Datenbank, gelten aber nicht.
+
+## Getrennte Konten
+
+Mit Anmeldung (`local` oder `wavelog`) hat jeder Benutzer ein eigenes Konto. Es sieht und bearbeitet nur seine eigenen QSOs, gesendeten Karten, erhaltenen Gegenkarten, Kartendesigns, E-Mail-Vorlagen, Kartenfelder, Filter und Seiteneinstellungen, das Protokoll und die Zahlen dazu. Das gilt auch für Administratoren; sie verwalten nur die Benutzer.
+
+- **Eigener Wavelog-Token:** unter **Konto** hinterlegen, ersetzen und mit **Verbindung prüfen** testen. qsl-mail prüft den Token vor dem Speichern bei Wavelog (im Modus `wavelog` muss er zum angemeldeten Wavelog-Konto gehören). QSO-Abruf, Stationsprofile und Wavelog-Updates des Kontos laufen nur mit diesem Token. Ohne Token zeigt qsl-mail dem Konto keine QSOs.
+- Der Token wird nie wieder angezeigt, nur seine letzten vier Zeichen. Er liegt verschlüsselt in `data/qslmail.db` (libsodium secretbox, sonst AES-256-GCM) und wird nicht protokolliert.
+- **Schlüssel:** `[auth] secret_key` bzw. `QSLMAIL_SECRET_KEY`, sonst legt qsl-mail beim ersten Speichern `data/secret.key` an (nur für den PHP-Benutzer lesbar). Die Datei zusammen mit der Datenbank sichern. Geht der Schlüssel verloren oder ändert er sich, müssen alle Konten ihren Token neu hinterlegen; sonst geht nichts verloren.
+- **Bestätigungslinks** für Gegenstationen funktionieren weiter ohne Anmeldung. qsl-mail findet die Karte über den Link, ordnet sie dem Konto zu, das sie verschickt hat, und bestätigt mit dessen Token in Wavelog.
+- **Bisherige Daten:** Alles aus dem Betrieb ohne Konten gehört dem ersten Konto, im Modus `local` dem ersten angelegten Benutzer, im Modus `wavelog` dem Besitzer von `wavelog_token`. Dieses Konto arbeitet ohne eigenen Token mit `wavelog_token` aus `config.toml` weiter.
+- **Modus `off`** arbeitet unverändert mit `wavelog_token` aus `config.toml` und den bisherigen Daten.
+- Wird ein lokaler Benutzer gelöscht, bleiben seine Daten in der Datenbank, sind aber über die Oberfläche nicht mehr erreichbar.
+
+### Umstellung einer bestehenden Installation
+
+Die Umstellung läuft beim ersten Aufruf nach dem Update automatisch und nur einmal:
+
+1. qsl-mail schreibt eine Sicherungskopie `data/qslmail.vor-benutzertrennung-<Datum>-<Zeit>.db`.
+2. Alle vorhandenen Versände, Protokolleinträge, Vorlagen, Kartenfelder, Callbook-Ergebnisse, Namen und Einstellungen bekommen das Konto „Bisheriger Betrieb“. Der Wavelog-Theme-Cache bleibt gemeinsam.
+3. Kartendesigns wandern von `data/designs/<station>.png` nach `data/designs/1/<station>.png`.
+4. Bei der nächsten Anmeldung übernimmt der erste lokale Benutzer (bzw. im Modus `wavelog` der Besitzer von `wavelog_token`) dieses Konto. Alle anderen Benutzer bekommen ein leeres Konto und hinterlegen unter **Konto** ihren eigenen Token.
+
+Vor dem Update `data/` sichern. Zurück auf die alte Version: Sicherungskopie wieder als `data/qslmail.db` einsetzen und die Designs aus `data/designs/1/` zurück nach `data/designs/` legen.
 
 ## Optional: PHP-Built-in-Server
 
@@ -108,6 +136,8 @@ Ein API-v2-Token (`wl2_…`) mit diesen Scopes anlegen:
 - `confirmation:read`
 
 `lookup:read` und `confirmation:read` gehören zum vorgesehenen Token. Die Empfängeradresse holt die App zuerst aus dem QSO-Feld `email`, sonst bei QRZ und danach bei HamQTH.
+
+Dieselben Scopes braucht jeder persönliche Token, den ein Konto unter **Konto** hinterlegt oder mit dem es sich im Modus `wavelog` zum ersten Mal anmeldet.
 
 ## Tests
 

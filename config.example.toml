@@ -2,6 +2,8 @@
 # Werte können auch über Umgebungsvariablen gesetzt werden (siehe README).
 
 wavelog_url = "https://log.example.org"
+# Token des bisherigen Betriebs: Modus "off" nutzt nur ihn. Mit Anmeldung gehört er dem Konto, das die
+# bisherigen Daten übernimmt; jedes weitere Konto hinterlegt unter "Konto" seinen eigenen Token.
 wavelog_token = "wl2_replace_me"
 # Öffentliche HTTPS-Adresse der App inklusive Unterordner, ohne abschließenden Schrägstrich.
 # Beispiel neben Wavelog: https://do4xy.de/qsl-mail/public
@@ -30,8 +32,19 @@ use_ssl = false
 #   off     keine Anmeldung (Standard)
 #   local   eigene Benutzer in der SQLite-Datenbank; ersten Administrator vorher anlegen:
 #           php bin/benutzer.php admin-anlegen <name>
-#   wavelog Anmeldung mit Rufzeichen des Wavelog-Kontos und persönlichem Wavelog-API-v2-Token;
-#           jeder Wavelog-Benutzer darf sich anmelden. Nutzt wavelog_url von oben, kein weiteres Secret.
-#           Administrator ist das Wavelog-Konto, dem wavelog_token gehört.
+#   wavelog Anmeldung mit dem Rufzeichen des Wavelog-Kontos; beim ersten Mal (und bei vergessenem
+#           Passwort) mit dem persönlichen Wavelog-API-v2-Token, danach mit eigenem Passwort.
+#           Jeder Wavelog-Benutzer darf sich anmelden. Administrator ist das Wavelog-Konto, dem
+#           wavelog_token gehört.
 # Unbekannte Werte gelten als "local". Die Bestätigungsseiten für QSL-Empfänger bleiben immer öffentlich.
+# Jedes Konto sieht nur seine eigenen QSOs, Karten, Vorlagen, Designs und Protokolle.
 mode = "off"
+
+# Mindestlänge für neue Passwörter (Anlegen, Ändern, Zurücksetzen); vorhandene Passwörter bleiben
+# gültig. Erlaubt 6 bis 128 (Umgebungsvariable: QSLMAIL_MIN_PASSWORD_LENGTH).
+min_password_length = 8
+
+# Schlüssel, mit dem die Wavelog-Token der Konten verschlüsselt in der Datenbank liegen
+# (Umgebungsvariable: QSLMAIL_SECRET_KEY). Leer lassen: qsl-mail legt data/secret.key an.
+# Ändert sich der Schlüssel, muss jedes Konto seinen Token neu hinterlegen.
+# secret_key = ""

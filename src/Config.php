@@ -6,6 +6,9 @@ namespace QslMail;
 final class Config
 {
     public const DEFAULT_PUBLIC_BASE_URL = 'https://do4xy.de/qsl-mail';
+    public const DEFAULT_MIN_PASSWORD_LENGTH = 8;
+    public const MIN_PASSWORD_LENGTH_FLOOR = 6;
+    public const MIN_PASSWORD_LENGTH_CEILING = 128;
 
     public function __construct(
         public string $wavelogUrl = '',
@@ -25,8 +28,11 @@ final class Config
         public string $dataDir = '',
         public string $defaultDesign = '',
         public string $authMode = Auth::MODE_OFF,
+        public int $minPasswordLength = self::DEFAULT_MIN_PASSWORD_LENGTH,
+        public string $secretKey = '',
     ) {
         $this->authMode = self::normalizeAuthMode($this->authMode);
+        $this->minPasswordLength = self::normalizeMinPasswordLength($this->minPasswordLength);
         $this->publicBaseUrl = self::resolvePublicBaseUrl($this->publicBaseUrl);
         if ($this->dataDir === '') {
             $this->dataDir = QSLMAIL_ROOT . '/data';
@@ -103,6 +109,11 @@ final class Config
         return in_array($mode, [Auth::MODE_OFF, Auth::MODE_LOCAL, Auth::MODE_WAVELOG], true) ? $mode : Auth::MODE_LOCAL;
     }
 
+    public static function normalizeMinPasswordLength(int $length): int
+    {
+        return max(self::MIN_PASSWORD_LENGTH_FLOOR, min(self::MIN_PASSWORD_LENGTH_CEILING, $length));
+    }
+
     public function wavelogConfigured(): bool
     {
         return $this->wavelogUrl !== '' && $this->wavelogToken !== '';
@@ -152,6 +163,8 @@ final class Config
             smtpSsl: self::envBool('SMTP_SSL', (bool) ($smtp['use_ssl'] ?? false)),
             dataDir: self::env('QSLMAIL_DATA', (string) ($data['data_dir'] ?? (QSLMAIL_ROOT . '/data'))),
             authMode: self::env('QSLMAIL_AUTH_MODE', (string) ($auth['mode'] ?? Auth::MODE_OFF)),
+            minPasswordLength: (int) self::env('QSLMAIL_MIN_PASSWORD_LENGTH', (string) ($auth['min_password_length'] ?? self::DEFAULT_MIN_PASSWORD_LENGTH)),
+            secretKey: self::env('QSLMAIL_SECRET_KEY', (string) ($auth['secret_key'] ?? '')),
         );
     }
 

@@ -39,7 +39,8 @@ $assetBase = (string) ($assetBase ?? '');
 <?php endif; ?>
 <?php $wavelogLogin = ($auth_mode ?? '') === \QslMail\Auth::MODE_WAVELOG; ?>
 <?php if ($wavelogLogin): ?>
-        <p class="muted">Anmeldung mit dem Wavelog-Konto: Rufzeichen des Kontos und ein persönlicher API-v2-Token (<code>wl2_…</code>) aus Wavelog. qsl-mail prüft den Token einmal bei Wavelog und speichert ihn nicht.</p>
+        <p class="muted">Anmeldung mit dem Rufzeichen des Wavelog-Kontos und dem eigenen qsl-mail-Passwort.</p>
+        <p class="muted">Erste Anmeldung, Passwort vergessen oder gesperrt: statt des Passworts den persönlichen Wavelog-API-v2-Token (<code>wl2_…</code>) eingeben und danach ein neues Passwort festlegen. qsl-mail prüft den Token bei Wavelog und speichert ihn verschlüsselt für den QSO-Abruf dieses Kontos.</p>
 <?php endif; ?>
         <form class="auth-form" method="post" action="<?= $h($basePath) ?>/anmelden">
           <input type="hidden" name="csrf_token" value="<?= $h($login_csrf ?? '') ?>">
@@ -47,8 +48,8 @@ $assetBase = (string) ($assetBase ?? '');
           <label><?= $wavelogLogin ? 'Rufzeichen (Wavelog-Konto)' : 'Benutzername' ?>
             <input type="text" name="username" class="text-input" value="<?= $h($username ?? '') ?>" autocomplete="username" autocapitalize="<?= $wavelogLogin ? 'characters' : 'none' ?>" spellcheck="false" maxlength="64" required autofocus>
           </label>
-          <label><?= $wavelogLogin ? 'Persönlicher Wavelog-API-Token' : 'Passwort' ?>
-            <input type="password" name="password" class="text-input" autocomplete="current-password" maxlength="1024"<?= $wavelogLogin ? ' placeholder="wl2_…"' : '' ?> required>
+          <label><?= $wavelogLogin ? 'Passwort oder Wavelog-API-Token' : 'Passwort' ?>
+            <input type="password" name="password" class="text-input" autocomplete="current-password" maxlength="1024"<?= $wavelogLogin ? ' placeholder="Passwort oder wl2_…"' : '' ?> required>
           </label>
           <div class="row actions">
             <button type="submit">Anmelden</button>

@@ -34,25 +34,45 @@ final class Application
     private bool $callbookFailed = false;
     private bool $lookupFailed = false;
     private WavelogTheme $themeResolver;
+    /** Client with the token from config.toml: mode "off", the legacy account and checks of other tokens. */
+    private ?WavelogApi $appWavelog;
+    private bool $appTokenConfigured;
+    /** Client of the account handling the current request; null until an account with a usable token is active. */
+    private ?WavelogApi $wavelog = null;
+    /** Why $wavelog is null for the active account: missing, invalid, undecryptable or unconfigured. */
+    private string $tokenProblem = 'unconfigured';
+    /** @var array<string,mixed>|null */
+    private ?array $account = null;
+    /** @var \Closure(string):(?WavelogApi) */
+    private \Closure $wavelogFactory;
+    private ?TokenVault $vault = null;
 
     public function __construct(
         public Config $config,
-        public ?WavelogApi $wavelog = null,
+        ?WavelogApi $wavelog = null,
         public ?Mailer $mailer = null,
         ?callable $qrzLookup = null,
         ?callable $hamqthLookup = null,
         ?Store $store = null,
         private float $callbookBudgetSeconds = 3.0,
         ?WavelogTheme $themeResolver = null,
+        ?callable $wavelogFactory = null,
     ) {
         $this->store = $store ?? new Store($config->dataDir);
         $this->themeResolver = $themeResolver ?? new WavelogTheme($this->store, $config->wavelogUrl);
-        if ($this->wavelog === null && $config->wavelogConfigured()) {
-            $this->wavelog = new WavelogClient($config->wavelogUrl, $config->wavelogToken);
+        $this->appTokenConfigured = $wavelog !== null || $config->wavelogConfigured();
+        if ($wavelog === null && $config->wavelogUrl !== '') {
+            $wavelog = new WavelogClient($config->wavelogUrl, $config->wavelogToken);
         }
+        $this->appWavelog = $wavelog;
+        $this->wavelogFactory = $wavelogFactory !== null
+            ? \Closure::fromCallable($wavelogFactory)
+            : static fn(string $token): ?WavelogApi => $config->wavelogUrl !== '' ? new WavelogClient($config->wavelogUrl, $token) : null;
         if ($config->authMode !== Auth::MODE_OFF) {
-            $directory = $config->authMode === Auth::MODE_WAVELOG ? new WavelogUserDirectory($this->store, $this->wavelog) : null;
-            $this->auth = new Auth($this->store, $config->authMode, null, $directory);
+            $directory = $config->authMode === Auth::MODE_WAVELOG && $this->appWavelog !== null
+                ? new WavelogUserDirectory($this->store, $this->appWavelog, $this->appTokenConfigured)
+                : null;
+            $this->auth = new Auth($this->store, $config->authMode, null, $directory, $config->minPasswordLength);
         }
         if ($this->mailer === null) {
             $this->mailer = new SmtpMailer($config);
@@ -87,7 +107,12 @@ final class Application
         $method = strtoupper($method);
         $path = self::normalizePath($path);
         $this->session = null;
-        if ($this->auth === null || self::isPublicRoute($method, $path)) {
+        if ($this->auth === null) {
+            $this->activateAccount(Store::LEGACY_ACCOUNT_ID, true);
+            return $this->route($method, $path, $query, $post, $files, $acceptLanguage);
+        }
+        $this->deactivateAccount();
+        if (self::isPublicRoute($method, $path)) {
             return $this->route($method, $path, $query, $post, $files, $acceptLanguage);
         }
         $response = $this->authGate($method, $path, $query, $post, $cookies)
@@ -925,7 +950,10 @@ final class Application
             }
             $notice = $messages['notice_confirmed'];
         } catch (\Throwable $exc) {
-            $error = $exc->getMessage();
+            // Missing or revoked tokens are the owner's business; the visitor only learns to retry later.
+            $error = $exc instanceof WavelogError && ($this->wavelog === null || $exc->getMessage() === AccountWavelog::REVOKED_MESSAGE)
+                ? 'Die Bestätigung konnte gerade nicht in das Logbuch der Station übertragen werden. Bitte später erneut versuchen.'
+                : $exc->getMessage();
         }
         $record = $this->store->getByToken($token);
         return $this->confirmHtmlResponse($this->render('confirm', array_merge($langContext, [
@@ -937,6 +965,7 @@ final class Application
         ])));
     }
 
+    /** Looks the send up across all accounts and continues as its owner: protocol entries and Wavelog updates use the owner's token. */
     private function activeSendByToken(string $token): ?array
     {
         $record = $this->store->getByToken($token);
@@ -947,6 +976,8 @@ final class Application
         if ($status === Store::STATUS_FAILED || $status === Store::STATUS_PENDING) {
             return null;
         }
+        $owner = (int) ($record['account_id'] ?? Store::LEGACY_ACCOUNT_ID);
+        $this->activateAccount($owner, $this->auth === null && $owner === Store::LEGACY_ACCOUNT_ID);
         return $record;
     }
 
@@ -1179,7 +1210,7 @@ final class Application
             $entries = [];
             $usedNames = [];
             foreach ($tokens as $token) {
-                $record = $this->store->getByToken($token);
+                $record = $this->store->getOwnByToken($token);
                 if ($record === null || empty($record['upload_name'])) {
                     continue;
                 }
@@ -1334,20 +1365,108 @@ final class Application
     private function requireWavelog(): WavelogApi
     {
         if ($this->wavelog === null) {
-            throw new WavelogError('Wavelog ist nicht konfiguriert. Bitte URL und API-v2-Token in config.toml setzen.');
+            throw new WavelogError(match ($this->tokenProblem) {
+                'missing' => 'Für dieses Konto ist noch kein Wavelog-API-Token hinterlegt. Bitte unter „Konto“ den persönlichen Token eintragen.',
+                'invalid' => AccountWavelog::REVOKED_MESSAGE,
+                'undecryptable' => 'Der hinterlegte Wavelog-API-Token lässt sich nicht mehr entschlüsseln (Schlüssel geändert?). Bitte unter „Konto“ neu hinterlegen.',
+                default => 'Wavelog ist nicht konfiguriert. Bitte URL und API-v2-Token in config.toml setzen.',
+            });
         }
         return $this->wavelog;
     }
 
+    /**
+     * Scopes the store and the Wavelog client to one account. Mode "off" keeps the old single-operator
+     * behaviour: legacy account with the token from config.toml.
+     */
+    private function activateAccount(int $accountId, bool $useConfigToken = false): void
+    {
+        $this->store->useAccount($accountId);
+        $this->account = $this->store->getAccount($accountId);
+        $this->wavelogNameLookups = [];
+        $this->wavelog = null;
+        $this->tokenProblem = 'unconfigured';
+        if ($useConfigToken || $this->account === null) {
+            $this->wavelog = $this->appTokenConfigured ? $this->appWavelog : null;
+            return;
+        }
+        if ($this->account['has_token']) {
+            if ($this->account['token_invalid']) {
+                $this->tokenProblem = 'invalid';
+                return;
+            }
+            $token = $this->vault()->decrypt((string) $this->account['token_enc']);
+            if ($token === null) {
+                $this->tokenProblem = 'undecryptable';
+                return;
+            }
+            $inner = ($this->wavelogFactory)($token);
+            if ($inner !== null) {
+                $this->wavelog = new AccountWavelog($inner, fn() => $this->store->markAccountTokenInvalid($accountId));
+            }
+            return;
+        }
+        if ($accountId === Store::LEGACY_ACCOUNT_ID && $this->appTokenConfigured) {
+            $this->wavelog = $this->appWavelog;
+            return;
+        }
+        $this->tokenProblem = 'missing';
+    }
+
+    /** Public routes start without any account; the confirmation pages switch to the owner of the send. */
+    private function deactivateAccount(): void
+    {
+        $this->store->useAccount(Store::GLOBAL_ACCOUNT_ID);
+        $this->account = null;
+        $this->wavelog = null;
+        $this->tokenProblem = 'unconfigured';
+    }
+
+    /**
+     * Account behind a login. The former single-operator data goes to the first local user, or in mode
+     * "wavelog" to the Wavelog account that owns the token from config.toml (the administrator).
+     */
+    private function accountIdFor(AuthUser $user): int
+    {
+        $existing = $this->store->accountIdForIdentity($user->source, $user->ref);
+        if ($existing !== null) {
+            return $existing;
+        }
+        $claimsLegacy = !$this->store->legacyAccountClaimed($user->source) && match ($user->source) {
+            LocalUserDirectory::SOURCE => $user->ref === (string) $this->store->firstUserId(),
+            WavelogUserDirectory::SOURCE => $user->isAdmin(),
+            default => false,
+        };
+        $accountId = $claimsLegacy ? Store::LEGACY_ACCOUNT_ID : $this->store->createAccount($user->username);
+        $this->store->linkIdentity($user->source, $user->ref, $accountId);
+        return $this->store->accountIdForIdentity($user->source, $user->ref) ?? $accountId;
+    }
+
+    private function vault(): TokenVault
+    {
+        return $this->vault ??= TokenVault::forDataDir($this->store->dataDir, $this->config->secretKey);
+    }
+
+    private function minPasswordLength(): int
+    {
+        return $this->auth?->minPasswordLength ?? $this->config->minPasswordLength;
+    }
+
     private const ACCOUNT_NOTICES = [
         'passwort-geaendert' => 'Das Passwort wurde geändert. Andere Sitzungen dieses Kontos wurden abgemeldet.',
+        'passwort-festgelegt' => 'Das Passwort ist festgelegt. Künftig genügen Rufzeichen und Passwort; andere Sitzungen dieses Kontos wurden abgemeldet.',
+        'token-gespeichert' => 'Der Wavelog-API-Token wurde geprüft und verschlüsselt gespeichert.',
     ];
     private const ACCOUNT_ERRORS = [
         'aktuelles-passwort' => 'Das aktuelle Passwort ist falsch.',
-        'passwortregel' => 'Das neue Passwort muss mindestens ' . LocalUserDirectory::MIN_PASSWORD_LENGTH . ' Zeichen lang sein.',
+        'passwortregel' => 'Das neue Passwort muss mindestens %d Zeichen lang sein.',
         'wiederholung' => 'Die beiden neuen Passwörter stimmen nicht überein.',
         'gleich' => 'Das neue Passwort muss sich vom bisherigen unterscheiden.',
         'nicht-verfuegbar' => 'Das Passwort dieses Kontos wird nicht in qsl-mail verwaltet.',
+        'token-format' => 'Das ist kein Wavelog-API-v2-Token (Format wl2_…). Der Token wird in Wavelog unter „API-Schlüssel“ angelegt.',
+        'token-abgelehnt' => 'Wavelog hat den Token abgelehnt (unbekannt, widerrufen oder abgelaufen). Es wurde nichts gespeichert.',
+        'token-fremd' => 'Der Token gehört zu einem anderen Wavelog-Konto. Bitte einen Token des eigenen Kontos verwenden. Es wurde nichts gespeichert.',
+        'token-wavelog' => 'Wavelog ist nicht erreichbar. Der Token wurde nicht gespeichert; bitte später erneut versuchen.',
     ];
     private const USERS_NOTICES = [
         'angelegt' => 'Benutzer angelegt. Beim ersten Anmelden muss ein eigenes Passwort festgelegt werden.',
@@ -1361,7 +1480,7 @@ final class Application
         'benutzername' => 'Der Benutzername muss 2 bis 32 Zeichen lang sein und darf nur Buchstaben, Ziffern, Punkt, Bindestrich und Unterstrich enthalten.',
         'vergeben' => 'Dieser Benutzername ist bereits vergeben.',
         'rolle' => 'Unbekannte Rolle.',
-        'passwortregel' => 'Das Passwort muss mindestens ' . LocalUserDirectory::MIN_PASSWORD_LENGTH . ' Zeichen lang sein.',
+        'passwortregel' => 'Das Passwort muss mindestens %d Zeichen lang sein.',
         'wiederholung' => 'Die beiden Passwörter stimmen nicht überein.',
         'unbekannt' => 'Benutzer nicht gefunden.',
         'selbst' => 'Das eigene Konto kann hier nicht geändert werden. Das eigene Passwort wird unter „Konto“ geändert.',
@@ -1398,6 +1517,7 @@ final class Application
             return $this->accessDenied('Das Formular ist abgelaufen oder ungültig (Sicherheitstoken fehlt). Bitte die Seite neu laden und den Vorgang wiederholen.', 403);
         }
         $user = $this->session->user;
+        $this->activateAccount($this->accountIdFor($user));
         if ($method === 'POST' && $path === '/abmelden') {
             return $this->logout();
         }
@@ -1411,6 +1531,12 @@ final class Application
         }
         if ($path === '/konto/passwort' && $method === 'POST') {
             return $this->changeOwnPassword($post);
+        }
+        if ($path === '/konto/token' && $method === 'POST') {
+            return $this->saveOwnToken($post);
+        }
+        if ($path === '/konto/token/pruefen' && $method === 'POST') {
+            return $this->checkOwnToken($query);
         }
         if ($path === '/benutzer' || str_starts_with($path, '/benutzer/')) {
             if (!$user->isAdmin()) {
@@ -1461,6 +1587,7 @@ final class Application
             'login_available' => $directory !== null,
             'auth_mode' => $auth?->mode ?? Auth::MODE_OFF,
             'needs_first_admin' => $directory instanceof LocalUserDirectory && $this->store->countUsers() === 0,
+            'min_length' => $this->minPasswordLength(),
             'username' => $username,
         ]), $status);
         return $response->withCookie(Auth::cookieHeader(Auth::LOGIN_CSRF_COOKIE, $token, $this->cookiePath(), Auth::LOGIN_FORM_LIFETIME));
@@ -1486,22 +1613,30 @@ final class Application
         if ($auth === null || $directory === null) {
             return $this->loginPage($query, 'Die Anmeldung ist in diesem Modus nicht verfügbar.', 503);
         }
-        $wrongCredentials = $directory instanceof WavelogUserDirectory
-            ? 'Rufzeichen oder Token ist falsch.'
+        $wavelogDirectory = $directory instanceof WavelogUserDirectory ? $directory : null;
+        $wrongCredentials = $wavelogDirectory !== null
+            ? 'Rufzeichen, Passwort oder Token ist falsch.'
             : 'Benutzername oder Passwort ist falsch.';
-        if ($auth->isThrottled($logName)) {
+        // Password and token logins are throttled separately, so a locked-out password can be reset with the token.
+        $throttleKey = $wavelogDirectory !== null && WavelogUserDirectory::looksLikeToken($password) ? 'token:' . $logName : $logName;
+        if ($auth->isThrottled($throttleKey)) {
             $auth->log('login_throttled', $logName);
             return $this->loginPage($query, 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.', 429, $username);
         }
         $user = $username === '' ? null : $directory->authenticate($username, $password);
         if ($user === null) {
-            $auth->recordFailure($logName);
+            $auth->recordFailure($throttleKey);
             $auth->log('login_failed', $logName, $username === '' ? '' : $directory->lastFailure());
             return $this->loginPage($query, $wrongCredentials, 200, $username);
         }
-        $auth->clearFailures($logName);
+        $auth->clearFailures($throttleKey);
+        $accountId = $this->accountIdFor($user);
+        $verified = $wavelogDirectory?->takeVerifiedToken();
+        if ($verified !== null) {
+            $this->storeAccountToken($accountId, $verified['token'], $verified['owner'], $verified['user_id']);
+        }
         [$cookieValue, $this->session] = $auth->startSession($user);
-        $auth->log('login', $user->username);
+        $auth->log('login', $user->username, $verified !== null ? 'mit Wavelog-Token' : '');
         $target = $user->mustChangePassword ? '/konto' : self::safeReturnPath((string) ($post['weiter'] ?? ''));
         return Response::redirect($this->basePath . $target)
             ->withCookie(Auth::cookieHeader(Auth::SESSION_COOKIE, $cookieValue, $this->cookiePath(), Auth::SESSION_LIFETIME))
@@ -1524,48 +1659,143 @@ final class Application
         return Response::html($this->render('access_denied', ['message' => $message]), $status);
     }
 
-    private function accountPage(array $query): Response
+    private function accountPage(array $query, ?string $notice = null, ?string $error = null, int $status = 200): Response
     {
         $user = $this->session?->user;
+        $wavelogUser = $user?->source === WavelogUserDirectory::SOURCE;
+        $managesPassword = ($this->auth?->localDirectory() !== null && $user?->source === LocalUserDirectory::SOURCE)
+            || ($this->auth?->wavelogDirectory() !== null && $wavelogUser);
+        $account = $this->account;
+        $tokenState = match (true) {
+            $account === null => 'none',
+            $account['has_token'] && $account['token_invalid'] => 'invalid',
+            $account['has_token'] && $this->tokenProblem === 'undecryptable' => 'undecryptable',
+            $account['has_token'] => 'stored',
+            $account['id'] === Store::LEGACY_ACCOUNT_ID && $this->appTokenConfigured => 'config',
+            default => 'missing',
+        };
+        $errorCode = (string) ($query['fehler'] ?? '');
         return Response::html($this->render('account', [
             'station_id' => (int) ($query['station_id'] ?? 0),
-            'notice' => self::ACCOUNT_NOTICES[(string) ($query['hinweis'] ?? '')] ?? null,
-            'error' => self::ACCOUNT_ERRORS[(string) ($query['fehler'] ?? '')] ?? null,
+            'notice' => $notice ?? (self::ACCOUNT_NOTICES[(string) ($query['hinweis'] ?? '')] ?? null),
+            'error' => $error ?? (isset(self::ACCOUNT_ERRORS[$errorCode]) ? sprintf(self::ACCOUNT_ERRORS[$errorCode], $this->minPasswordLength()) : null),
             'must_change' => $user !== null && $user->mustChangePassword,
-            'manages_passwords' => $this->auth?->localDirectory() !== null && $user?->source === LocalUserDirectory::SOURCE,
+            'manages_passwords' => $managesPassword,
+            'require_current_password' => !($wavelogUser && $user->mustChangePassword),
+            'wavelog_user' => $wavelogUser,
             'auth_mode' => $this->auth?->mode ?? Auth::MODE_OFF,
-            'min_length' => LocalUserDirectory::MIN_PASSWORD_LENGTH,
-        ]));
+            'min_length' => $this->minPasswordLength(),
+            'token_state' => $tokenState,
+            'token_hint' => $account['token_hint'] ?? '',
+            'token_owner' => $account['token_owner'] ?? '',
+            'token_saved_utc' => self::formatUtcTimestamp((string) ($account['token_saved_at'] ?? '')),
+        ]), $status);
     }
 
     private function changeOwnPassword(array $post): Response
     {
         $back = fn(string $param, string $code): Response => Response::redirect($this->basePath . '/konto?' . $param . '=' . $code);
-        $local = $this->auth?->localDirectory();
         $session = $this->session;
-        if ($local === null || $session === null || $session->user->source !== LocalUserDirectory::SOURCE) {
+        $auth = $this->auth;
+        $user = $session?->user;
+        $local = $auth?->localDirectory() !== null && $user?->source === LocalUserDirectory::SOURCE;
+        $wavelog = $auth?->wavelogDirectory() !== null && $user?->source === WavelogUserDirectory::SOURCE;
+        if ($auth === null || $session === null || $user === null || (!$local && !$wavelog)) {
             return $back('fehler', 'nicht-verfuegbar');
         }
-        $user = $session->user;
         $current = (string) ($post['current_password'] ?? '');
         $new = (string) ($post['new_password'] ?? '');
-        if (!$local->verifyPassword((int) $user->ref, $current)) {
-            $this->auth->log('password_change_failed', $user->username);
-            return $back('fehler', 'aktuelles-passwort');
+        // After a token login (first login or forgotten password) the token was the proof; there is no current password.
+        $tokenProven = $wavelog && $user->mustChangePassword;
+        $currentHash = $local ? ($this->store->getUserById((int) $user->ref)['password_hash'] ?? null) : $this->store->wavelogPasswordHash((int) $user->ref);
+        if (!$tokenProven) {
+            $valid = is_string($currentHash) && strlen($current) <= LocalUserDirectory::MAX_PASSWORD_LENGTH && password_verify($current, $currentHash);
+            if (!$valid) {
+                $auth->log('password_change_failed', $user->username);
+                return $back('fehler', 'aktuelles-passwort');
+            }
         }
-        if (LocalUserDirectory::passwordProblem($new) !== null) {
+        if (LocalUserDirectory::passwordProblem($new, $this->minPasswordLength()) !== null) {
             return $back('fehler', 'passwortregel');
         }
         if (!hash_equals($new, (string) ($post['new_password_repeat'] ?? ''))) {
             return $back('fehler', 'wiederholung');
         }
-        if (hash_equals($current, $new)) {
+        if (!$tokenProven && hash_equals($current, $new)) {
             return $back('fehler', 'gleich');
         }
-        $this->store->updateUserPassword((int) $user->ref, LocalUserDirectory::hashPassword($new), false);
-        $this->auth->endSessionsOf($user, $session);
-        $this->auth->log('password_changed', $user->username);
-        return $back('hinweis', 'passwort-geaendert');
+        $hash = LocalUserDirectory::hashPassword($new);
+        if ($local) {
+            $this->store->updateUserPassword((int) $user->ref, $hash, false);
+        } else {
+            $this->store->setWavelogPassword((int) $user->ref, $hash);
+        }
+        $auth->endSessionsOf($user, $session);
+        $auth->log($tokenProven ? 'password_set' : 'password_changed', $user->username);
+        return $back('hinweis', $tokenProven ? 'passwort-festgelegt' : 'passwort-geaendert');
+    }
+
+    private function saveOwnToken(array $post): Response
+    {
+        $back = fn(string $param, string $code): Response => Response::redirect($this->basePath . '/konto?' . $param . '=' . $code);
+        $user = $this->session?->user;
+        $account = $this->account;
+        if ($user === null || $account === null) {
+            return $back('fehler', 'nicht-verfuegbar');
+        }
+        $token = trim((string) ($post['wavelog_token'] ?? ''));
+        if (!WavelogUserDirectory::looksLikeToken($token)) {
+            return $back('fehler', 'token-format');
+        }
+        if ($this->appWavelog === null) {
+            return $back('fehler', 'token-wavelog');
+        }
+        try {
+            $info = $this->appWavelog->tokenInfo($token, WavelogUserDirectory::TIMEOUT_SECONDS);
+        } catch (WavelogError $exc) {
+            $this->auth?->log('token_rejected', $user->username, $exc->statusCode !== null ? 'Wavelog-Status ' . $exc->statusCode : 'Wavelog nicht erreichbar');
+            return $back('fehler', in_array($exc->statusCode, [401, 403], true) ? 'token-abgelehnt' : 'token-wavelog');
+        }
+        $owner = strtoupper(trim((string) ($info['owner'] ?? '')));
+        $wavelogUserId = (int) $info['user_id'];
+        if ($user->source === WavelogUserDirectory::SOURCE && (string) $wavelogUserId !== $user->ref) {
+            $this->auth?->log('token_rejected', $user->username, 'Token eines anderen Wavelog-Kontos');
+            return $back('fehler', 'token-fremd');
+        }
+        $this->storeAccountToken((int) $account['id'], $token, $owner, $wavelogUserId);
+        $this->auth?->log('token_saved', $user->username, 'Wavelog-Konto ' . $owner);
+        return $back('hinweis', 'token-gespeichert');
+    }
+
+    private function checkOwnToken(array $query): Response
+    {
+        if ($this->wavelog === null) {
+            try {
+                $this->requireWavelog();
+            } catch (WavelogError $exc) {
+                return $this->accountPage($query, null, $exc->getMessage());
+            }
+        }
+        try {
+            $info = $this->wavelog->tokenInfo(null, WavelogUserDirectory::TIMEOUT_SECONDS);
+            $stations = $this->wavelog->listStations();
+        } catch (WavelogError $exc) {
+            $this->activateAccount($this->store->accountId());
+            return $this->accountPage($query, null, 'Verbindung fehlgeschlagen: ' . $exc->getMessage());
+        }
+        $owner = strtoupper(trim((string) ($info['owner'] ?? '')));
+        return $this->accountPage(
+            $query,
+            'Verbindung in Ordnung: Wavelog-Konto ' . ($owner !== '' ? $owner : 'ohne Rufzeichen') . ', ' . count($stations) . ' Stationsprofil(e).',
+        );
+    }
+
+    private function storeAccountToken(int $accountId, string $token, string $owner, int $wavelogUserId): void
+    {
+        $this->store->saveAccountToken($accountId, $this->vault()->encrypt($token), TokenVault::hint($token), $owner, $wavelogUserId);
+        if ($this->store->accountId() === $accountId) {
+            $this->activateAccount($accountId);
+        }
     }
 
     private function usersPage(array $query): Response
@@ -1573,7 +1803,9 @@ final class Application
         return Response::html($this->render('users', [
             'station_id' => (int) ($query['station_id'] ?? 0),
             'notice' => self::USERS_NOTICES[(string) ($query['hinweis'] ?? '')] ?? null,
-            'error' => self::USERS_ERRORS[(string) ($query['fehler'] ?? '')] ?? null,
+            'error' => isset(self::USERS_ERRORS[(string) ($query['fehler'] ?? '')])
+                ? sprintf(self::USERS_ERRORS[(string) $query['fehler']], $this->minPasswordLength())
+                : null,
             'auth_mode' => $this->auth?->mode ?? Auth::MODE_OFF,
             'users' => array_map(
                 static fn(array $user): array => $user + ['last_login_utc' => self::formatUtcTimestamp((string) ($user['last_login_at'] ?? ''))],
@@ -1590,7 +1822,7 @@ final class Application
                 static fn(array $entry): array => $entry + ['created_at_utc' => self::formatUtcTimestamp($entry['created_at'])],
                 $this->store->listAuthLog(50),
             ),
-            'min_length' => LocalUserDirectory::MIN_PASSWORD_LENGTH,
+            'min_length' => $this->minPasswordLength(),
         ]));
     }
 
@@ -1603,8 +1835,9 @@ final class Application
             return $back('fehler', 'nicht-verfuegbar');
         }
         $password = (string) ($post['password'] ?? '');
-        $passwordError = static function () use ($password, $post): ?string {
-            if (LocalUserDirectory::passwordProblem($password) !== null) {
+        $minLength = $this->minPasswordLength();
+        $passwordError = static function () use ($password, $post, $minLength): ?string {
+            if (LocalUserDirectory::passwordProblem($password, $minLength) !== null) {
                 return 'passwortregel';
             }
             return hash_equals($password, (string) ($post['password_repeat'] ?? '')) ? null : 'wiederholung';

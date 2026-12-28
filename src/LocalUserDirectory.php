@@ -6,7 +6,6 @@ namespace QslMail;
 final class LocalUserDirectory implements UserDirectory
 {
     public const SOURCE = 'local';
-    public const MIN_PASSWORD_LENGTH = 12;
     public const MAX_PASSWORD_LENGTH = 1024;
 
     public function __construct(private Store $store)
@@ -63,10 +62,11 @@ final class LocalUserDirectory implements UserDirectory
         return password_hash($password, self::algorithm());
     }
 
-    public static function passwordProblem(string $password): ?string
+    /** Only for new passwords; existing ones stay valid when the configured minimum changes. */
+    public static function passwordProblem(string $password, int $minLength): ?string
     {
-        if (mb_strlen($password) < self::MIN_PASSWORD_LENGTH) {
-            return 'Das Passwort muss mindestens ' . self::MIN_PASSWORD_LENGTH . ' Zeichen lang sein.';
+        if (mb_strlen($password) < $minLength) {
+            return 'Das Passwort muss mindestens ' . $minLength . ' Zeichen lang sein.';
         }
         if (strlen($password) > self::MAX_PASSWORD_LENGTH) {
             return 'Das Passwort ist zu lang.';
@@ -82,12 +82,12 @@ final class LocalUserDirectory implements UserDirectory
         return null;
     }
 
-    private static function algorithm(): string|int|null
+    public static function algorithm(): string|int|null
     {
         return defined('PASSWORD_ARGON2ID') ? PASSWORD_ARGON2ID : PASSWORD_DEFAULT;
     }
 
-    private static function dummyHash(): string
+    public static function dummyHash(): string
     {
         static $hash = null;
         return $hash ??= password_hash('qsl-mail-dummy-password', self::algorithm());

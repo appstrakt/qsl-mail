@@ -25,7 +25,9 @@ final class Auth
         public string $mode,
         ?callable $clock = null,
         private ?UserDirectory $directory = null,
+        public int $minPasswordLength = Config::DEFAULT_MIN_PASSWORD_LENGTH,
     ) {
+        $this->minPasswordLength = Config::normalizeMinPasswordLength($minPasswordLength);
         $this->clock = $clock !== null ? \Closure::fromCallable($clock) : static fn(): int => time();
         if ($this->directory === null && $mode === self::MODE_LOCAL) {
             $this->directory = new LocalUserDirectory($store);
@@ -37,7 +39,7 @@ final class Auth
         return ($this->clock)();
     }
 
-    /** Null while the configured mode has no directory yet (mode "wavelog" before variant 1 exists). */
+    /** Null when the configured mode has no directory (e.g. mode "wavelog" without a Wavelog client). */
     public function directory(): ?UserDirectory
     {
         return $this->directory;
@@ -46,6 +48,11 @@ final class Auth
     public function localDirectory(): ?LocalUserDirectory
     {
         return $this->directory instanceof LocalUserDirectory ? $this->directory : null;
+    }
+
+    public function wavelogDirectory(): ?WavelogUserDirectory
+    {
+        return $this->directory instanceof WavelogUserDirectory ? $this->directory : null;
     }
 
     public function sessionFromCookie(?string $cookieValue): ?AuthSession
@@ -77,7 +84,7 @@ final class Auth
         if ($user->source === LocalUserDirectory::SOURCE && ctype_digit($user->ref)) {
             $this->store->touchUserLogin((int) $user->ref, $now);
         } elseif ($user->source === WavelogUserDirectory::SOURCE && ctype_digit($user->ref)) {
-            $this->store->recordWavelogLogin((int) $user->ref, $user->username, $user->role, $now);
+            $this->store->recordWavelogLogin((int) $user->ref, $user->username, $user->role, $now, $user->mustChangePassword);
         }
         return [$cookieValue, $session];
     }

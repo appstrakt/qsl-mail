@@ -26,6 +26,9 @@ final class FakeWavelog implements WavelogApi
     /** HTTP status Wavelog answers /api/v2/token with (e.g. 403 for a revoked club membership); 0 = unreachable */
     public ?int $tokenFailure = null;
     public int $tokenCalls = 0;
+    /** HTTP status listStations fails with, e.g. 401 once the token was revoked */
+    public ?int $stationFailure = null;
+    public int $stationCalls = 0;
 
     public function __construct(?array $stations = null, array $qsos = [], bool $supported = true, array $confirmations = [], array $callsignLookups = [])
     {
@@ -51,6 +54,10 @@ final class FakeWavelog implements WavelogApi
 
     public function listStations(): array
     {
+        $this->stationCalls++;
+        if ($this->stationFailure !== null) {
+            throw new WavelogError('Invalid or revoked API token', $this->stationFailure);
+        }
         return $this->stations;
     }
 
@@ -144,6 +151,9 @@ final class FakeWavelog implements WavelogApi
 
     public function getQso(int $qsoId): array
     {
+        if (!isset($this->qsos[$qsoId])) {
+            throw new WavelogError('QSO not found', 404);
+        }
         return $this->qsos[$qsoId];
     }
 

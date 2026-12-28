@@ -54,10 +54,10 @@ function readSecret(string $prompt): string
     return rtrim($line, "\r\n");
 }
 
-function readNewPassword(): string
+function readNewPassword(int $minLength): string
 {
-    $password = readSecret('Neues Passwort (mindestens ' . LocalUserDirectory::MIN_PASSWORD_LENGTH . ' Zeichen): ');
-    $problem = LocalUserDirectory::passwordProblem($password);
+    $password = readSecret('Neues Passwort (mindestens ' . $minLength . ' Zeichen): ');
+    $problem = LocalUserDirectory::passwordProblem($password, $minLength);
     if ($problem !== null) {
         fail($problem);
     }
@@ -106,7 +106,7 @@ if ($command === 'admin-anlegen') {
     if ($store->getUserByUsername($username) !== null) {
         fail('Den Benutzer ' . $username . ' gibt es schon. Passwort neu setzen mit: php bin/benutzer.php passwort-setzen ' . $username);
     }
-    $password = readNewPassword();
+    $password = readNewPassword($config->minPasswordLength);
     $store->createUser($username, LocalUserDirectory::hashPassword($password), AuthUser::ROLE_ADMIN, false);
     $store->logAuthEvent('cli_admin_created', $username, '', $now);
     fwrite(STDOUT, 'Administrator ' . $username . " angelegt.\n");
@@ -115,7 +115,7 @@ if ($command === 'admin-anlegen') {
     if ($user === null) {
         fail('Den Benutzer ' . $username . ' gibt es nicht.');
     }
-    $password = readNewPassword();
+    $password = readNewPassword($config->minPasswordLength);
     $store->updateUserPassword($user['id'], LocalUserDirectory::hashPassword($password), false);
     $store->deleteSessionsForUser(LocalUserDirectory::SOURCE, (string) $user['id']);
     $store->logAuthEvent('cli_password_set', $user['username'], '', $now);
