@@ -94,6 +94,7 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
       </form>
       <?php if (!empty($rows)): ?>
       <form method="post" action="<?= $h($basePath) ?>/senden" id="qso-form" data-save-url="<?= $h($basePath) ?>/kartenfelder">
+        <?= $csrfField ?? '' ?>
         <input type="hidden" name="station_id" value="<?= $h($station['id']) ?>">
         <div class="table-wrap">
           <table>
@@ -304,6 +305,10 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
           const status = row.querySelector('.save-state');
 
           const body = new URLSearchParams();
+          const csrf = form.querySelector('input[name="csrf_token"]');
+          if (csrf) {
+            body.set('csrf_token', csrf.value);
+          }
           body.set('station_id', stationId);
           body.set('ajax', '1');
           body.set('card_present[' + qsoId + ']', '1');

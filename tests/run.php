@@ -5,12 +5,16 @@ require dirname(__DIR__) . '/src/bootstrap.php';
 require __DIR__ . '/FakeWavelog.php';
 
 use QslMail\Application;
+use QslMail\Auth;
+use QslMail\AuthUser;
 use QslMail\Cards;
 use QslMail\Config;
 use QslMail\EmailResolve;
 use QslMail\HttpClient;
 use QslMail\HttpResponse;
+use QslMail\LocalUserDirectory;
 use QslMail\Mapping;
+use QslMail\Response;
 use QslMail\Selection;
 use QslMail\SmtpMailer;
 use QslMail\Store;
@@ -552,8 +556,11 @@ check(str_contains($publicHtaccess, 'RewriteRule ^ index.php'), 'Apache schreibt
 check(str_contains($publicHtaccess, 'REQUEST_FILENAME} -f'), 'Apache liefert vorhandene Dateien direkt aus');
 $rootHtaccess = (string) file_get_contents(QSLMAIL_ROOT . '/.htaccess');
 check(str_contains($rootHtaccess, 'config.toml') && str_contains($rootHtaccess, 'Require all denied'), 'Repo-Root sperrt config.toml');
-check(str_contains($rootHtaccess, 'src|data|templates|tests|assets'), 'Repo-Root sperrt private Verzeichnisse');
-check(is_file(QSLMAIL_ROOT . '/src/.htaccess') && is_file(QSLMAIL_ROOT . '/data/.htaccess'), 'Private Verzeichnisse haben eine Sperrregel');
+check(str_contains($rootHtaccess, 'bin|src|data|templates|tests|assets'), 'Repo-Root sperrt private Verzeichnisse inklusive bin/');
+check(
+    is_file(QSLMAIL_ROOT . '/src/.htaccess') && is_file(QSLMAIL_ROOT . '/data/.htaccess') && is_file(QSLMAIL_ROOT . '/bin/.htaccess'),
+    'Private Verzeichnisse haben eine Sperrregel'
+);
 
 [$routeBase, $assetBase] = Application::detectBases('/index.php', QSLMAIL_ROOT . '/public', QSLMAIL_ROOT);
 check($routeBase === '' && $assetBase === '', 'Document-Root public/ hat keinen Unterpfad');
@@ -2924,6 +2931,514 @@ check(
     && str_contains($protoFiltered->body, 'In Wavelog bestätigt</span>')
     && !str_contains($protoFiltered->body, 'Karte verschickt</span>'),
     'Protokollseite /protokoll zeigt neueste Einträge zuerst in UTC, unterstützt Filterung und gibt keine Tokens/Secrets aus'
+);
+
+// ---------------------------------------------------------------------------
+// Anmeldung und Benutzerverwaltung (Modus local)
+// ---------------------------------------------------------------------------
+
+function setCookieHeader(Response $response, string $name): ?string
+{
+    foreach ($response->cookies as $cookie) {
+        if (str_starts_with($cookie, $name . '=')) {
+            return $cookie;
+        }
+    }
+    return null;
+}
+
+function setCookieValue(Response $response, string $name): ?string
+{
+    $header = setCookieHeader($response, $name);
+    return $header === null ? null : substr(explode(';', $header, 2)[0], strlen($name) + 1);
+}
+
+function csrfFrom(string $html): string
+{
+    preg_match('/name="csrf_token" value="([^"]*)"/', $html, $match);
+    return html_entity_decode($match[1] ?? '', ENT_QUOTES, 'UTF-8');
+}
+
+/** @return array{0:Response,1:?string} Login response and the new session cookie value. */
+function loginAs(Application $app, string $username, string $password, string $weiter = '/'): array
+{
+    $form = $app->handle('GET', '/anmelden', ['weiter' => $weiter]);
+    $loginCsrf = (string) setCookieValue($form, Auth::LOGIN_CSRF_COOKIE);
+    $response = $app->handle(
+        'POST',
+        '/anmelden',
+        [],
+        ['csrf_token' => $loginCsrf, 'username' => $username, 'password' => $password, 'weiter' => $weiter],
+        [],
+        null,
+        [Auth::LOGIN_CSRF_COOKIE => $loginCsrf],
+    );
+    return [$response, setCookieValue($response, Auth::SESSION_COOKIE)];
+}
+
+check(
+    Config::normalizeAuthMode('') === Auth::MODE_OFF
+    && Config::normalizeAuthMode(' LOCAL ') === Auth::MODE_LOCAL
+    && Config::normalizeAuthMode('wavelog') === Auth::MODE_WAVELOG
+    && Config::normalizeAuthMode('an') === Auth::MODE_LOCAL,
+    'Auth-Modus: leer bedeutet off, unbekannte Werte schalten den Schutz ein (local)'
+);
+check(
+    (new Config())->authMode === Auth::MODE_OFF && $app->auth === null
+    && $page->status === 200 && !str_contains($page->body, '/abmelden'),
+    'Standard ist auth mode off: Betreiberseiten bleiben ohne Anmeldung erreichbar, ohne Abmelden-Eintrag'
+);
+$exampleToml = (string) file_get_contents(QSLMAIL_ROOT . '/config.example.toml');
+check(
+    str_contains($exampleToml, '[auth]') && str_contains($exampleToml, 'mode = "off"') && str_contains($exampleToml, 'QSLMAIL_AUTH_MODE'),
+    'config.example.toml dokumentiert [auth] mode mit Standard off'
+);
+$cfgAuthApp = new Application(new Config(dataDir: tempDir(), authMode: 'local'));
+check(
+    $cfgAuthApp->auth instanceof Auth && $cfgAuthApp->auth->mode === Auth::MODE_LOCAL
+    && $cfgAuthApp->handle('GET', '/')->status === 303,
+    'Config mit authMode local schaltet den Zugriffsschutz in der Anwendung ein'
+);
+
+$authEnv = new Harness(sampleQso());
+$authApp = $authEnv->app;
+$authApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42']]);
+preg_match('#/bestaetigen/([A-Za-z0-9_-]+)#', (string) ($authEnv->sent[0]['text'] ?? ''), $authTokenMatch);
+$authToken = $authTokenMatch[1] ?? '';
+$authNow = 1_800_000_000;
+$authApp->auth = new Auth($authApp->store, Auth::MODE_LOCAL, static function () use (&$authNow): int {
+    return $authNow;
+});
+$sentBefore = count($authEnv->sent);
+
+$protectedGets = [
+    '/', '/index.php', '/erhaltene-karten', '/vorlagen', '/kartendesign', '/protokoll', '/design/1',
+    '/vorschau/42', '/vorschau/42/karte', '/bestaetigen/vorschau', '/bestaetigen/vorschau/karte',
+    '/benutzer', '/konto', '/gibt-es-nicht',
+];
+$unprotected = [];
+foreach ($protectedGets as $protectedPath) {
+    $resp = $authApp->handle('GET', $protectedPath);
+    if ($resp->status !== 303 || !str_starts_with($resp->headers['Location'] ?? '', '/anmelden')) {
+        $unprotected[] = $protectedPath;
+    }
+}
+check($unprotected === [], 'Ohne Anmeldung leiten alle Betreiberseiten inklusive /bestaetigen/vorschau zur Anmeldung um' . ($unprotected !== [] ? ': ' . implode(', ', $unprotected) : ''));
+$redirectWithQuery = $authApp->handle('GET', '/protokoll', ['station_id' => '1']);
+check(
+    ($redirectWithQuery->headers['Location'] ?? '') === '/anmelden?weiter=' . rawurlencode('/protokoll?station_id=1')
+    && ($redirectWithQuery->headers['Cache-Control'] ?? '') === 'no-store',
+    'Umleitung merkt sich die angefragte Seite und ist nicht cachebar'
+);
+
+$protectedPosts = [
+    '/senden', '/kartenfelder', '/design', '/vorlagen/speichern', '/vorlagen/loeschen', '/erhaltene-karten/aktion',
+    '/erhaltene-karten/status', '/bestaetigen/vorschau', '/abmelden', '/benutzer/anlegen', '/konto/passwort',
+];
+$openPosts = [];
+foreach ($protectedPosts as $protectedPath) {
+    $resp = $authApp->handle('POST', $protectedPath, [], ['station_id' => '1', 'qso_id' => ['42'], 'username' => 'eve', 'role' => 'admin']);
+    if ($resp->status !== 403) {
+        $openPosts[] = $protectedPath;
+    }
+}
+check(
+    $openPosts === [] && count($authEnv->sent) === $sentBefore && $authApp->store->countUsers() === 0,
+    'Ohne Anmeldung lehnen alle Betreiber-POSTs mit 403 ab und ändern nichts' . ($openPosts !== [] ? ': ' . implode(', ', $openPosts) : '')
+);
+
+$pubConfirm = $authApp->handle('GET', '/bestaetigen/' . $authToken);
+$pubCard = $authApp->handle('GET', '/bestaetigen/' . $authToken . '/karte');
+$pubLogo = $authApp->handle('GET', '/logo');
+$pubCss = $authApp->handle('GET', '/static/app.css');
+$pubUploadPath = tempnam(sys_get_temp_dir(), 'qsl');
+file_put_contents($pubUploadPath, pngBytes());
+$pubConfirmPost = $authApp->handle('POST', '/bestaetigen/' . $authToken, [], [], [
+    'card' => ['name' => 'karte.png', 'type' => 'image/png', 'tmp_name' => $pubUploadPath, 'error' => UPLOAD_ERR_OK, 'size' => filesize($pubUploadPath)],
+]);
+$pubUpload = $authApp->handle('GET', '/uploads/' . $authToken);
+check(
+    $authToken !== ''
+    && $pubConfirm->status === 200 && str_contains($pubConfirm->body, 'Empfang bestätigen')
+    && $pubCard->status === 200 && ($pubCard->headers['Content-Type'] ?? '') === 'image/png'
+    && $pubLogo->status === 200 && $pubCss->status === 200
+    && $pubConfirmPost->status === 200 && str_contains($pubConfirmPost->body, 'Empfang bestätigt')
+    && $pubUpload->status === 200 && ($pubUpload->headers['Content-Type'] ?? '') === 'image/png',
+    'Öffentlich ohne Anmeldung: Bestätigungsseite mit Token (GET und POST), Kartenbild, Upload, Logo und Stylesheet'
+);
+check(
+    $pubConfirm->cookies === [] && $pubConfirmPost->cookies === [] && !str_contains($pubConfirm->body, 'csrf_token')
+    && !str_contains($pubConfirm->body, '/abmelden') && !isset($pubConfirm->headers['Cache-Control']),
+    'Öffentliche Seiten setzen keine Cookies und zeigen keine Betreiberelemente'
+);
+@unlink($pubUploadPath);
+
+$loginPage = $authApp->handle('GET', '/anmelden');
+$loginCsrfHeader = (string) setCookieHeader($loginPage, Auth::LOGIN_CSRF_COOKIE);
+check(
+    $loginPage->status === 200 && str_contains($loginPage->body, 'Anmelden')
+    && str_contains($loginPage->body, 'bootstrap.min.css') && str_contains($loginPage->body, 'php bin/benutzer.php admin-anlegen')
+    && csrfFrom($loginPage->body) === setCookieValue($loginPage, Auth::LOGIN_CSRF_COOKIE)
+    && str_contains($loginCsrfHeader, 'HttpOnly') && str_contains($loginCsrfHeader, 'Secure') && str_contains($loginCsrfHeader, 'SameSite=Lax'),
+    'Anmeldeseite im Wavelog-Theme mit CSRF-Token, Hinweis auf den ersten Administrator per CLI'
+);
+
+$adminId = $authApp->store->createUser('Admin', LocalUserDirectory::hashPassword('admin-passwort-123'), AuthUser::ROLE_ADMIN, false);
+[$noCsrfLogin] = [$authApp->handle('POST', '/anmelden', [], ['username' => 'Admin', 'password' => 'admin-passwort-123'])];
+$wrongCsrfLogin = $authApp->handle(
+    'POST', '/anmelden', [], ['csrf_token' => 'falsch', 'username' => 'Admin', 'password' => 'admin-passwort-123'], [], null,
+    [Auth::LOGIN_CSRF_COOKIE => 'richtig-aber-anders'],
+);
+check(
+    $noCsrfLogin->status === 403 && $wrongCsrfLogin->status === 403
+    && setCookieValue($noCsrfLogin, Auth::SESSION_COOKIE) === null && setCookieValue($wrongCsrfLogin, Auth::SESSION_COOKIE) === null,
+    'Anmeldung ohne oder mit falschem CSRF-Token wird mit 403 abgelehnt'
+);
+
+[$badLogin, $badCookie] = loginAs($authApp, 'Admin', 'falsches-passwort');
+[$unknownLogin] = loginAs($authApp, 'niemand', 'falsches-passwort');
+check(
+    $badLogin->status === 200 && $badCookie === null
+    && str_contains($badLogin->body, 'Benutzername oder Passwort ist falsch.')
+    && str_contains($unknownLogin->body, 'Benutzername oder Passwort ist falsch.'),
+    'Falsches Passwort und unbekannter Benutzer liefern dieselbe Fehlermeldung ohne Sitzung'
+);
+
+[$adminLogin, $adminCookie] = loginAs($authApp, 'admin', 'admin-passwort-123', '/protokoll?station_id=1');
+$sessionHeader = (string) setCookieHeader($adminLogin, Auth::SESSION_COOKIE);
+check(
+    $adminLogin->status === 303 && ($adminLogin->headers['Location'] ?? '') === '/protokoll?station_id=1'
+    && is_string($adminCookie) && strlen($adminCookie) === 43,
+    'Anmeldung (Benutzername ohne Groß-/Kleinschreibung) leitet zur gemerkten Seite weiter'
+);
+check(
+    str_contains($sessionHeader, 'Path=/;') && str_contains($sessionHeader, 'HttpOnly') && str_contains($sessionHeader, 'Secure')
+    && str_contains($sessionHeader, 'SameSite=Lax') && str_contains($sessionHeader, 'Max-Age=43200'),
+    'Sitzungs-Cookie ist HttpOnly, Secure, SameSite=Lax und gilt 12 Stunden'
+);
+$sessionRow = $authApp->store->findSession(hash('sha256', (string) $adminCookie), $authNow);
+check(
+    $sessionRow !== null && $sessionRow['expires_at'] === $authNow + 43200
+    && $authApp->store->findSession((string) $adminCookie, $authNow) === null,
+    'Sitzung liegt in SQLite nur als Hash des Cookie-Werts, Ablauf nach 12 Stunden'
+);
+$adminCookies = [Auth::SESSION_COOKIE => $adminCookie];
+$evilRedirect = loginAs($authApp, 'Admin', 'admin-passwort-123', '//evil.example/');
+check(
+    ($evilRedirect[0]->headers['Location'] ?? '') === '/'
+    && Application::safeReturnPath('https://evil.example') === '/'
+    && Application::safeReturnPath('/\\evil.example') === '/'
+    && Application::safeReturnPath('/vorlagen?id=2') === '/vorlagen?id=2',
+    'Weiterleitung nach der Anmeldung nur auf interne Pfade'
+);
+
+$adminHome = $authApp->handle('GET', '/', [], [], [], null, $adminCookies);
+$adminCsrf = csrfFrom($adminHome->body);
+check(
+    $adminHome->status === 200 && str_contains($adminHome->body, 'DL1ABC')
+    && str_contains($adminHome->body, 'Abmelden (Admin)') && str_contains($adminHome->body, '/benutzer')
+    && str_contains($adminHome->body, '/konto') && $adminCsrf === ($sessionRow['csrf_token'] ?? null)
+    && ($adminHome->headers['Cache-Control'] ?? '') === 'no-store' && ($adminHome->headers['X-Frame-Options'] ?? '') === 'DENY',
+    'Angemeldet: Übersicht mit Abmelden, Benutzer und Konto im Menü, nicht cachebar'
+);
+
+$formPages = [
+    '/' => ['/senden'],
+    '/erhaltene-karten' => ['/erhaltene-karten/aktion'],
+    '/vorlagen' => ['/vorlagen/speichern'],
+    '/kartendesign' => ['/design'],
+    '/bestaetigen/vorschau' => ['/bestaetigen/vorschau'],
+    '/benutzer' => ['/benutzer/anlegen'],
+    '/konto' => ['/konto/passwort'],
+];
+$formsWithoutCsrf = [];
+foreach ($formPages as $formPage => $actions) {
+    $html = $authApp->handle('GET', $formPage, ['station_id' => '1'], [], [], null, $adminCookies)->body;
+    preg_match_all('#<form\b[^>]*method="post"[^>]*>(.*?)</form>#si', $html, $forms, PREG_SET_ORDER);
+    foreach ($forms as $form) {
+        if (!str_contains($form[1], 'name="csrf_token" value="' . $adminCsrf . '"')) {
+            $formsWithoutCsrf[] = $formPage;
+        }
+    }
+    foreach ($actions as $action) {
+        if (preg_match('#action="' . preg_quote($action, '#') . '["?]#', $html) !== 1) {
+            $formsWithoutCsrf[] = $formPage . ' (Formular ' . $action . ' fehlt)';
+        }
+    }
+}
+$operatorTpl = (string) file_get_contents(QSLMAIL_ROOT . '/templates/operator.php');
+$receivedTpl = (string) file_get_contents(QSLMAIL_ROOT . '/templates/received_cards.php');
+check(
+    $formsWithoutCsrf === []
+    && substr_count($operatorTpl, "body.set('csrf_token'") === 1 && substr_count($receivedTpl, "body.set('csrf_token'") === 1,
+    'Alle POST-Formulare der Betreiberseiten und beide Autosave-Requests senden das CSRF-Token' . ($formsWithoutCsrf !== [] ? ': ' . implode(', ', array_unique($formsWithoutCsrf)) : '')
+);
+
+$noCsrfSend = $authApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42']], [], null, $adminCookies);
+$wrongCsrfSend = $authApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42'], 'csrf_token' => 'x'], [], null, $adminCookies);
+$wrongCsrfLogout = $authApp->handle('POST', '/abmelden', [], ['csrf_token' => 'x'], [], null, $adminCookies);
+check(
+    $noCsrfSend->status === 403 && $wrongCsrfSend->status === 403 && str_contains($wrongCsrfSend->body, 'Sicherheitstoken')
+    && $wrongCsrfLogout->status === 403 && count($authEnv->sent) === $sentBefore
+    && $authApp->store->findSession(hash('sha256', (string) $adminCookie), $authNow) !== null,
+    'Betreiber-POST und Abmelden ohne gültiges CSRF-Token werden mit 403 abgelehnt'
+);
+$csrfSave = $authApp->handle('POST', '/kartenfelder', [], [
+    'csrf_token' => $adminCsrf, 'station_id' => '1', 'ajax' => '1', 'card_present' => ['42' => '1'], 'comment' => ['42' => 'Mit Token'],
+], [], null, $adminCookies);
+check($csrfSave->status === 200, 'Betreiber-POST mit gültigem CSRF-Token wird ausgeführt');
+
+$createOp = $authApp->handle('POST', '/benutzer/anlegen', [], [
+    'csrf_token' => $adminCsrf, 'username' => 'op1', 'role' => 'operator', 'password' => 'start-passwort-1', 'password_repeat' => 'start-passwort-1',
+], [], null, $adminCookies);
+$createDup = $authApp->handle('POST', '/benutzer/anlegen', [], [
+    'csrf_token' => $adminCsrf, 'username' => 'OP1', 'role' => 'operator', 'password' => 'start-passwort-1', 'password_repeat' => 'start-passwort-1',
+], [], null, $adminCookies);
+$createShort = $authApp->handle('POST', '/benutzer/anlegen', [], [
+    'csrf_token' => $adminCsrf, 'username' => 'op2', 'role' => 'operator', 'password' => 'kurz', 'password_repeat' => 'kurz',
+], [], null, $adminCookies);
+$createBadName = $authApp->handle('POST', '/benutzer/anlegen', [], [
+    'csrf_token' => $adminCsrf, 'username' => '<script>', 'role' => 'operator', 'password' => 'start-passwort-1', 'password_repeat' => 'start-passwort-1',
+], [], null, $adminCookies);
+$op = $authApp->store->getUserByUsername('op1');
+check(
+    ($createOp->headers['Location'] ?? '') === '/benutzer?hinweis=angelegt'
+    && ($createDup->headers['Location'] ?? '') === '/benutzer?fehler=vergeben'
+    && ($createShort->headers['Location'] ?? '') === '/benutzer?fehler=passwortregel'
+    && ($createBadName->headers['Location'] ?? '') === '/benutzer?fehler=benutzername'
+    && $op !== null && $op['role'] === 'operator' && $op['must_change_password'] === true
+    && str_starts_with($op['password_hash'], '$') && !str_contains($op['password_hash'], 'start-passwort-1')
+    && $authApp->store->countUsers() === 2,
+    'Admin legt Betreiber mit gehashtem Startpasswort an; Duplikate, kurze Passwörter und ungültige Namen werden abgelehnt'
+);
+
+[$opLogin, $opCookie] = loginAs($authApp, 'op1', 'start-passwort-1', '/protokoll');
+$opCookies = [Auth::SESSION_COOKIE => $opCookie];
+$opForced = $authApp->handle('GET', '/protokoll', [], [], [], null, $opCookies);
+$opForcedPost = $authApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42']], [], null, $opCookies);
+$opAccount = $authApp->handle('GET', '/konto', [], [], [], null, $opCookies);
+$opCsrf = csrfFrom($opAccount->body);
+check(
+    ($opLogin->headers['Location'] ?? '') === '/konto'
+    && ($opForced->headers['Location'] ?? '') === '/konto' && $opForcedPost->status === 403
+    && $opAccount->status === 200 && str_contains($opAccount->body, 'eigenes Passwort festlegen'),
+    'Neuer Benutzer muss vor allen anderen Seiten ein eigenes Passwort festlegen'
+);
+$opWrongCurrent = $authApp->handle('POST', '/konto/passwort', [], [
+    'csrf_token' => $opCsrf, 'current_password' => 'falsch-falsch-1', 'new_password' => 'eigenes-passwort-1', 'new_password_repeat' => 'eigenes-passwort-1',
+], [], null, $opCookies);
+$opMismatch = $authApp->handle('POST', '/konto/passwort', [], [
+    'csrf_token' => $opCsrf, 'current_password' => 'start-passwort-1', 'new_password' => 'eigenes-passwort-1', 'new_password_repeat' => 'eigenes-passwort-2',
+], [], null, $opCookies);
+$opChange = $authApp->handle('POST', '/konto/passwort', [], [
+    'csrf_token' => $opCsrf, 'current_password' => 'start-passwort-1', 'new_password' => 'eigenes-passwort-1', 'new_password_repeat' => 'eigenes-passwort-1',
+], [], null, $opCookies);
+$opAfter = $authApp->handle('GET', '/protokoll', [], [], [], null, $opCookies);
+$opUsers = $authApp->handle('GET', '/benutzer', [], [], [], null, $opCookies);
+$opUsersPost = $authApp->handle('POST', '/benutzer/anlegen', [], [
+    'csrf_token' => $opCsrf, 'username' => 'op9', 'role' => 'admin', 'password' => 'start-passwort-9', 'password_repeat' => 'start-passwort-9',
+], [], null, $opCookies);
+check(
+    ($opWrongCurrent->headers['Location'] ?? '') === '/konto?fehler=aktuelles-passwort'
+    && ($opMismatch->headers['Location'] ?? '') === '/konto?fehler=wiederholung'
+    && ($opChange->headers['Location'] ?? '') === '/konto?hinweis=passwort-geaendert'
+    && $opAfter->status === 200 && !str_contains($opAfter->body, 'href="/benutzer')
+    && $authApp->store->getUserByUsername('op1')['must_change_password'] === false,
+    'Eigenes Passwort ändern prüft das aktuelle Passwort und die Wiederholung, danach sind die Seiten frei'
+);
+check(
+    $opUsers->status === 403 && $opUsersPost->status === 403 && $authApp->store->getUserByUsername('op9') === null,
+    'Betreiber bekommt für /benutzer und Benutzeraktionen 403'
+);
+
+$selfDemote = $authApp->handle('POST', '/benutzer/rolle', [], ['csrf_token' => $adminCsrf, 'user_id' => (string) $adminId, 'role' => 'operator'], [], null, $adminCookies);
+$selfDelete = $authApp->handle('POST', '/benutzer/loeschen', [], ['csrf_token' => $adminCsrf, 'user_id' => (string) $adminId], [], null, $adminCookies);
+$selfDeactivate = $authApp->handle('POST', '/benutzer/status', [], ['csrf_token' => $adminCsrf, 'user_id' => (string) $adminId, 'active' => '0'], [], null, $adminCookies);
+check(
+    ($selfDemote->headers['Location'] ?? '') === '/benutzer?fehler=selbst' && ($selfDelete->headers['Location'] ?? '') === '/benutzer?fehler=selbst'
+    && ($selfDeactivate->headers['Location'] ?? '') === '/benutzer?fehler=selbst'
+    && $authApp->store->countActiveAdmins() === 1,
+    'Admin kann sich nicht selbst herabstufen, deaktivieren oder löschen; der letzte Admin bleibt'
+);
+
+$opId = (string) $op['id'];
+$reset = $authApp->handle('POST', '/benutzer/passwort', [], [
+    'csrf_token' => $adminCsrf, 'user_id' => $opId, 'password' => 'reset-passwort-1', 'password_repeat' => 'reset-passwort-1',
+], [], null, $adminCookies);
+$opAfterReset = $authApp->handle('GET', '/protokoll', [], [], [], null, $opCookies);
+[$opResetLogin] = loginAs($authApp, 'op1', 'reset-passwort-1');
+check(
+    ($reset->headers['Location'] ?? '') === '/benutzer?hinweis=passwort'
+    && $opAfterReset->status === 303 && str_starts_with($opAfterReset->headers['Location'] ?? '', '/anmelden')
+    && ($opResetLogin->headers['Location'] ?? '') === '/konto',
+    'Passwort-Reset durch den Admin beendet die Sitzungen des Benutzers und verlangt ein neues eigenes Passwort'
+);
+
+$promote = $authApp->handle('POST', '/benutzer/rolle', [], ['csrf_token' => $adminCsrf, 'user_id' => $opId, 'role' => 'admin'], [], null, $adminCookies);
+$demote = $authApp->handle('POST', '/benutzer/rolle', [], ['csrf_token' => $adminCsrf, 'user_id' => $opId, 'role' => 'operator'], [], null, $adminCookies);
+$badRole = $authApp->handle('POST', '/benutzer/rolle', [], ['csrf_token' => $adminCsrf, 'user_id' => $opId, 'role' => 'root'], [], null, $adminCookies);
+check(
+    ($promote->headers['Location'] ?? '') === '/benutzer?hinweis=rolle' && ($demote->headers['Location'] ?? '') === '/benutzer?hinweis=rolle'
+    && ($badRole->headers['Location'] ?? '') === '/benutzer?fehler=rolle'
+    && $authApp->store->getUserByUsername('op1')['role'] === 'operator',
+    'Admin ändert Rollen; unbekannte Rollen werden abgelehnt'
+);
+
+[, $opCookie2] = loginAs($authApp, 'op1', 'reset-passwort-1');
+$deactivate = $authApp->handle('POST', '/benutzer/status', [], ['csrf_token' => $adminCsrf, 'user_id' => $opId, 'active' => '0'], [], null, $adminCookies);
+$deactivatedSession = $authApp->handle('GET', '/konto', [], [], [], null, [Auth::SESSION_COOKIE => $opCookie2]);
+[$deactivatedLogin, $deactivatedCookie] = loginAs($authApp, 'op1', 'reset-passwort-1');
+$reactivate = $authApp->handle('POST', '/benutzer/status', [], ['csrf_token' => $adminCsrf, 'user_id' => $opId, 'active' => '1'], [], null, $adminCookies);
+check(
+    ($deactivate->headers['Location'] ?? '') === '/benutzer?hinweis=deaktiviert'
+    && $deactivatedSession->status === 303 && $deactivatedCookie === null
+    && str_contains($deactivatedLogin->body, 'Benutzername oder Passwort ist falsch.')
+    && ($reactivate->headers['Location'] ?? '') === '/benutzer?hinweis=aktiviert',
+    'Deaktivierte Benutzer verlieren ihre Sitzung und können sich nicht anmelden'
+);
+
+$usersPage = $authApp->handle('GET', '/benutzer', [], [], [], null, $adminCookies);
+check(
+    $usersPage->status === 200 && str_contains($usersPage->body, 'op1') && str_contains($usersPage->body, 'Betreiber')
+    && str_contains($usersPage->body, 'Anmeldeprotokoll') && str_contains($usersPage->body, 'Anmeldung fehlgeschlagen')
+    && str_contains($usersPage->body, 'Passwort zurückgesetzt')
+    && !str_contains($usersPage->body, 'admin-passwort-123') && !str_contains($usersPage->body, 'reset-passwort-1')
+    && !str_contains($usersPage->body, '$argon2') && !str_contains($usersPage->body, '$2y$'),
+    'Benutzerseite listet Benutzer und Anmeldeprotokoll ohne Passwörter oder Hashes'
+);
+$authLogDump = json_encode($authApp->store->listAuthLog(1000));
+$authLogColumns = array_column(
+    (new PDO('sqlite:' . $authApp->store->dataDir . '/qslmail.db'))->query('PRAGMA table_info(auth_log)')->fetchAll(PDO::FETCH_ASSOC),
+    'name',
+);
+check(
+    !str_contains((string) $authLogDump, 'passwort-1') && !str_contains((string) $authLogDump, 'falsches-passwort')
+    && !str_contains((string) $authLogDump, (string) $adminCookie)
+    && $authLogColumns === ['id', 'event', 'username', 'detail', 'created_at'],
+    'Anmeldeprotokoll speichert keine Passwörter, Cookies oder IP-Adressen'
+);
+
+$deleteOp = $authApp->handle('POST', '/benutzer/loeschen', [], ['csrf_token' => $adminCsrf, 'user_id' => $opId], [], null, $adminCookies);
+check(
+    ($deleteOp->headers['Location'] ?? '') === '/benutzer?hinweis=geloescht' && $authApp->store->getUserByUsername('op1') === null,
+    'Admin löscht Benutzer'
+);
+
+$throttleApp = (new Harness(sampleQso()))->app;
+$throttleNow = 1_800_000_000;
+$throttleApp->auth = new Auth($throttleApp->store, Auth::MODE_LOCAL, static function () use (&$throttleNow): int {
+    return $throttleNow;
+});
+$throttleApp->store->createUser('dk0abc', LocalUserDirectory::hashPassword('richtiges-passwort'), AuthUser::ROLE_ADMIN, false);
+for ($i = 0; $i < 5; $i++) {
+    loginAs($throttleApp, 'dk0abc', 'falsch-' . $i);
+}
+[$throttled, $throttledCookie] = loginAs($throttleApp, 'dk0abc', 'richtiges-passwort');
+$throttleNow += 15 * 60 + 1;
+[$afterWindow, $afterWindowCookie] = loginAs($throttleApp, 'dk0abc', 'richtiges-passwort');
+check(
+    $throttled->status === 429 && $throttledCookie === null && str_contains($throttled->body, 'Zu viele Fehlversuche')
+    && $afterWindow->status === 303 && $afterWindowCookie !== null,
+    'Nach 5 Fehlversuchen ist die Anmeldung 15 Minuten gesperrt, auch mit richtigem Passwort'
+);
+for ($i = 0; $i < 50; $i++) {
+    $throttleApp->auth->recordFailure('spray-' . $i);
+}
+[$globalThrottled] = loginAs($throttleApp, 'dk0abc', 'richtiges-passwort');
+check($globalThrottled->status === 429, 'Nach 50 Fehlversuchen insgesamt wird die Anmeldung für alle Namen gedrosselt');
+
+$throttleNow += 15 * 60 + 1;
+$expiryCookies = [Auth::SESSION_COOKIE => $afterWindowCookie];
+$beforeExpiry = $throttleApp->handle('GET', '/konto', [], [], [], null, $expiryCookies);
+$throttleNow += 12 * 3600;
+$afterExpiry = $throttleApp->handle('GET', '/konto', [], [], [], null, $expiryCookies);
+check(
+    $beforeExpiry->status === 200 && $afterExpiry->status === 303 && str_starts_with($afterExpiry->headers['Location'] ?? '', '/anmelden'),
+    'Sitzung läuft nach 12 Stunden ab'
+);
+
+[, $logoutCookie] = loginAs($throttleApp, 'dk0abc', 'richtiges-passwort');
+$logoutCookies = [Auth::SESSION_COOKIE => $logoutCookie];
+$logoutCsrf = csrfFrom($throttleApp->handle('GET', '/konto', [], [], [], null, $logoutCookies)->body);
+$logout = $throttleApp->handle('POST', '/abmelden', [], ['csrf_token' => $logoutCsrf], [], null, $logoutCookies);
+$afterLogout = $throttleApp->handle('GET', '/konto', [], [], [], null, $logoutCookies);
+$logoutHeader = (string) setCookieHeader($logout, Auth::SESSION_COOKIE);
+check(
+    $logout->status === 303 && ($logout->headers['Location'] ?? '') === '/anmelden?abgemeldet=1'
+    && str_contains($logoutHeader, 'Max-Age=0') && $afterLogout->status === 303
+    && str_contains($throttleApp->handle('GET', '/anmelden', ['abgemeldet' => '1'])->body, 'Erfolgreich abgemeldet.'),
+    'Abmelden per POST mit CSRF beendet die Sitzung serverseitig und löscht das Cookie'
+);
+
+$subAuthApp = (new Harness(sampleQso()))->app;
+$subAuthApp->basePath = '/qsl-mail';
+$subAuthApp->auth = new Auth($subAuthApp->store, Auth::MODE_LOCAL);
+$subAuthApp->store->createUser('dk0sub', LocalUserDirectory::hashPassword('richtiges-passwort'), AuthUser::ROLE_OPERATOR, false);
+$subRedirect = $subAuthApp->handle('GET', '/vorlagen');
+$subLoginForm = $subAuthApp->handle('GET', '/anmelden');
+[$subLogin] = loginAs($subAuthApp, 'dk0sub', 'richtiges-passwort', '/vorlagen');
+check(
+    ($subRedirect->headers['Location'] ?? '') === '/qsl-mail/anmelden?weiter=' . rawurlencode('/vorlagen')
+    && str_contains($subLoginForm->body, 'action="/qsl-mail/anmelden"')
+    && str_contains((string) setCookieHeader($subLogin, Auth::SESSION_COOKIE), 'Path=/qsl-mail;')
+    && ($subLogin->headers['Location'] ?? '') === '/qsl-mail/vorlagen',
+    'Unter /qsl-mail gelten Umleitungen und Cookie-Pfad nur für den Basispfad'
+);
+
+$wavelogModeApp = (new Harness(sampleQso()))->app;
+$wavelogModeApp->auth = new Auth($wavelogModeApp->store, Auth::MODE_WAVELOG);
+$wavelogModeApp->store->createUser('dk0wl', LocalUserDirectory::hashPassword('richtiges-passwort'), AuthUser::ROLE_ADMIN, false);
+[$wavelogLogin, $wavelogCookie] = loginAs($wavelogModeApp, 'dk0wl', 'richtiges-passwort');
+check(
+    $wavelogModeApp->handle('GET', '/')->status === 303 && $wavelogLogin->status === 503 && $wavelogCookie === null
+    && str_contains($wavelogModeApp->handle('GET', '/anmelden')->body, 'noch nicht verfügbar'),
+    'Modus wavelog ist vorbereitet, aber gesperrt: keine Anmeldung, Betreiberseiten bleiben geschützt'
+);
+
+$cliData = tempDir();
+$cliRun = static function (array $args, string $stdin) use ($cliData): array {
+    $process = proc_open(
+        array_merge([PHP_BINARY, QSLMAIL_ROOT . '/bin/benutzer.php'], $args),
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        null,
+        ['QSLMAIL_CONFIG' => '/nonexistent/config.toml', 'QSLMAIL_DATA' => $cliData, 'PATH' => (string) getenv('PATH')],
+    );
+    fwrite($pipes[0], $stdin);
+    fclose($pipes[0]);
+    $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    return [proc_close($process), $out];
+};
+[$cliCreateCode, $cliCreateOut] = $cliRun(['admin-anlegen', 'chef'], "cli-passwort-123\ncli-passwort-123\n");
+[$cliDupCode] = $cliRun(['admin-anlegen', 'chef'], "cli-passwort-123\ncli-passwort-123\n");
+[$cliMismatchCode] = $cliRun(['admin-anlegen', 'zweiter'], "cli-passwort-123\nanderes-passwort\n");
+[$cliShortCode] = $cliRun(['admin-anlegen', 'dritter'], "kurz\nkurz\n");
+[$cliUsageCode] = $cliRun([], '');
+[$cliListCode, $cliListOut] = $cliRun(['liste'], '');
+$cliStore = new Store($cliData);
+$cliUser = $cliStore->getUserByUsername('chef');
+check(
+    $cliCreateCode === 0 && str_contains($cliCreateOut, 'Administrator chef angelegt') && !str_contains($cliCreateOut, 'cli-passwort-123')
+    && $cliUser !== null && $cliUser['role'] === AuthUser::ROLE_ADMIN && $cliUser['must_change_password'] === false
+    && password_verify('cli-passwort-123', $cliUser['password_hash'])
+    && $cliDupCode !== 0 && $cliMismatchCode !== 0 && $cliShortCode !== 0 && $cliUsageCode === 2
+    && $cliStore->countUsers() === 1
+    && $cliListCode === 0 && str_contains($cliListOut, 'chef') && str_contains($cliListOut, 'Administrator'),
+    'CLI legt den ersten Administrator an, prüft Wiederholung und Länge und gibt das Passwort nicht aus'
+);
+$cliApp = (new Harness(sampleQso()))->app;
+$cliApp->auth = new Auth($cliStore, Auth::MODE_LOCAL);
+$cliApp->store = $cliStore;
+[$cliLogin, $cliCookie] = loginAs($cliApp, 'chef', 'cli-passwort-123');
+[$cliResetCode, $cliResetOut] = $cliRun(['passwort-setzen', 'chef'], "neues-cli-passwort\nneues-cli-passwort\n");
+$cliAfterReset = $cliApp->handle('GET', '/konto', [], [], [], null, [Auth::SESSION_COOKIE => $cliCookie]);
+check(
+    $cliLogin->status === 303 && $cliCookie !== null
+    && $cliResetCode === 0 && str_contains($cliResetOut, 'Sitzungen beendet') && $cliAfterReset->status === 303
+    && loginAs($cliApp, 'chef', 'neues-cli-passwort')[1] !== null,
+    'Per CLI angelegter Admin kann sich anmelden; passwort-setzen beendet alle seine Sitzungen'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

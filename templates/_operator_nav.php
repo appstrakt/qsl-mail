@@ -27,6 +27,21 @@ $navItems = [
         'icon' => '<path d="M.5 2.5h2.5V5H.5zm4 .5h11v1.5h-11zM.5 6.75h2.5v2.5H.5zm4 .5h11v1.5h-11zM.5 11h2.5v2.5H.5zm4 .5h11V13h-11z"/>',
     ],
 ];
+$navUser = isset($authUser) && $authUser instanceof \QslMail\AuthUser ? $authUser : null;
+if ($navUser !== null && $navUser->isAdmin()) {
+    $navItems['users'] = [
+        'label' => 'Benutzer',
+        'path' => '/benutzer',
+        'icon' => '<path d="M5.5 2a2.75 2.75 0 1 1 0 5.5 2.75 2.75 0 0 1 0-5.5M0 13.5c0-2.5 2.45-4.5 5.5-4.5s5.5 2 5.5 4.5V14H0zM11.25 3.5a2.25 2.25 0 1 1 0 4.5 2.25 2.25 0 0 1 0-4.5M12 9.1c2.3.3 4 1.95 4 3.9v1h-3.75v-.5c0-1.75-.85-3.3-2.2-4.35q.95-.15 1.95-.05"/>',
+    ];
+}
+if ($navUser !== null) {
+    $navItems['account'] = [
+        'label' => 'Konto',
+        'path' => '/konto',
+        'icon' => '<path d="M8 1.5a3.25 3.25 0 1 1 0 6.5 3.25 3.25 0 0 1 0-6.5M1.5 14.25C1.5 11.4 4.4 9.25 8 9.25s6.5 2.15 6.5 5v.25h-13z"/>',
+    ];
+}
 $navCurrent = (string) ($navCurrent ?? '');
 $navCurrent = isset($navItems[$navCurrent]) ? $navCurrent : 'overview';
 $navQuery = (string) ($navStationQuery ?? '');
@@ -44,6 +59,15 @@ $navLast = array_key_last($navItems);
                 <li><hr class="dropdown-divider"></li>
 <?php endif; ?>
 <?php endforeach; ?>
+<?php if ($navUser !== null): ?>
+                <li><hr class="dropdown-divider"></li>
+                <li>
+                  <form class="nav-logout-form" method="post" action="<?= $h($basePath) ?>/abmelden">
+                    <?= $csrfField ?? '' ?>
+                    <button type="submit" class="dropdown-item"><svg class="nav-icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M1.5 1.5h7v2H3.5v9h5v2h-7zm9.25 2.75L14.5 8l-3.75 3.75-1.4-1.4L10.7 9H5.5V7h5.2L9.35 5.65z"/></svg> Abmelden (<?= $h($navUser->username) ?>)</button>
+                  </form>
+                </li>
+<?php endif; ?>
               </ul>
             </details>
           </li>

@@ -91,6 +91,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
 
       <?php if ($cards !== []): ?>
       <form method="post" action="<?= $h($basePath) ?>/erhaltene-karten/aktion" id="received-cards-form" data-status-url="<?= $h($basePath) ?>/erhaltene-karten/status">
+        <?= $csrfField ?? '' ?>
         <?php if ($stationId > 0): ?>
         <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
         <?php endif; ?>
@@ -264,6 +265,10 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
             const nextChecked = box.checked;
             const token = box.dataset.token || '';
             const body = new URLSearchParams();
+            const csrf = form.querySelector('input[name="csrf_token"]');
+            if (csrf) {
+              body.set('csrf_token', csrf.value);
+            }
             body.set('ajax', '1');
             body.set('token', token);
             if (stationInput && stationInput.value) {

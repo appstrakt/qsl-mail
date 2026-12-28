@@ -5,6 +5,9 @@ namespace QslMail;
 
 final class Response
 {
+    /** @var list<string> Set-Cookie header values */
+    public array $cookies = [];
+
     public function __construct(
         public int $status = 200,
         public string $body = '',
@@ -27,11 +30,20 @@ final class Response
         return new self($status, $body, ['Content-Type' => $type]);
     }
 
+    public function withCookie(string $setCookie): self
+    {
+        $this->cookies[] = $setCookie;
+        return $this;
+    }
+
     public function emit(): void
     {
         http_response_code($this->status);
         foreach ($this->headers as $name => $value) {
             header($name . ': ' . $value);
+        }
+        foreach ($this->cookies as $cookie) {
+            header('Set-Cookie: ' . $cookie, false);
         }
         echo $this->body;
     }

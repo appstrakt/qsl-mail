@@ -22,6 +22,7 @@ cp config.example.toml config.toml
 | QRZ-Benutzer und Passwort | `[qrz]` | `QRZ_USERNAME`, `QRZ_PASSWORD` |
 | HamQTH-Benutzer und Passwort | `[hamqth]` | `HAMQTH_USERNAME`, `HAMQTH_PASSWORD` |
 | SMTP | `[smtp]` | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` |
+| Anmeldung (`off`, `local`, `wavelog`) | `[auth]` `mode` | `QSLMAIL_AUTH_MODE` |
 
 QRZ- und HamQTH-Zugänge sowie SMTP liegen in der Konfiguration **dieser App**. Sie werden nicht aus Wavelog gelesen.
 
@@ -35,7 +36,7 @@ Die App läuft auf Apache2 unter Plesk und kann parallel zu Wavelog liegen. Der 
 2. `config.toml` im Repo-Root anlegen und `data/` für den PHP-Benutzer von Plesk beschreibbar machen.
 3. Die Domain per HTTPS ausliefern.
 4. `public_base_url` auf die öffentliche Adresse setzen, die zur gewählten Startseite gehört.
-5. Apache muss `.htaccess` auswerten (`AllowOverride`). Die Regeln sperren `config.toml`, `src/`, `data/`, `templates/`, `tests/` und `assets/`, auch wenn das Document-Root oberhalb von `public/` liegt. Vorhandene Dateien in `public/` werden direkt ausgeliefert, alle anderen App-Pfade gehen an `index.php`.
+5. Apache muss `.htaccess` auswerten (`AllowOverride`). Die Regeln sperren `config.toml`, `bin/`, `src/`, `data/`, `templates/`, `tests/` und `assets/`, auch wenn das Document-Root oberhalb von `public/` liegt. Vorhandene Dateien in `public/` werden direkt ausgeliefert, alle anderen App-Pfade gehen an `index.php`.
 
 Startseite, jeweils mit und ohne `index.php`:
 
@@ -48,6 +49,29 @@ Startseite, jeweils mit und ohne `index.php`:
 Danach Station wählen, offene QSOs prüfen und Karten senden. Das Kartendesign gilt pro Wavelog-Stationsprofil und kann in der Oberfläche ersetzt werden. Die erste Vorlage ist die DO4XY-Karte.
 
 `config.toml` bleibt im Repository-Root und wird nicht nach `public/` kopiert.
+
+## Anmeldung
+
+Ohne Einstellung (`[auth] mode = "off"`) sind die Betreiberseiten wie bisher ohne Anmeldung erreichbar. Mit `mode = "local"` sind alle Seiten geschützt, außer den Seiten für QSL-Empfänger: Bestätigungsseite mit Token, Kartenbild, hochgeladene Karte, Logo und Stylesheet. Die Vorschau der Bestätigungsseite gehört zum Betreiberbereich.
+
+Vor dem Einschalten den ersten Administrator per SSH auf dem Server anlegen. Das Passwort wird verdeckt abgefragt:
+
+```bash
+cd /pfad/zu/qsl-mail
+php bin/benutzer.php admin-anlegen <name>
+```
+
+Den Befehl als derselbe Systembenutzer ausführen, unter dem PHP für die Domain läuft (unter Plesk der Systembenutzer des Abonnements), damit `data/qslmail.db` für die Website schreibbar bleibt. Danach in `config.toml` unter `[auth]` `mode = "local"` setzen.
+
+- Weitere Benutzer legt ein Administrator unter **Benutzer** an. Rollen: **Administrator** (alles, inklusive Benutzerverwaltung) und **Betreiber** (alle Seiten außer Benutzerverwaltung).
+- Neue Benutzer und zurückgesetzte Passwörter müssen beim nächsten Anmelden ein eigenes Passwort festlegen. Es gibt keinen E-Mail-Versand für Passwörter.
+- Eigenes Passwort ändern: **Konto** im Menü. Passwörter haben mindestens 12 Zeichen.
+- Ausgesperrt: `php bin/benutzer.php passwort-setzen <name>` setzt ein neues Passwort und beendet alle Sitzungen dieses Benutzers. `php bin/benutzer.php liste` zeigt alle Benutzer.
+- Eine Sitzung gilt 12 Stunden. Nach 5 Fehlversuchen für einen Benutzernamen (oder 50 insgesamt) innerhalb von 15 Minuten wird die Anmeldung vorübergehend gesperrt.
+- Das Anmeldeprotokoll unter **Benutzer** speichert Ereignis, Benutzername und Zeit, keine IP-Adressen und keine Passwörter.
+- Das Sitzungs-Cookie ist `Secure`. Lokal mit dem PHP-Built-in-Server funktioniert die Anmeldung daher nur über `http://localhost`.
+
+`mode = "wavelog"` (Anmeldung mit persönlichem Wavelog-API-Token) ist vorbereitet, aber noch nicht verfügbar; in diesem Modus ist keine Anmeldung möglich.
 
 ## Optional: PHP-Built-in-Server
 

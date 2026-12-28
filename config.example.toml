@@ -24,3 +24,12 @@ password = ""
 from_addr = "qsl@example.org"
 starttls = true
 use_ssl = false
+
+[auth]
+# Anmeldung für die Betreiberseiten (Umgebungsvariable: QSLMAIL_AUTH_MODE).
+#   off     keine Anmeldung (Standard)
+#   local   eigene Benutzer in der SQLite-Datenbank; ersten Administrator vorher anlegen:
+#           php bin/benutzer.php admin-anlegen <name>
+#   wavelog Anmeldung mit persönlichem Wavelog-API-Token (noch nicht verfügbar)
+# Unbekannte Werte gelten als "local". Die Bestätigungsseiten für QSL-Empfänger bleiben immer öffentlich.
+mode = "off"

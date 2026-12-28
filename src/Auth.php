@@ -1,0 +1,139 @@
+<?php
+declare(strict_types=1);
+
+namespace QslMail;
+
+final class Auth
+{
+    public const MODE_OFF = 'off';
+    public const MODE_LOCAL = 'local';
+    public const MODE_WAVELOG = 'wavelog';
+
+    public const SESSION_COOKIE = 'qslmail_session';
+    public const LOGIN_CSRF_COOKIE = 'qslmail_login_csrf';
+    public const SESSION_LIFETIME = 12 * 3600;
+    public const LOGIN_FORM_LIFETIME = 3600;
+    public const THROTTLE_WINDOW = 15 * 60;
+    public const THROTTLE_MAX_PER_USER = 5;
+    public const THROTTLE_MAX_TOTAL = 50;
+
+    /** @var \Closure():int */
+    private \Closure $clock;
+
+    public function __construct(
+        private Store $store,
+        public string $mode,
+        ?callable $clock = null,
+        private ?UserDirectory $directory = null,
+    ) {
+        $this->clock = $clock !== null ? \Closure::fromCallable($clock) : static fn(): int => time();
+        if ($this->directory === null && $mode === self::MODE_LOCAL) {
+            $this->directory = new LocalUserDirectory($store);
+        }
+    }
+
+    public function now(): int
+    {
+        return ($this->clock)();
+    }
+
+    /** Null while the configured mode has no directory yet (mode "wavelog" before variant 1 exists). */
+    public function directory(): ?UserDirectory
+    {
+        return $this->directory;
+    }
+
+    public function localDirectory(): ?LocalUserDirectory
+    {
+        return $this->directory instanceof LocalUserDirectory ? $this->directory : null;
+    }
+
+    public function sessionFromCookie(?string $cookieValue): ?AuthSession
+    {
+        if ($this->directory === null || $cookieValue === null || preg_match('/^[A-Za-z0-9_-]{43}$/', $cookieValue) !== 1) {
+            return null;
+        }
+        $idHash = self::hashToken($cookieValue);
+        $row = $this->store->findSession($idHash, $this->now());
+        if ($row === null || $row['auth_source'] !== $this->directory->source()) {
+            return null;
+        }
+        $user = $this->directory->refresh($row['user_ref']);
+        if ($user === null) {
+            $this->store->deleteSession($idHash);
+            return null;
+        }
+        return new AuthSession($idHash, $row['csrf_token'], $user, $row['expires_at']);
+    }
+
+    /** @return array{0:string,1:AuthSession} Cookie value and the stored session. */
+    public function startSession(AuthUser $user): array
+    {
+        $now = $this->now();
+        $this->store->purgeExpiredSessions($now);
+        $cookieValue = self::randomToken();
+        $session = new AuthSession(self::hashToken($cookieValue), self::randomToken(), $user, $now + self::SESSION_LIFETIME);
+        $this->store->createSession($session->idHash, $user->source, $user->ref, $session->csrfToken, $now, $session->expiresAt);
+        if ($user->source === LocalUserDirectory::SOURCE && ctype_digit($user->ref)) {
+            $this->store->touchUserLogin((int) $user->ref, $now);
+        }
+        return [$cookieValue, $session];
+    }
+
+    public function endSession(AuthSession $session): void
+    {
+        $this->store->deleteSession($session->idHash);
+    }
+
+    public function endSessionsOf(AuthUser $user, ?AuthSession $keep = null): void
+    {
+        $this->store->deleteSessionsForUser($user->source, $user->ref, $keep?->idHash);
+    }
+
+    public function isThrottled(string $username): bool
+    {
+        $since = $this->now() - self::THROTTLE_WINDOW;
+        return $this->store->countLoginFailures(self::usernameKey($username), $since) >= self::THROTTLE_MAX_PER_USER
+            || $this->store->countLoginFailures(null, $since) >= self::THROTTLE_MAX_TOTAL;
+    }
+
+    public function recordFailure(string $username): void
+    {
+        $now = $this->now();
+        $this->store->purgeLoginFailures($now - self::THROTTLE_WINDOW);
+        $this->store->addLoginFailure(self::usernameKey($username), $now);
+    }
+
+    public function clearFailures(string $username): void
+    {
+        $this->store->clearLoginFailures(self::usernameKey($username));
+    }
+
+    public function log(string $event, string $username, string $detail = ''): void
+    {
+        $this->store->logAuthEvent($event, $username, $detail, $this->now());
+    }
+
+    public static function cookieHeader(string $name, string $value, string $path, int $maxAge): string
+    {
+        return $name . '=' . $value
+            . '; Path=' . ($path !== '' ? $path : '/')
+            . '; Max-Age=' . max(0, $maxAge)
+            . '; HttpOnly; Secure; SameSite=Lax';
+    }
+
+    public static function randomToken(): string
+    {
+        return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+    }
+
+    public static function hashToken(string $token): string
+    {
+        return hash('sha256', $token);
+    }
+
+    private static function usernameKey(string $username): string
+    {
+        return mb_strtolower(mb_substr(trim($username), 0, 64));
+    }
+}

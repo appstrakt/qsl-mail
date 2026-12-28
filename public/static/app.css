@@ -205,6 +205,18 @@ header.qsl-header p {
   opacity: 1;
 }
 
+.top-nav .nav-logout-form { margin: 0; }
+
+/* The logout entry is a POST button; undo the global button look so it matches the link items. */
+.top-nav button.dropdown-item {
+  font: inherit;
+  line-height: inherit;
+  border-radius: 0;
+  filter: none;
+  transition: none;
+  cursor: pointer;
+}
+
 /* Same visual size as the Font Awesome icons in Wavelog's header dropdown (about 12.5px). */
 .nav-icon {
   display: inline-block;
@@ -850,6 +862,22 @@ tr.is-uploaded { background-color: rgba(var(--bs-success-rgb, 0, 188, 140), 0.14
 }
 
 footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
+
+.auth-page { max-width: 460px; margin: 1.5rem auto 0; }
+.auth-form { display: flex; flex-direction: column; gap: 0.85rem; }
+.auth-form .actions { margin-top: 0.25rem; }
+.auth-wide { max-width: 980px; margin: 0 auto; }
+.user-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.85rem;
+  align-items: end;
+}
+.user-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.user-actions form { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0; }
+.user-actions select, .user-actions .text-input, .user-actions button { padding: 0.3rem 0.55rem; font-size: 0.86rem; }
+.user-actions .text-input { width: 11rem; }
+.table-scroll { overflow-x: auto; }
 
 @media print {
   header, .preview-page h2, .preview-page .muted, .preview-page .row { display: none; }

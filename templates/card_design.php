@@ -59,6 +59,7 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
       </p>
       <img class="preview design card-a6<?= !empty($design_portrait) ? ' card-a6-portrait' : '' ?>" src="<?= $h($basePath) ?>/design/<?= $h($station['id']) ?>" alt="Aktuelles Kartendesign">
       <form method="post" action="<?= $h($basePath) ?>/design" enctype="multipart/form-data" class="row" style="margin-top:0.8rem">
+        <?= $csrfField ?? '' ?>
         <input type="hidden" name="station_id" value="<?= $h($station['id']) ?>">
         <input type="hidden" name="return_to" value="kartendesign">
         <label>Neues Design

@@ -13,7 +13,7 @@ Options -Indexes
 
 RewriteEngine On
 
-RewriteRule ^(?:src|data|templates|tests|assets)(?:/|$) - [F,L]
+RewriteRule ^(?:bin|src|data|templates|tests|assets)(?:/|$) - [F,L]
 
 RewriteCond %{REQUEST_FILENAME} -f [OR]
 RewriteCond %{REQUEST_FILENAME} -d

@@ -118,6 +118,7 @@ $cardForHtml = !empty($record)
         <img class="preview" src="<?= $h($basePath) ?>/uploads/<?= $h($record['token']) ?>" alt="<?= $h($t['uploaded_alt']) ?>">
       <?php endif; ?>
       <form method="post" action="<?= $h($formAction) ?>" enctype="multipart/form-data" style="margin-top:1rem">
+        <?= $csrfField ?? '' ?>
         <input type="hidden" name="lang" value="<?= $h($lang) ?>">
         <label><?= $h($t['upload_label']) ?>
           <input type="file" name="card" accept="image/png,image/jpeg,image/webp">

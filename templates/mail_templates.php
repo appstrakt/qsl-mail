@@ -75,6 +75,7 @@ foreach ($variables as $item) {
         <section class="panel card">
           <h2><?= $isNew ? 'Neue E-Mail-Vorlage anlegen' : 'Vorlage bearbeiten: ' . $h($editing['name'] ?? '') ?></h2>
           <form method="post" action="<?= $h($basePath) ?>/vorlagen/speichern" id="template-editor-form">
+            <?= $csrfField ?? '' ?>
             <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
             <?php if (!$isNew && !empty($editing['id'])): ?>
             <input type="hidden" name="id" value="<?= $h($editing['id']) ?>">

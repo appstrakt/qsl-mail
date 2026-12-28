@@ -1,0 +1,74 @@
+<?php
+declare(strict_types=1);
+$h = static fn(mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+$basePath = (string) ($basePath ?? '');
+$assetBase = (string) ($assetBase ?? '');
+$stationId = (int) ($station_id ?? 0);
+$stationQuery = $stationId > 0 ? '?station_id=' . $stationId : '';
+$user = isset($authUser) && $authUser instanceof \QslMail\AuthUser ? $authUser : null;
+$minLength = (int) ($min_length ?? 12);
+?>
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Konto · QSL-Mail</title>
+<?php require __DIR__ . '/_theme_head.php'; ?>
+</head>
+<body>
+  <header class="navbar navbar-light bg-light qsl-header">
+    <div class="header-bar">
+      <div class="header-brand">
+        <a class="brand-logo-link" href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">
+          <img class="brand-logo" src="<?= $h($basePath) ?>/logo" alt="AppStrakt">
+        </a>
+        <div>
+          <h1>QSL-Mail</h1>
+          <p>Eigenes Konto</p>
+        </div>
+      </div>
+<?php $navCurrent = 'account'; $navStationQuery = $stationQuery; require __DIR__ . '/_operator_nav.php'; ?>
+    </div>
+  </header>
+  <main>
+    <div class="auth-page">
+      <?php if (!empty($must_change)): ?><div class="banner error" role="alert">Bitte jetzt ein eigenes Passwort festlegen. Erst danach sind die übrigen Seiten erreichbar.</div><?php endif; ?>
+      <?php if (!empty($error)): ?><div class="banner error" role="alert"><?= $h($error) ?></div><?php endif; ?>
+      <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
+      <section class="panel card">
+        <h2>Konto</h2>
+<?php if ($user !== null): ?>
+        <p>Angemeldet als <strong><?= $h($user->username) ?></strong> · <?= $h(\QslMail\AuthUser::roleLabel($user->role)) ?></p>
+<?php endif; ?>
+      </section>
+<?php if (!empty($manages_passwords)): ?>
+      <section class="panel card">
+        <h2>Passwort ändern</h2>
+        <form class="auth-form" method="post" action="<?= $h($basePath) ?>/konto/passwort">
+          <?= $csrfField ?? '' ?>
+          <input type="text" name="username" value="<?= $h($user?->username ?? '') ?>" autocomplete="username" hidden>
+          <label>Aktuelles Passwort
+            <input type="password" name="current_password" class="text-input" autocomplete="current-password" maxlength="1024" required>
+          </label>
+          <label>Neues Passwort (mindestens <?= $h($minLength) ?> Zeichen)
+            <input type="password" name="new_password" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+          </label>
+          <label>Neues Passwort wiederholen
+            <input type="password" name="new_password_repeat" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+          </label>
+          <div class="row actions">
+            <button type="submit">Passwort ändern</button>
+          </div>
+        </form>
+      </section>
+<?php else: ?>
+      <section class="panel card">
+        <p class="muted">Das Passwort dieses Kontos wird nicht in qsl-mail verwaltet.</p>
+      </section>
+<?php endif; ?>
+    </div>
+  </main>
+</body>
+</html>

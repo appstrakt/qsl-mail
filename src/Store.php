@@ -125,6 +125,47 @@ final class Store
         $this->pdo->exec(
             'CREATE INDEX IF NOT EXISTS idx_event_log_created ON event_log (created_at DESC, id DESC)'
         );
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT \'operator\',
+                active INTEGER NOT NULL DEFAULT 1,
+                must_change_password INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                last_login_at TEXT
+            )'
+        );
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS sessions (
+                id_hash TEXT PRIMARY KEY,
+                auth_source TEXT NOT NULL,
+                user_ref TEXT NOT NULL,
+                csrf_token TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL
+            )'
+        );
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS login_failures (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username_key TEXT NOT NULL,
+                failed_at INTEGER NOT NULL
+            )'
+        );
+        $this->pdo->exec(
+            'CREATE INDEX IF NOT EXISTS idx_login_failures ON login_failures (username_key, failed_at)'
+        );
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS auth_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                event TEXT NOT NULL,
+                username TEXT NOT NULL DEFAULT \'\',
+                detail TEXT NOT NULL DEFAULT \'\',
+                created_at TEXT NOT NULL
+            )'
+        );
         $this->ensureDefaultMailTemplate();
     }
 
@@ -623,5 +664,198 @@ final class Store
             $counts['total'] += $cnt;
         }
         return $counts;
+    }
+
+    /** @return list<array{id:int,username:string,role:string,active:bool,must_change_password:bool,created_at:string,last_login_at:?string}> */
+    public function listUsers(): array
+    {
+        $stmt = $this->pdo->query('SELECT * FROM users ORDER BY username COLLATE NOCASE ASC');
+        $rows = $stmt ? $stmt->fetchAll(\PDO::FETCH_ASSOC) : [];
+        return array_map([self::class, 'hydrateUser'], $rows);
+    }
+
+    /** @return array{id:int,username:string,password_hash:string,role:string,active:bool,must_change_password:bool,created_at:string,last_login_at:?string}|null */
+    public function getUserById(int $id): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM users WHERE id = ?');
+        $stmt->execute([$id]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : self::hydrateUser($row, true);
+    }
+
+    /** @return array{id:int,username:string,password_hash:string,role:string,active:bool,must_change_password:bool,created_at:string,last_login_at:?string}|null */
+    public function getUserByUsername(string $username): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE');
+        $stmt->execute([$username]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : self::hydrateUser($row, true);
+    }
+
+    public function countUsers(): int
+    {
+        return (int) $this->pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
+    }
+
+    public function countActiveAdmins(): int
+    {
+        $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM users WHERE role = ? AND active = 1');
+        $stmt->execute([AuthUser::ROLE_ADMIN]);
+        return (int) $stmt->fetchColumn();
+    }
+
+    public function createUser(string $username, string $passwordHash, string $role, bool $mustChangePassword): int
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO users (username, password_hash, role, active, must_change_password, created_at)
+             VALUES (?, ?, ?, 1, ?, ?)'
+        );
+        $stmt->execute([$username, $passwordHash, $role, $mustChangePassword ? 1 : 0, gmdate('c')]);
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    public function updateUserPassword(int $id, string $passwordHash, bool $mustChangePassword): void
+    {
+        $stmt = $this->pdo->prepare('UPDATE users SET password_hash = ?, must_change_password = ? WHERE id = ?');
+        $stmt->execute([$passwordHash, $mustChangePassword ? 1 : 0, $id]);
+    }
+
+    public function updateUserRole(int $id, string $role): void
+    {
+        $stmt = $this->pdo->prepare('UPDATE users SET role = ? WHERE id = ?');
+        $stmt->execute([$role, $id]);
+    }
+
+    public function setUserActive(int $id, bool $active): void
+    {
+        $stmt = $this->pdo->prepare('UPDATE users SET active = ? WHERE id = ?');
+        $stmt->execute([$active ? 1 : 0, $id]);
+    }
+
+    public function deleteUser(int $id): void
+    {
+        $stmt = $this->pdo->prepare('DELETE FROM users WHERE id = ?');
+        $stmt->execute([$id]);
+    }
+
+    public function touchUserLogin(int $id, int $timestamp): void
+    {
+        $stmt = $this->pdo->prepare('UPDATE users SET last_login_at = ? WHERE id = ?');
+        $stmt->execute([gmdate('c', $timestamp), $id]);
+    }
+
+    public function createSession(string $idHash, string $authSource, string $userRef, string $csrfToken, int $createdAt, int $expiresAt): void
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO sessions (id_hash, auth_source, user_ref, csrf_token, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([$idHash, $authSource, $userRef, $csrfToken, $createdAt, $expiresAt]);
+    }
+
+    /** @return array{id_hash:string,auth_source:string,user_ref:string,csrf_token:string,created_at:int,expires_at:int}|null */
+    public function findSession(string $idHash, int $now): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM sessions WHERE id_hash = ? AND expires_at > ?');
+        $stmt->execute([$idHash, $now]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ($row === false) {
+            return null;
+        }
+        return [
+            'id_hash' => (string) $row['id_hash'],
+            'auth_source' => (string) $row['auth_source'],
+            'user_ref' => (string) $row['user_ref'],
+            'csrf_token' => (string) $row['csrf_token'],
+            'created_at' => (int) $row['created_at'],
+            'expires_at' => (int) $row['expires_at'],
+        ];
+    }
+
+    public function deleteSession(string $idHash): void
+    {
+        $stmt = $this->pdo->prepare('DELETE FROM sessions WHERE id_hash = ?');
+        $stmt->execute([$idHash]);
+    }
+
+    public function deleteSessionsForUser(string $authSource, string $userRef, ?string $exceptIdHash = null): void
+    {
+        $stmt = $this->pdo->prepare('DELETE FROM sessions WHERE auth_source = ? AND user_ref = ? AND id_hash != ?');
+        $stmt->execute([$authSource, $userRef, $exceptIdHash ?? '']);
+    }
+
+    public function purgeExpiredSessions(int $now): void
+    {
+        $stmt = $this->pdo->prepare('DELETE FROM sessions WHERE expires_at <= ?');
+        $stmt->execute([$now]);
+    }
+
+    public function addLoginFailure(string $usernameKey, int $timestamp): void
+    {
+        $stmt = $this->pdo->prepare('INSERT INTO login_failures (username_key, failed_at) VALUES (?, ?)');
+        $stmt->execute([$usernameKey, $timestamp]);
+    }
+
+    public function countLoginFailures(?string $usernameKey, int $since): int
+    {
+        if ($usernameKey === null) {
+            $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM login_failures WHERE failed_at > ?');
+            $stmt->execute([$since]);
+        } else {
+            $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM login_failures WHERE username_key = ? AND failed_at > ?');
+            $stmt->execute([$usernameKey, $since]);
+        }
+        return (int) $stmt->fetchColumn();
+    }
+
+    public function clearLoginFailures(string $usernameKey): void
+    {
+        $stmt = $this->pdo->prepare('DELETE FROM login_failures WHERE username_key = ?');
+        $stmt->execute([$usernameKey]);
+    }
+
+    public function purgeLoginFailures(int $before): void
+    {
+        $stmt = $this->pdo->prepare('DELETE FROM login_failures WHERE failed_at <= ?');
+        $stmt->execute([$before]);
+    }
+
+    public function logAuthEvent(string $event, string $username, string $detail, int $timestamp): void
+    {
+        $stmt = $this->pdo->prepare('INSERT INTO auth_log (event, username, detail, created_at) VALUES (?, ?, ?, ?)');
+        $stmt->execute([$event, mb_substr($username, 0, 64), mb_substr($detail, 0, 200), gmdate('c', $timestamp)]);
+        $this->pdo->exec('DELETE FROM auth_log WHERE id <= (SELECT id FROM auth_log ORDER BY id DESC LIMIT 1 OFFSET 1000)');
+    }
+
+    /** @return list<array{id:int,event:string,username:string,detail:string,created_at:string}> */
+    public function listAuthLog(int $limit = 50): array
+    {
+        $stmt = $this->pdo->prepare('SELECT id, event, username, detail, created_at FROM auth_log ORDER BY id DESC LIMIT ?');
+        $stmt->bindValue(1, max(1, $limit), \PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        return array_map(static fn(array $row): array => [
+            'id' => (int) $row['id'],
+            'event' => (string) $row['event'],
+            'username' => (string) $row['username'],
+            'detail' => (string) $row['detail'],
+            'created_at' => (string) $row['created_at'],
+        ], $rows);
+    }
+
+    private static function hydrateUser(array $row, bool $withHash = false): array
+    {
+        $user = [
+            'id' => (int) $row['id'],
+            'username' => (string) $row['username'],
+            'role' => (string) $row['role'],
+            'active' => (int) $row['active'] === 1,
+            'must_change_password' => (int) $row['must_change_password'] === 1,
+            'created_at' => (string) $row['created_at'],
+            'last_login_at' => $row['last_login_at'] !== null ? (string) $row['last_login_at'] : null,
+        ];
+        if ($withHash) {
+            $user['password_hash'] = (string) $row['password_hash'];
+        }
+        return $user;
     }
 }

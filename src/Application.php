@@ -18,6 +18,9 @@ final class Application
     public Store $store;
     public string $basePath = '';
     public string $assetBase = '';
+    /** Null in auth mode "off": operator pages stay open as before. */
+    public ?Auth $auth = null;
+    private ?AuthSession $session = null;
     /** @var callable(string):(?string)|null */
     private $qrzLookup;
     /** @var callable(string):(?string)|null */
@@ -44,6 +47,9 @@ final class Application
     ) {
         $this->store = $store ?? new Store($config->dataDir);
         $this->themeResolver = $themeResolver ?? new WavelogTheme($this->store, $config->wavelogUrl);
+        if ($config->authMode !== Auth::MODE_OFF) {
+            $this->auth = new Auth($this->store, $config->authMode);
+        }
         if ($this->wavelog === null && $config->wavelogConfigured()) {
             $this->wavelog = new WavelogClient($config->wavelogUrl, $config->wavelogToken);
         }
@@ -75,9 +81,45 @@ final class Application
         array $post = [],
         array $files = [],
         ?string $acceptLanguage = null,
+        array $cookies = [],
     ): Response {
         $method = strtoupper($method);
         $path = self::normalizePath($path);
+        $this->session = null;
+        if ($this->auth === null || self::isPublicRoute($method, $path)) {
+            return $this->route($method, $path, $query, $post, $files, $acceptLanguage);
+        }
+        $response = $this->authGate($method, $path, $query, $post, $cookies)
+            ?? $this->route($method, $path, $query, $post, $files, $acceptLanguage);
+        $response->headers['Cache-Control'] = 'no-store';
+        $response->headers['X-Frame-Options'] = 'DENY';
+        $response->headers['Referrer-Policy'] = 'same-origin';
+        return $response;
+    }
+
+    /** Pages for QSL recipients: reachable only with the random token from their e-mail, never behind a login. */
+    public static function isPublicRoute(string $method, string $path): bool
+    {
+        if (preg_match('#^/bestaetigen/([^/]+)(/karte)?$#', $path, $match)) {
+            if ($match[1] === 'vorschau') {
+                return false;
+            }
+            return $method === 'GET' || ($method === 'POST' && !isset($match[2]));
+        }
+        if ($method !== 'GET') {
+            return false;
+        }
+        return preg_match('#^/uploads/[^/]+$#', $path) === 1 || $path === '/logo' || $path === '/static/app.css';
+    }
+
+    private function route(
+        string $method,
+        string $path,
+        array $query,
+        array $post,
+        array $files,
+        ?string $acceptLanguage,
+    ): Response {
         $effectiveAcceptLanguage = ConfirmI18n::readAcceptLanguage($acceptLanguage);
 
         try {
@@ -197,7 +239,7 @@ final class Application
         );
         $path = self::stripBase($requestPath, $this->basePath);
         $acceptLanguage = ConfirmI18n::readAcceptLanguage();
-        return $this->handle($_SERVER['REQUEST_METHOD'] ?? 'GET', $path, $_GET, $_POST, $_FILES, $acceptLanguage);
+        return $this->handle($_SERVER['REQUEST_METHOD'] ?? 'GET', $path, $_GET, $_POST, $_FILES, $acceptLanguage, $_COOKIE);
     }
 
     /**
@@ -1296,11 +1338,340 @@ final class Application
         return $this->wavelog;
     }
 
+    private const ACCOUNT_NOTICES = [
+        'passwort-geaendert' => 'Das Passwort wurde geändert. Andere Sitzungen dieses Kontos wurden abgemeldet.',
+    ];
+    private const ACCOUNT_ERRORS = [
+        'aktuelles-passwort' => 'Das aktuelle Passwort ist falsch.',
+        'passwortregel' => 'Das neue Passwort muss mindestens ' . LocalUserDirectory::MIN_PASSWORD_LENGTH . ' Zeichen lang sein.',
+        'wiederholung' => 'Die beiden neuen Passwörter stimmen nicht überein.',
+        'gleich' => 'Das neue Passwort muss sich vom bisherigen unterscheiden.',
+        'nicht-verfuegbar' => 'Das Passwort dieses Kontos wird nicht in qsl-mail verwaltet.',
+    ];
+    private const USERS_NOTICES = [
+        'angelegt' => 'Benutzer angelegt. Beim ersten Anmelden muss ein eigenes Passwort festgelegt werden.',
+        'rolle' => 'Die Rolle wurde geändert.',
+        'aktiviert' => 'Der Benutzer wurde aktiviert.',
+        'deaktiviert' => 'Der Benutzer wurde deaktiviert und abgemeldet.',
+        'passwort' => 'Das Passwort wurde zurückgesetzt. Laufende Sitzungen wurden beendet; beim nächsten Anmelden muss ein eigenes Passwort festgelegt werden.',
+        'geloescht' => 'Der Benutzer wurde gelöscht.',
+    ];
+    private const USERS_ERRORS = [
+        'benutzername' => 'Der Benutzername muss 2 bis 32 Zeichen lang sein und darf nur Buchstaben, Ziffern, Punkt, Bindestrich und Unterstrich enthalten.',
+        'vergeben' => 'Dieser Benutzername ist bereits vergeben.',
+        'rolle' => 'Unbekannte Rolle.',
+        'passwortregel' => 'Das Passwort muss mindestens ' . LocalUserDirectory::MIN_PASSWORD_LENGTH . ' Zeichen lang sein.',
+        'wiederholung' => 'Die beiden Passwörter stimmen nicht überein.',
+        'unbekannt' => 'Benutzer nicht gefunden.',
+        'selbst' => 'Das eigene Konto kann hier nicht geändert werden. Das eigene Passwort wird unter „Konto“ geändert.',
+        'letzter-admin' => 'Der letzte aktive Administrator kann nicht gelöscht, deaktiviert oder herabgestuft werden.',
+        'nicht-verfuegbar' => 'Benutzer werden in diesem Anmeldemodus nicht in qsl-mail verwaltet.',
+    ];
+
+    /** Returns a response when the request is answered here (login, logout, account pages, denial); null lets routing continue. */
+    private function authGate(string $method, string $path, array $query, array $post, array $cookies): ?Response
+    {
+        $auth = $this->auth;
+        if ($auth === null) {
+            return null;
+        }
+        $cookie = $cookies[Auth::SESSION_COOKIE] ?? null;
+        $this->session = $auth->sessionFromCookie(is_string($cookie) ? $cookie : null);
+        if ($path === '/anmelden') {
+            if ($method === 'POST') {
+                return $this->loginSubmit($post, $cookies);
+            }
+            if ($this->session !== null) {
+                return Response::redirect($this->basePath . self::safeReturnPath((string) ($query['weiter'] ?? '')));
+            }
+            return $this->loginPage($query);
+        }
+        if ($this->session === null) {
+            if ($method === 'GET') {
+                $target = $path . ($query !== [] ? '?' . http_build_query($query) : '');
+                return Response::redirect($this->basePath . '/anmelden' . ($target !== '/' ? '?weiter=' . rawurlencode($target) : ''));
+            }
+            return $this->accessDenied('Die Anmeldung fehlt oder ist abgelaufen. Bitte neu anmelden und den Vorgang wiederholen.', 403);
+        }
+        if ($method === 'POST' && !hash_equals($this->session->csrfToken, (string) ($post['csrf_token'] ?? ''))) {
+            return $this->accessDenied('Das Formular ist abgelaufen oder ungültig (Sicherheitstoken fehlt). Bitte die Seite neu laden und den Vorgang wiederholen.', 403);
+        }
+        $user = $this->session->user;
+        if ($method === 'POST' && $path === '/abmelden') {
+            return $this->logout();
+        }
+        if ($user->mustChangePassword && $path !== '/konto' && $path !== '/konto/passwort') {
+            return $method === 'GET'
+                ? Response::redirect($this->basePath . '/konto')
+                : $this->accessDenied('Bitte zuerst unter „Konto“ ein eigenes Passwort festlegen.', 403);
+        }
+        if ($path === '/konto' && $method === 'GET') {
+            return $this->accountPage($query);
+        }
+        if ($path === '/konto/passwort' && $method === 'POST') {
+            return $this->changeOwnPassword($post);
+        }
+        if ($path === '/benutzer' || str_starts_with($path, '/benutzer/')) {
+            if (!$user->isAdmin()) {
+                return $this->accessDenied('Die Benutzerverwaltung ist nur für Administratoren.', 403);
+            }
+            if ($path === '/benutzer' && $method === 'GET') {
+                return $this->usersPage($query);
+            }
+            if ($method === 'POST') {
+                return $this->usersAction(substr($path, strlen('/benutzer/')), $post);
+            }
+        }
+        return null;
+    }
+
+    /** Only app-internal paths, so the login form cannot be abused as an open redirect. */
+    public static function safeReturnPath(string $target): string
+    {
+        $target = trim($target);
+        if (
+            $target === ''
+            || !str_starts_with($target, '/')
+            || str_starts_with($target, '//')
+            || strlen($target) > 1000
+            || preg_match('/[\\\\\x00-\x1F\x7F]/', $target) === 1
+            || preg_match('#^/(anmelden|abmelden)(\?|/|$)#', $target) === 1
+        ) {
+            return '/';
+        }
+        return $target;
+    }
+
+    private function cookiePath(): string
+    {
+        return $this->basePath !== '' ? $this->basePath : '/';
+    }
+
+    private function loginPage(array $query, ?string $error = null, int $status = 200, string $username = ''): Response
+    {
+        $auth = $this->auth;
+        $directory = $auth?->directory();
+        $token = Auth::randomToken();
+        $response = Response::html($this->render('login', [
+            'error' => $error,
+            'notice' => isset($query['abgemeldet']) ? 'Erfolgreich abgemeldet.' : null,
+            'login_csrf' => $token,
+            'weiter' => self::safeReturnPath((string) ($query['weiter'] ?? '')),
+            'login_available' => $directory !== null,
+            'needs_first_admin' => $directory instanceof LocalUserDirectory && $this->store->countUsers() === 0,
+            'username' => $username,
+        ]), $status);
+        return $response->withCookie(Auth::cookieHeader(Auth::LOGIN_CSRF_COOKIE, $token, $this->cookiePath(), Auth::LOGIN_FORM_LIFETIME));
+    }
+
+    private function loginSubmit(array $post, array $cookies): Response
+    {
+        $auth = $this->auth;
+        $username = mb_substr(trim((string) ($post['username'] ?? '')), 0, 64);
+        $password = (string) ($post['password'] ?? '');
+        $query = ['weiter' => (string) ($post['weiter'] ?? '')];
+        $cookieToken = $cookies[Auth::LOGIN_CSRF_COOKIE] ?? '';
+        if (!is_string($cookieToken) || $cookieToken === '' || !hash_equals($cookieToken, (string) ($post['csrf_token'] ?? ''))) {
+            return $this->loginPage($query, 'Das Anmeldeformular ist abgelaufen oder ungültig. Bitte erneut anmelden.', 403, $username);
+        }
+        $directory = $auth?->directory();
+        if ($auth === null || $directory === null) {
+            return $this->loginPage($query, 'Die Anmeldung mit Wavelog ist noch nicht verfügbar.', 503);
+        }
+        if ($auth->isThrottled($username)) {
+            $auth->log('login_throttled', $username);
+            return $this->loginPage($query, 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.', 429, $username);
+        }
+        $user = $directory->authenticate($username, $password);
+        if ($user === null) {
+            $auth->recordFailure($username);
+            $auth->log('login_failed', $username);
+            return $this->loginPage($query, 'Benutzername oder Passwort ist falsch.', 200, $username);
+        }
+        $auth->clearFailures($username);
+        [$cookieValue, $this->session] = $auth->startSession($user);
+        $auth->log('login', $user->username);
+        $target = $user->mustChangePassword ? '/konto' : self::safeReturnPath((string) ($post['weiter'] ?? ''));
+        return Response::redirect($this->basePath . $target)
+            ->withCookie(Auth::cookieHeader(Auth::SESSION_COOKIE, $cookieValue, $this->cookiePath(), Auth::SESSION_LIFETIME))
+            ->withCookie(Auth::cookieHeader(Auth::LOGIN_CSRF_COOKIE, '', $this->cookiePath(), 0));
+    }
+
+    private function logout(): Response
+    {
+        if ($this->auth !== null && $this->session !== null) {
+            $this->auth->endSession($this->session);
+            $this->auth->log('logout', $this->session->user->username);
+        }
+        $this->session = null;
+        return Response::redirect($this->basePath . '/anmelden?abgemeldet=1')
+            ->withCookie(Auth::cookieHeader(Auth::SESSION_COOKIE, '', $this->cookiePath(), 0));
+    }
+
+    private function accessDenied(string $message, int $status): Response
+    {
+        return Response::html($this->render('access_denied', ['message' => $message]), $status);
+    }
+
+    private function accountPage(array $query): Response
+    {
+        $user = $this->session?->user;
+        return Response::html($this->render('account', [
+            'station_id' => (int) ($query['station_id'] ?? 0),
+            'notice' => self::ACCOUNT_NOTICES[(string) ($query['hinweis'] ?? '')] ?? null,
+            'error' => self::ACCOUNT_ERRORS[(string) ($query['fehler'] ?? '')] ?? null,
+            'must_change' => $user !== null && $user->mustChangePassword,
+            'manages_passwords' => $this->auth?->localDirectory() !== null && $user?->source === LocalUserDirectory::SOURCE,
+            'min_length' => LocalUserDirectory::MIN_PASSWORD_LENGTH,
+        ]));
+    }
+
+    private function changeOwnPassword(array $post): Response
+    {
+        $back = fn(string $param, string $code): Response => Response::redirect($this->basePath . '/konto?' . $param . '=' . $code);
+        $local = $this->auth?->localDirectory();
+        $session = $this->session;
+        if ($local === null || $session === null || $session->user->source !== LocalUserDirectory::SOURCE) {
+            return $back('fehler', 'nicht-verfuegbar');
+        }
+        $user = $session->user;
+        $current = (string) ($post['current_password'] ?? '');
+        $new = (string) ($post['new_password'] ?? '');
+        if (!$local->verifyPassword((int) $user->ref, $current)) {
+            $this->auth->log('password_change_failed', $user->username);
+            return $back('fehler', 'aktuelles-passwort');
+        }
+        if (LocalUserDirectory::passwordProblem($new) !== null) {
+            return $back('fehler', 'passwortregel');
+        }
+        if (!hash_equals($new, (string) ($post['new_password_repeat'] ?? ''))) {
+            return $back('fehler', 'wiederholung');
+        }
+        if (hash_equals($current, $new)) {
+            return $back('fehler', 'gleich');
+        }
+        $this->store->updateUserPassword((int) $user->ref, LocalUserDirectory::hashPassword($new), false);
+        $this->auth->endSessionsOf($user, $session);
+        $this->auth->log('password_changed', $user->username);
+        return $back('hinweis', 'passwort-geaendert');
+    }
+
+    private function usersPage(array $query): Response
+    {
+        return Response::html($this->render('users', [
+            'station_id' => (int) ($query['station_id'] ?? 0),
+            'notice' => self::USERS_NOTICES[(string) ($query['hinweis'] ?? '')] ?? null,
+            'error' => self::USERS_ERRORS[(string) ($query['fehler'] ?? '')] ?? null,
+            'users' => array_map(
+                static fn(array $user): array => $user + ['last_login_utc' => self::formatUtcTimestamp((string) ($user['last_login_at'] ?? ''))],
+                $this->store->listUsers(),
+            ),
+            'auth_log' => array_map(
+                static fn(array $entry): array => $entry + ['created_at_utc' => self::formatUtcTimestamp($entry['created_at'])],
+                $this->store->listAuthLog(50),
+            ),
+            'min_length' => LocalUserDirectory::MIN_PASSWORD_LENGTH,
+        ]));
+    }
+
+    private function usersAction(string $action, array $post): Response
+    {
+        $back = fn(string $param, string $code): Response => Response::redirect($this->basePath . '/benutzer?' . $param . '=' . $code);
+        $auth = $this->auth;
+        $me = $this->session?->user;
+        if ($auth === null || $me === null || $auth->localDirectory() === null) {
+            return $back('fehler', 'nicht-verfuegbar');
+        }
+        $password = (string) ($post['password'] ?? '');
+        $passwordError = static function () use ($password, $post): ?string {
+            if (LocalUserDirectory::passwordProblem($password) !== null) {
+                return 'passwortregel';
+            }
+            return hash_equals($password, (string) ($post['password_repeat'] ?? '')) ? null : 'wiederholung';
+        };
+
+        if ($action === 'anlegen') {
+            $username = trim((string) ($post['username'] ?? ''));
+            $role = (string) ($post['role'] ?? '');
+            if (LocalUserDirectory::usernameProblem($username) !== null) {
+                return $back('fehler', 'benutzername');
+            }
+            if (!in_array($role, AuthUser::ROLES, true)) {
+                return $back('fehler', 'rolle');
+            }
+            if ($this->store->getUserByUsername($username) !== null) {
+                return $back('fehler', 'vergeben');
+            }
+            if (($problem = $passwordError()) !== null) {
+                return $back('fehler', $problem);
+            }
+            $this->store->createUser($username, LocalUserDirectory::hashPassword($password), $role, true);
+            $auth->log('user_created', $me->username, $username . ' (' . AuthUser::roleLabel($role) . ')');
+            return $back('hinweis', 'angelegt');
+        }
+
+        $target = $this->store->getUserById((int) ($post['user_id'] ?? 0));
+        if ($target === null) {
+            return $back('fehler', 'unbekannt');
+        }
+        if ((string) $target['id'] === $me->ref) {
+            return $back('fehler', 'selbst');
+        }
+        $targetUser = new AuthUser(LocalUserDirectory::SOURCE, (string) $target['id'], $target['username'], $target['role']);
+        $removesLastAdmin = $target['role'] === AuthUser::ROLE_ADMIN && $target['active'] && $this->store->countActiveAdmins() <= 1;
+
+        switch ($action) {
+            case 'rolle':
+                $role = (string) ($post['role'] ?? '');
+                if (!in_array($role, AuthUser::ROLES, true)) {
+                    return $back('fehler', 'rolle');
+                }
+                if ($role !== AuthUser::ROLE_ADMIN && $removesLastAdmin) {
+                    return $back('fehler', 'letzter-admin');
+                }
+                $this->store->updateUserRole($target['id'], $role);
+                $auth->log('user_role_changed', $me->username, $target['username'] . ' → ' . AuthUser::roleLabel($role));
+                return $back('hinweis', 'rolle');
+            case 'status':
+                $active = (string) ($post['active'] ?? '') === '1';
+                if (!$active && $removesLastAdmin) {
+                    return $back('fehler', 'letzter-admin');
+                }
+                $this->store->setUserActive($target['id'], $active);
+                if (!$active) {
+                    $auth->endSessionsOf($targetUser);
+                }
+                $auth->log($active ? 'user_activated' : 'user_deactivated', $me->username, $target['username']);
+                return $back('hinweis', $active ? 'aktiviert' : 'deaktiviert');
+            case 'passwort':
+                if (($problem = $passwordError()) !== null) {
+                    return $back('fehler', $problem);
+                }
+                $this->store->updateUserPassword($target['id'], LocalUserDirectory::hashPassword($password), true);
+                $auth->endSessionsOf($targetUser);
+                $auth->log('user_password_reset', $me->username, $target['username']);
+                return $back('hinweis', 'passwort');
+            case 'loeschen':
+                if ($removesLastAdmin) {
+                    return $back('fehler', 'letzter-admin');
+                }
+                $this->store->deleteUser($target['id']);
+                $auth->endSessionsOf($targetUser);
+                $auth->log('user_deleted', $me->username, $target['username']);
+                return $back('hinweis', 'geloescht');
+        }
+        return $back('fehler', 'unbekannt');
+    }
+
     private function render(string $name, array $context): string
     {
         $context['basePath'] = $this->basePath;
         $context['assetBase'] = $this->assetBase;
         $context['assetVersion'] = self::assetVersion();
+        $context['authUser'] = $this->session?->user;
+        $context['csrfField'] = $this->session !== null
+            ? '<input type="hidden" name="csrf_token" value="' . htmlspecialchars($this->session->csrfToken, ENT_QUOTES, 'UTF-8') . '">'
+            : '';
         $context['wavelogTheme'] = $this->themeResolver->resolve();
         extract($context, EXTR_SKIP);
         ob_start();

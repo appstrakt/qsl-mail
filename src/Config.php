@@ -24,7 +24,9 @@ final class Config
         public bool $smtpSsl = false,
         public string $dataDir = '',
         public string $defaultDesign = '',
+        public string $authMode = Auth::MODE_OFF,
     ) {
+        $this->authMode = self::normalizeAuthMode($this->authMode);
         $this->publicBaseUrl = self::resolvePublicBaseUrl($this->publicBaseUrl);
         if ($this->dataDir === '') {
             $this->dataDir = QSLMAIL_ROOT . '/data';
@@ -91,6 +93,16 @@ final class Config
         return preg_match('/^[a-z]{2,}$/', $tld) === 1;
     }
 
+    /** Unknown values fall back to "local" so a typo never opens the operator pages. */
+    public static function normalizeAuthMode(string $mode): string
+    {
+        $mode = strtolower(trim($mode));
+        if ($mode === '') {
+            return Auth::MODE_OFF;
+        }
+        return in_array($mode, [Auth::MODE_OFF, Auth::MODE_LOCAL, Auth::MODE_WAVELOG], true) ? $mode : Auth::MODE_LOCAL;
+    }
+
     public function wavelogConfigured(): bool
     {
         return $this->wavelogUrl !== '' && $this->wavelogToken !== '';
@@ -121,6 +133,7 @@ final class Config
         $qrz = is_array($data['qrz'] ?? null) ? $data['qrz'] : [];
         $hamqth = is_array($data['hamqth'] ?? null) ? $data['hamqth'] : [];
         $smtp = is_array($data['smtp'] ?? null) ? $data['smtp'] : [];
+        $auth = is_array($data['auth'] ?? null) ? $data['auth'] : [];
 
         return new self(
             wavelogUrl: rtrim(self::env('WAVELOG_URL', (string) ($data['wavelog_url'] ?? '')), '/'),
@@ -138,6 +151,7 @@ final class Config
             smtpStarttls: self::envBool('SMTP_STARTTLS', (bool) ($smtp['starttls'] ?? true)),
             smtpSsl: self::envBool('SMTP_SSL', (bool) ($smtp['use_ssl'] ?? false)),
             dataDir: self::env('QSLMAIL_DATA', (string) ($data['data_dir'] ?? (QSLMAIL_ROOT . '/data'))),
+            authMode: self::env('QSLMAIL_AUTH_MODE', (string) ($auth['mode'] ?? Auth::MODE_OFF)),
         );
     }
 
