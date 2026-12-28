@@ -27,13 +27,7 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
           <p>Kartendesign je Stationsprofil ansehen und ersetzen</p>
         </div>
       </div>
-      <nav class="top-nav" aria-label="Hauptnavigation">
-        <a href="<?= $h($basePath) ?>/<?= $h($navStationQuery) ?>">Übersicht</a>
-        <a href="<?= $h($basePath) ?>/erhaltene-karten<?= $h($navStationQuery) ?>">Erhaltene Karten</a>
-        <a href="<?= $h($basePath) ?>/vorlagen<?= $h($navStationQuery) ?>">E-Mail-Vorlagen</a>
-        <a href="<?= $h($basePath) ?>/kartendesign<?= $h($navStationQuery) ?>" class="active">Kartendesign</a>
-        <a href="<?= $h($basePath) ?>/protokoll<?= $h($navStationQuery) ?>">Protokoll</a>
-      </nav>
+<?php $navCurrent = 'design'; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>
   <main>

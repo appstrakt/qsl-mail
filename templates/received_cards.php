@@ -46,13 +46,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
           <p>Erhaltene QSL-Karten aus Bestätigungen herunterladen und abhaken</p>
         </div>
       </div>
-      <nav class="top-nav" aria-label="Hauptnavigation">
-        <a href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">Übersicht</a>
-        <a href="<?= $h($basePath) ?>/erhaltene-karten<?= $h($stationQuery) ?>" class="active">Erhaltene Karten</a>
-        <a href="<?= $h($basePath) ?>/vorlagen<?= $h($stationQuery) ?>">E-Mail-Vorlagen</a>
-        <a href="<?= $h($basePath) ?>/kartendesign<?= $h($stationQuery) ?>">Kartendesign</a>
-        <a href="<?= $h($basePath) ?>/protokoll<?= $h($stationQuery) ?>">Protokoll</a>
-      </nav>
+<?php $navCurrent = 'received'; $navStationQuery = $stationQuery; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>
   <main>

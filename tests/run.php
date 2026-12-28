@@ -2390,7 +2390,7 @@ $designPage = $pageReloadedApp->handle('GET', '/kartendesign', ['station_id' => 
 $templatesNavPage = $pageReloadedApp->handle('GET', '/vorlagen', ['station_id' => '1']);
 check(
     $designPage->status === 200
-    && str_contains($designPage->body, 'href="/kartendesign?station_id=1" class="active">Kartendesign</a>')
+    && str_contains($designPage->body, 'href="/kartendesign?station_id=1" class="active" aria-current="page">Kartendesign</a>')
     && str_contains($designPage->body, 'src="/design/1"')
     && str_contains($designPage->body, 'name="return_to" value="kartendesign"')
     && str_contains($opStill50->body, 'href="/kartendesign?station_id=1">Kartendesign</a>')
@@ -2410,13 +2410,76 @@ $expectedNavOrder = ['Übersicht', 'Erhaltene Karten', 'E-Mail-Vorlagen', 'Karte
 $protocolNavPage = $pageReloadedApp->handle('GET', '/protokoll', ['station_id' => '1']);
 check(
     $protocolNavPage->status === 200
-    && str_contains($protocolNavPage->body, 'href="/protokoll?station_id=1" class="active">Protokoll</a>')
+    && str_contains($protocolNavPage->body, 'href="/protokoll?station_id=1" class="active" aria-current="page">Protokoll</a>')
     && $extractTopNav($opStill50->body) === $expectedNavOrder
     && $extractTopNav($rcAfterFilterClamp->body) === $expectedNavOrder
     && $extractTopNav($templatesNavPage->body) === $expectedNavOrder
     && $extractTopNav($designPage->body) === $expectedNavOrder
     && $extractTopNav($protocolNavPage->body) === $expectedNavOrder,
     'Top-Navigation zeigt auf allen fünf Betreiberseiten die Reihenfolge Übersicht, Erhaltene Karten, E-Mail-Vorlagen, Kartendesign, Protokoll'
+);
+
+$navDropdownState = static function (string $html): ?array {
+    if (!preg_match('/<nav class="top-nav"[^>]*>(.*?)<\/nav>/s', $html, $navMatch)) {
+        return null;
+    }
+    $nav = $navMatch[1];
+    if (
+        substr_count($html, '<nav class="top-nav"') !== 1
+        || !preg_match('/<details class="nav-menu" data-nav-menu>\s*<summary class="nav-menu-toggle">(.*?)<\/summary>/s', $nav, $summaryMatch)
+        || str_contains($summaryMatch[1], '<a')
+        || !preg_match('/<span class="nav-menu-current">(.*?)<\/span>/s', $summaryMatch[1], $currentMatch)
+    ) {
+        return null;
+    }
+    preg_match_all('/<a href="([^"]*)"([^>]*)>(.*?)<\/a>/s', $nav, $links, PREG_SET_ORDER);
+    $active = [];
+    $hrefs = [];
+    foreach ($links as $link) {
+        $hrefs[] = html_entity_decode($link[1], ENT_QUOTES, 'UTF-8');
+        if (str_contains($link[2], 'aria-current="page"') && str_contains($link[2], 'class="active"')) {
+            $active[] = trim(strip_tags($link[3]));
+        }
+    }
+    return ['current' => trim($currentMatch[1]), 'active' => $active, 'hrefs' => $hrefs];
+};
+$navPagesByLabel = [
+    'Übersicht' => $opStill50,
+    'Erhaltene Karten' => $rcAfterFilterClamp,
+    'E-Mail-Vorlagen' => $templatesNavPage,
+    'Kartendesign' => $designPage,
+    'Protokoll' => $protocolNavPage,
+];
+$expectedNavHrefs = [
+    '/?station_id=1',
+    '/erhaltene-karten?station_id=1',
+    '/vorlagen?station_id=1',
+    '/kartendesign?station_id=1',
+    '/protokoll?station_id=1',
+];
+$navDropdownOk = true;
+foreach ($navPagesByLabel as $navLabel => $navPage) {
+    $state = $navDropdownState($navPage->body);
+    if (
+        $state === null
+        || $state['current'] !== $navLabel
+        || $state['active'] !== [$navLabel]
+        || $state['hrefs'] !== $expectedNavHrefs
+        || !str_contains($navPage->body, "querySelectorAll('details[data-nav-menu]')")
+    ) {
+        $navDropdownOk = false;
+    }
+}
+check(
+    $navDropdownOk,
+    'Hauptnavigation ist auf allen fünf Betreiberseiten ein Dropdown, dessen Schalter die aktuelle Seite zeigt und genau diese markiert'
+);
+check(
+    !str_contains($previewPageResp->body, 'class="top-nav"')
+    && !str_contains($previewPageResp->body, 'data-nav-menu')
+    && !str_contains($confirm->body, 'class="top-nav"')
+    && !str_contains($confirm->body, 'data-nav-menu'),
+    'Bestätigungsseite und Vorschau zeigen kein Hauptnavigations-Dropdown'
 );
 
 $designUploadTmp = tempnam(sys_get_temp_dir(), 'qsl-design-page');
@@ -2497,6 +2560,37 @@ check(
     && str_contains($subRootPreview->body, $subRootLogoTag)
     && str_contains($subRootConfirmErr->body, $subRootLogoTag),
     'Logo-Route und Header-Pfade funktionieren unter dem Unterverzeichnis /qsl-mail/'
+);
+
+$subRootNavPages = [
+    'Übersicht' => '/qsl-mail/',
+    'Erhaltene Karten' => '/qsl-mail/erhaltene-karten',
+    'E-Mail-Vorlagen' => '/qsl-mail/vorlagen',
+    'Kartendesign' => '/qsl-mail/kartendesign',
+    'Protokoll' => '/qsl-mail/protokoll',
+];
+$subRootExpectedHrefs = array_map(static fn(string $path): string => $path . '?station_id=1', array_values($subRootNavPages));
+$subRootNavOk = true;
+foreach ($subRootNavPages as $navLabel => $navPath) {
+    $navResp = $subRoot->app->handle('GET', Application::stripBase($navPath, '/qsl-mail'), ['station_id' => '1']);
+    $state = $navDropdownState($navResp->body);
+    if (
+        $navResp->status !== 200
+        || $state === null
+        || $state['current'] !== $navLabel
+        || $state['active'] !== [$navLabel]
+        || $state['hrefs'] !== $subRootExpectedHrefs
+    ) {
+        $subRootNavOk = false;
+    }
+}
+$subRootOverviewNav = $navDropdownState($subRootOverview->body);
+check(
+    $subRootNavOk
+    && $subRootOverviewNav !== null
+    && preg_match('#^/qsl-mail/(\?station_id=\d+)?$#', $subRootOverviewNav['hrefs'][0] ?? '') === 1
+    && preg_match('#^/qsl-mail/protokoll(\?station_id=\d+)?$#', $subRootOverviewNav['hrefs'][4] ?? '') === 1,
+    'Dropdown-Links der Hauptnavigation zeigen unter /qsl-mail/ auf die Unterpfade'
 );
 
 // Dynamische Wavelog-Theme-Ermittlung, Cache, Theme-Wechsel und Offline-Fallback

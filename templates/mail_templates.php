@@ -39,13 +39,7 @@ foreach ($variables as $item) {
           <p>E-Mail-Vorlagen für den QSL-Versand bearbeiten</p>
         </div>
       </div>
-      <nav class="top-nav" aria-label="Hauptnavigation">
-        <a href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">Übersicht</a>
-        <a href="<?= $h($basePath) ?>/erhaltene-karten<?= $h($stationQuery) ?>">Erhaltene Karten</a>
-        <a href="<?= $h($basePath) ?>/vorlagen<?= $h($stationQuery) ?>" class="active">E-Mail-Vorlagen</a>
-        <a href="<?= $h($basePath) ?>/kartendesign<?= $h($stationQuery) ?>">Kartendesign</a>
-        <a href="<?= $h($basePath) ?>/protokoll<?= $h($stationQuery) ?>">Protokoll</a>
-      </nav>
+<?php $navCurrent = 'templates'; $navStationQuery = $stationQuery; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>
   <main>

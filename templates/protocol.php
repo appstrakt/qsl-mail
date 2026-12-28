@@ -52,13 +52,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventF
           <p>Protokoll über Versand, Antworten und Wavelog-Bestätigungen</p>
         </div>
       </div>
-      <nav class="top-nav" aria-label="Hauptnavigation">
-        <a href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">Übersicht</a>
-        <a href="<?= $h($basePath) ?>/erhaltene-karten<?= $h($stationQuery) ?>">Erhaltene Karten</a>
-        <a href="<?= $h($basePath) ?>/vorlagen<?= $h($stationQuery) ?>">E-Mail-Vorlagen</a>
-        <a href="<?= $h($basePath) ?>/kartendesign<?= $h($stationQuery) ?>">Kartendesign</a>
-        <a href="<?= $h($basePath) ?>/protokoll<?= $h($stationQuery) ?>" class="active">Protokoll</a>
-      </nav>
+<?php $navCurrent = 'protocol'; $navStationQuery = $stationQuery; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>
   <main>
