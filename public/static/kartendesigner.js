@@ -9,6 +9,8 @@
   const fields = config.fields || {};
   const values = config.values || {};
   const fonts = { sans: 'QslSans, sans-serif', serif: 'QslSerif, serif', mono: 'QslMono, monospace' };
+  const defaultFont = fonts[config.defaultFont] ? config.defaultFont : 'mono';
+  const defaultSize = Number(config.defaultSize) >= 6 ? Number(config.defaultSize) : 9;
   let elements = Array.isArray(config.layout && config.layout.elements) ? config.layout.elements.map(copy) : [];
   let selectedId = null;
   let drag = null;
@@ -34,10 +36,11 @@
     return item && item.type === 'field' && (item.field === 'pse_qsl' || item.field === 'tnx_qsl');
   }
   function markWidth(item) {
-    const sizePx = Math.max(6, Math.round((item.size || 12) * (config.dpi || 150) / 72));
+    const sizePx = Math.max(6, Math.round((item.size || defaultSize) * (config.dpi || 150) / 72));
     const canvas = markWidth.canvas || (markWidth.canvas = document.createElement('canvas'));
     const ctx = canvas.getContext('2d');
-    const family = item.font === 'serif' ? 'QslSerif' : (item.font === 'mono' ? 'QslMono' : 'QslSans');
+    const face = item.font || defaultFont;
+    const family = face === 'serif' ? 'QslSerif' : (face === 'mono' ? 'QslMono' : 'QslSans');
     let glyph = sizePx;
     if (ctx) {
       ctx.font = (item.bold ? '700 ' : '400 ') + sizePx + 'px ' + family + ', sans-serif';
@@ -92,14 +95,14 @@
       node.style.left = (item.x * 100) + '%';
       node.style.top = (item.y * 100) + '%';
       node.style.width = ((item.w || 0.28) * 100) + '%';
-      node.style.fontFamily = fonts[item.font] || fonts.sans;
-      node.style.fontSize = fontPx(item.size || 12) + 'px';
+      node.style.fontFamily = fonts[item.font] || fonts[defaultFont];
+      node.style.fontSize = fontPx(item.size || defaultSize) + 'px';
       node.style.fontWeight = item.bold ? '700' : '400';
       node.style.color = item.color || '#0c1c5c';
       node.style.textAlign = isMark(item) ? 'center' : (item.align || 'left');
       if (isMark(item)) {
-        node.style.height = fontPx(item.size || 12) + 'px';
-        node.style.lineHeight = fontPx(item.size || 12) + 'px';
+        node.style.height = fontPx(item.size || defaultSize) + 'px';
+        node.style.lineHeight = fontPx(item.size || defaultSize) + 'px';
       }
       node.addEventListener('pointerdown', (event) => startDrag(event, item.id));
       layer.appendChild(node);
@@ -120,8 +123,8 @@
     const textRow = document.getElementById('prop-text-row');
     textRow.hidden = item.type !== 'text';
     document.getElementById('prop-text').value = item.text || '';
-    document.getElementById('prop-font').value = item.font || 'sans';
-    document.getElementById('prop-size').value = String(item.size || 12);
+    document.getElementById('prop-font').value = item.font || defaultFont;
+    document.getElementById('prop-size').value = String(item.size || defaultSize);
     document.getElementById('prop-bold').checked = !!item.bold;
     document.getElementById('prop-color').value = item.color || '#0c1c5c';
     const widthInput = document.getElementById('prop-width');
@@ -141,8 +144,8 @@
       x: point ? point.x : 0.08,
       y: point ? point.y : 0.08 + (elements.length % 6) * 0.12,
       w: 0.32,
-      font: 'sans',
-      size: 12,
+      font: defaultFont,
+      size: defaultSize,
       bold: false,
       color: '#0c1c5c',
       align: 'left',
@@ -238,7 +241,7 @@
   }
   bind('prop-text', (item, node) => { item.text = node.value; });
   bind('prop-font', (item, node) => { item.font = node.value; });
-  bind('prop-size', (item, node) => { item.size = clamp(parseInt(node.value || '12', 10) || 12, 6, 48); });
+  bind('prop-size', (item, node) => { item.size = clamp(parseInt(node.value || String(defaultSize), 10) || defaultSize, 6, 48); });
   bind('prop-bold', (item, node) => { item.bold = node.checked; });
   bind('prop-color', (item, node) => { item.color = node.value; });
   bind('prop-width', (item, node) => {

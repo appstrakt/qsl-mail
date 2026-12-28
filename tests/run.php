@@ -337,6 +337,38 @@ check(
     && (CardLayout::values($fields)['mode'] ?? null) === 'USB',
     'Standardbeschriftung und Layout drucken dasselbe Band mit und ohne angehängtes MHz'
 );
+$savedSans = CardLayout::normalize(['elements' => [[
+    'id' => 'call1', 'type' => 'field', 'field' => 'call', 'x' => 0.08, 'y' => 0.12, 'w' => 0.40,
+    'font' => 'sans', 'size' => 12, 'bold' => false, 'color' => '#0c1c5c', 'align' => 'left',
+]]]);
+$fallbackLayout = CardLayout::normalize(['elements' => [[
+    'id' => 'call1', 'type' => 'field', 'field' => 'call', 'x' => 0.08, 'y' => 0.12, 'w' => 0.40,
+    'color' => '#0c1c5c', 'align' => 'left',
+]]]);
+$defaultLayout = CardLayout::normalize(['elements' => [[
+    'id' => 'call1', 'type' => 'field', 'field' => 'call', 'x' => 0.08, 'y' => 0.12, 'w' => 0.40,
+    'font' => 'mono', 'size' => 9, 'bold' => false, 'color' => '#0c1c5c', 'align' => 'left',
+]]]);
+$plainDefault = pngBytes(874, 620);
+$renderedSaved = Cards::renderBytes($plainDefault, $fields, $savedSans);
+$renderedFallback = Cards::renderBytes($plainDefault, $fields, $fallbackLayout);
+$renderedDefault = Cards::renderBytes($plainDefault, $fields, $defaultLayout);
+$designerJs = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/kartendesigner.js');
+check(
+    CardLayout::DEFAULT_FONT === 'mono'
+    && CardLayout::DEFAULT_SIZE === 9
+    && ($savedSans['elements'][0]['font'] ?? null) === 'sans'
+    && ($savedSans['elements'][0]['size'] ?? null) === 12
+    && ($fallbackLayout['elements'][0]['font'] ?? null) === 'mono'
+    && ($fallbackLayout['elements'][0]['size'] ?? null) === 9
+    && $renderedFallback === $renderedDefault
+    && $renderedSaved !== $renderedDefault
+    && str_contains($designerJs, "config.defaultFont")
+    && str_contains($designerJs, 'font: defaultFont')
+    && str_contains($designerJs, 'size: defaultSize')
+    && str_contains($designerJs, ": 9"),
+    'Neue und schriftlose Layoutfelder nutzen Mono und 9; gespeicherte Schrift und Größe bleiben'
+);
 
 $bothAndComment = $overridden;
 $bothPng = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $bothAndComment);
@@ -5003,6 +5035,9 @@ check(
     && str_contains($neuDesigner->body, 'Noch kein Layout')
     && str_contains($neuDesigner->body, 'name="csrf_token"')
     && str_contains($neuDesigner->body, '/static/kartendesigner.js')
+    && str_contains($neuDesigner->body, '"defaultFont":"mono"')
+    && str_contains($neuDesigner->body, '"defaultSize":9')
+    && str_contains($neuDesigner->body, 'id="prop-size" min="6" max="48" step="1" value="9"')
     && str_contains($cardGet('neu', '/kartendesign', ['station_id' => '15'])->body, '/kartendesigner?design=' . $neuOwnId)
     && $neuPreviewBefore->status === 200 && str_starts_with($neuPreviewBefore->body, "\x89PNG"),
     'Kartendesigner zeigt die Felder und ein echtes QSO; ohne Layout bleibt die Vorschau die bisherige Karte'

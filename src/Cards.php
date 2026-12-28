@@ -351,12 +351,12 @@ final class Cards
             if ($text === '') {
                 continue;
             }
-            $font = CardLayout::fontFile((string) ($element['font'] ?? 'sans'), !empty($element['bold']));
+            $font = CardLayout::fontFile((string) ($element['font'] ?? CardLayout::DEFAULT_FONT), !empty($element['bold']));
             if ($font === null) {
                 continue;
             }
             // GD treats the size argument as pixels. 150 dpi: 1 pt = 150/72 px.
-            $size = max(6, (int) round(((int) ($element['size'] ?? 12)) * self::A6_DPI / 72));
+            $size = max(6, (int) round(((int) ($element['size'] ?? CardLayout::DEFAULT_SIZE)) * self::A6_DPI / 72));
             $rgb = sscanf((string) ($element['color'] ?? '#0c1c5c'), '#%02x%02x%02x') ?: [12, 28, 92];
             $color = imagecolorallocate($image, (int) $rgb[0], (int) $rgb[1], (int) $rgb[2]);
             $boxX = (int) round(((float) ($element['x'] ?? 0)) * $width);

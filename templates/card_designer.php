@@ -44,6 +44,8 @@ $config = [
     'cardWidth' => $isPortrait ? 620 : 874,
     'cardHeight' => $isPortrait ? 874 : 620,
     'dpi' => 150,
+    'defaultFont' => \QslMail\CardLayout::DEFAULT_FONT,
+    'defaultSize' => \QslMail\CardLayout::DEFAULT_SIZE,
 ];
 ?>
 <!DOCTYPE html>
@@ -161,7 +163,7 @@ $config = [
             </select>
           </label>
           <label><?= $h($tr('designer.size')) ?> <?= qsl_help_tip('designer_size') ?>
-            <input type="number" id="prop-size" min="6" max="48" step="1" value="12">
+            <input type="number" id="prop-size" min="6" max="48" step="1" value="<?= (int) \QslMail\CardLayout::DEFAULT_SIZE ?>">
           </label>
           <label class="inline-check"><input type="checkbox" id="prop-bold"> <?= $h($tr('designer.bold')) ?> <?= qsl_help_tip('designer_bold') ?></label>
           <label><?= $h($tr('designer.color')) ?> <?= qsl_help_tip('designer_color') ?>

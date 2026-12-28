@@ -15,6 +15,8 @@ final class CardLayout
     public const MAX_TEXT = 200;
     public const MIN_SIZE = 6;
     public const MAX_SIZE = 48;
+    public const DEFAULT_FONT = 'mono';
+    public const DEFAULT_SIZE = 9;
     /** Printed mark for a set PSE QSL or TNX QSL tick. One character, not the field name. */
     public const MARK = '×';
     private const DPI = 150;
@@ -169,9 +171,9 @@ final class CardLayout
     /** Width of the cross as a fraction of the card, matching the element font size. */
     public static function markWidth(array $element, int $cardWidth): float
     {
-        $sizePx = max(6, (int) round(((int) ($element['size'] ?? 12)) * self::DPI / 72));
+        $sizePx = max(6, (int) round(((int) ($element['size'] ?? self::DEFAULT_SIZE)) * self::DPI / 72));
         $glyph = $sizePx;
-        $font = self::fontFile((string) ($element['font'] ?? 'sans'), !empty($element['bold']));
+        $font = self::fontFile((string) ($element['font'] ?? self::DEFAULT_FONT), !empty($element['bold']));
         if (is_string($font) && function_exists('imagettfbbox')) {
             $bbox = imagettfbbox($sizePx, 0, $font, self::MARK);
             if (is_array($bbox)) {
@@ -216,7 +218,7 @@ final class CardLayout
         } else {
             $text = '';
         }
-        $font = (string) ($item['font'] ?? 'sans');
+        $font = (string) ($item['font'] ?? self::DEFAULT_FONT);
         if (!isset(self::FONTS[$font])) {
             throw new \InvalidArgumentException(I18n::t('layout.bad_font'));
         }
@@ -241,7 +243,7 @@ final class CardLayout
             'y' => self::fraction($item['y'] ?? 0, 'y'),
             'w' => self::width($item['w'] ?? 0.28, $type === 'field' && self::isMark($field)),
             'font' => $font,
-            'size' => self::size($item['size'] ?? 12),
+            'size' => self::size($item['size'] ?? self::DEFAULT_SIZE),
             'bold' => !empty($item['bold']),
             'color' => $color,
             'align' => $align,
