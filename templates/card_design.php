@@ -77,7 +77,7 @@ foreach ($stations as $item) {
     <?php endif; ?>
 
     <section class="panel card">
-      <h2><?= $h($tr('design.available')) ?><?= $station ? $h($tr('design.available_for')) . '<span class="callsign">' . $h($station['callsign'] ?? '') . '</span>' : '' ?></h2>
+      <h2><?= $station ? $h($tr('design.available_for')) . '<span class="callsign">' . $h($station['callsign'] ?? '') . '</span>' : $h($tr('design.available')) ?></h2>
       <p class="muted"><?= $h($tr('design.intro')) ?></p>
       <?php if ($designs === []): ?>
       <p><?= $h($tr('design.none')) ?><?= $isAdmin ? $h($tr('design.none_admin')) : '' ?>.</p>

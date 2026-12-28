@@ -572,15 +572,17 @@ final class Harness
 
     public function __construct(array $qso, bool $supported = true, ?callable $qrz = null, ?callable $hamqth = null, int $minPasswordLength = 8)
     {
+        $dataDir = tempDir();
         $config = new Config(
             wavelogUrl: 'https://wavelog.test',
             wavelogToken: 'wl2_test',
             publicBaseUrl: 'http://testserver',
             smtpHost: 'smtp.test',
             smtpFrom: 'qsl@example.org',
-            dataDir: tempDir(),
+            dataDir: $dataDir,
             defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
             minPasswordLength: $minPasswordLength,
+            cardsDir: $dataDir . '/karten',
         );
         $this->fake = new FakeWavelog(qsos: [$qso], supported: $supported);
         $qrz ??= function (string $call) {
@@ -594,7 +596,7 @@ final class Harness
         $mailer = new SmtpMailer($config, function (array $message) {
             $this->sent[] = $message;
         });
-        $store = new Store($config->dataDir);
+        $store = new Store($config->dataDir, $config->cardsDir);
         $themeHttp = new class implements HttpClient {
             public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
             {
@@ -2454,6 +2456,7 @@ $pageConfig = new Config(
     smtpFrom: 'qsl@example.org',
     dataDir: $pageDir,
     defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    cardsDir: $pageDir . '/karten',
 );
 $manyQsos = [];
 for ($i = 1; $i <= 25; $i++) {
@@ -5613,6 +5616,61 @@ check(
     && str_contains($lockedStore->designFilePath($lockedUpload), '/designs/blanko/')
     && is_file($lockedStore->designFilePath($lockedUpload)),
     'Ist der Kartenordner nicht beschreibbar, bleiben neue Uploads unter data und mitgelieferte Dateien lesbar'
+);
+
+$designHeading = static function (string $html): string {
+    if (!preg_match_all('/<h2>(.*?)<\/h2>/s', $html, $matches)) {
+        return '';
+    }
+    foreach ($matches[1] as $inner) {
+        $text = trim(html_entity_decode(strip_tags($inner), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        if (str_contains($text, 'Kartendesigns') || str_contains($text, 'card designs')) {
+            return $text;
+        }
+    }
+    return '';
+};
+$headingDir = tempDir();
+$headingMake = static function (string $language, bool $withStation) use ($headingDir): Application {
+    $dataDir = $headingDir . '/' . $language . '-' . ($withStation ? 'station' : 'ohne') . '-' . bin2hex(random_bytes(3));
+    mkdir($dataDir, 0775, true);
+    $config = new Config(
+        wavelogUrl: $withStation ? 'https://wavelog.test' : '',
+        wavelogToken: $withStation ? 'wl2_test' : '',
+        publicBaseUrl: 'https://qsl.example.org',
+        dataDir: $dataDir,
+        defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+        language: $language,
+        cardsDir: $dataDir . '/karten',
+    );
+    return $withStation
+        ? new Application($config, new FakeWavelog(qsos: [sampleQso()]))
+        : new Application($config);
+};
+$headingDeStation = $headingMake('de', true)->handle('GET', '/kartendesign', ['station_id' => '1']);
+$headingEnStation = $headingMake('en', true)->handle('GET', '/kartendesign', ['station_id' => '1']);
+$headingDePlain = $headingMake('de', false)->handle('GET', '/kartendesign');
+$headingEnPlain = $headingMake('en', false)->handle('GET', '/kartendesign');
+$headingDeText = $designHeading($headingDeStation->body);
+$headingEnText = $designHeading($headingEnStation->body);
+$headingDePlainText = $designHeading($headingDePlain->body);
+$headingEnPlainText = $designHeading($headingEnPlain->body);
+check(
+    $headingDeStation->status === 200
+    && $headingDeText === 'Verfügbare Kartendesigns für DO4XY'
+    && substr_count($headingDeText, 'Verfügbare Kartendesigns') === 1
+    && !str_contains($headingDeStation->body, 'Verfügbare KartendesignsVerfügbare Kartendesigns')
+    && $headingEnStation->status === 200
+    && $headingEnText === 'Available card designs for DO4XY'
+    && substr_count($headingEnText, 'Available card designs') === 1
+    && !str_contains($headingEnStation->body, 'Available card designsAvailable card designs')
+    && $headingDePlain->status === 200
+    && $headingDePlainText === 'Verfügbare Kartendesigns'
+    && !str_contains($headingDePlainText, ' für ')
+    && $headingEnPlain->status === 200
+    && $headingEnPlainText === 'Available card designs'
+    && !str_contains($headingEnPlainText, ' for '),
+    'Kartendesign-Überschrift steht nur einmal, mit Stationsnamen und ohne'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
