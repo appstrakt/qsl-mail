@@ -142,7 +142,8 @@ final class Application
             || $path === '/logo'
             || $path === '/app-logo'
             || $path === '/static/app.css'
-            || preg_match('#^/static/flags/[a-z0-9-]{2,8}\.svg$#', $path) === 1;
+            || preg_match('#^/static/flags/[a-z0-9-]{2,8}\.svg$#', $path) === 1
+            || preg_match('#^/static/fonts/JetBrainsMono-(?:Regular|Bold)\.ttf$#', $path) === 1;
     }
 
     private function route(
@@ -260,7 +261,7 @@ final class Application
                 $js = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/kartendesigner.js');
                 return Response::bytes($js, 'text/javascript; charset=UTF-8');
             }
-            if ($method === 'GET' && preg_match('#^/static/fonts/(DejaVu(?:Sans|Serif|SansMono)(?:-Bold)?\.ttf)$#', $path, $match)) {
+            if ($method === 'GET' && preg_match('#^/static/fonts/((?:DejaVu(?:Sans|Serif|SansMono)(?:-Bold)?|JetBrainsMono-(?:Regular|Bold))\.ttf)$#', $path, $match)) {
                 return $this->showFont($match[1]);
             }
         } catch (WavelogError $exc) {

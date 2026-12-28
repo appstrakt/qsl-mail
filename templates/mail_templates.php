@@ -143,7 +143,7 @@ foreach ($variables as $item) {
             <a class="button secondary" href="<?= $h($basePath) ?>/bestaetigen/vorschau<?= $h($stationQuery) ?>" target="_blank" rel="noopener">Bestätigungsseite ansehen</a>
           </div>
           <p class="muted" style="margin-top:0">
-            Beispiel-QSO: <strong><?= $h($sampleVariables['{{rufzeichen}}'] ?? 'DL1SEP') ?></strong>
+            Beispiel-QSO: <strong class="callsign"><?= $h($sampleVariables['{{rufzeichen}}'] ?? 'DL1SEP') ?></strong>
             (<?= $h($sampleVariables['{{name}}'] ?? 'Thomas Sachs') ?>) ·
             <?= $h($sampleVariables['{{datum}}'] ?? '') ?> <?= $h($sampleVariables['{{zeit}}'] ?? '') ?> UTC ·
             <?= $h($sampleVariables['{{band}}'] ?? '') ?> MHz · <?= $h($sampleVariables['{{mode}}'] ?? '') ?> ·

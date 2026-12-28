@@ -28,7 +28,7 @@ $cardUrl = $basePath . '/vorschau/' . (int) ($qso['id'] ?? 0) . '/karte?station_
         </a>
         <div>
           <h1>QSL-Vorschau</h1>
-          <p><?= $h($station['callsign'] ?? '') ?> &middot; <?= $h($fields['to_radio'] ?? '') ?></p>
+          <p><span class="callsign"><?= $h($station['callsign'] ?? '') ?></span> &middot; <span class="callsign"><?= $h($fields['to_radio'] ?? '') ?></span></p>
         </div>
       </div>
     </div>
@@ -36,7 +36,7 @@ $cardUrl = $basePath . '/vorschau/' . (int) ($qso['id'] ?? 0) . '/karte?station_
   <main class="preview-page">
     <?php qsl_page_help('preview'); ?>
     <section class="panel card">
-      <h2>Karte für <?= $h($fields['to_radio'] ?? '') ?><?= qsl_origin_flag($qso ?? [], $assetBase) ?></h2>
+      <h2>Karte für <span class="callsign"><?= $h($fields['to_radio'] ?? '') ?></span><?= qsl_origin_flag($qso ?? [], $assetBase) ?></h2>
       <?php if (($fields['first_name'] ?? '') !== '' || ($fields['last_name'] ?? '') !== ''): ?>
       <p class="muted">
         <?php if (($fields['first_name'] ?? '') !== ''): ?>Vorname: <?= $h($fields['first_name']) ?><?php endif; ?>

@@ -114,7 +114,7 @@ $eventLabels = [
 <?php foreach ($users as $user): ?>
 <?php $isSelf = $me !== null && (string) $user['id'] === $me->ref; ?>
               <tr>
-                <td class="nowrap"><strong><?= $h($user['username']) ?></strong><?= $isSelf ? ' <span class="muted">(eigenes Konto)</span>' : '' ?></td>
+                <td class="nowrap"><strong class="username"><?= $h($user['username']) ?></strong><?= $isSelf ? ' <span class="muted">(eigenes Konto)</span>' : '' ?></td>
                 <td class="nowrap"><?= $h(\QslMail\AuthUser::roleLabel($user['role'])) ?></td>
                 <td class="nowrap">
                   <?= $user['active'] ? 'Aktiv' : 'Deaktiviert' ?>
@@ -170,7 +170,7 @@ $eventLabels = [
         <form method="post" action="<?= $h($basePath) ?>/benutzer/anlegen" class="user-form-grid">
           <?= $csrfField ?? '' ?>
           <label>Benutzername
-            <input type="text" name="username" class="text-input" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}" required>
+            <input type="text" name="username" class="text-input username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}" required>
           </label>
           <label>Rolle <?= qsl_help_tip('role') ?>
             <select name="role">
@@ -212,7 +212,7 @@ $eventLabels = [
               <tr>
                 <td class="nowrap"><?= $h($entry['created_at_utc']) ?></td>
                 <td class="nowrap"><?= $h($eventLabels[$entry['event']] ?? $entry['event']) ?></td>
-                <td class="nowrap"><?= $h($entry['username']) ?></td>
+                <td class="nowrap username"><?= $h($entry['username']) ?></td>
                 <td><?= $h($entry['detail']) ?></td>
               </tr>
 <?php endforeach; ?>

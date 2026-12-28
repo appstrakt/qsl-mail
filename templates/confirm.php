@@ -22,7 +22,7 @@ $formAction = isset($form_action) && is_string($form_action) && $form_action !==
     : ($basePath . '/bestaetigen/' . ($record['token'] ?? '') . '?lang=' . rawurlencode($lang));
 require __DIR__ . '/_help.php';
 $cardForHtml = !empty($record)
-    ? str_replace('%s', '<strong>' . $h($record['callsign']) . '</strong>', $h($t['card_for']))
+    ? str_replace('%s', '<strong class="callsign">' . $h($record['callsign']) . '</strong>', $h($t['card_for']))
     : '';
 ?>
 <!DOCTYPE html>

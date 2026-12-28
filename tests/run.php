@@ -1594,7 +1594,7 @@ $confirmPrevApp = new Application($confirmPrevConfig, $confirmPrevFake);
 $confirmPrevResp = $confirmPrevApp->handle('GET', '/bestaetigen/vorschau', ['station_id' => '1']);
 check(
     $confirmPrevResp->status === 200
-    && str_contains($confirmPrevResp->body, 'Karte für <strong>DL1SEP</strong>')
+    && str_contains($confirmPrevResp->body, 'Karte für <strong class="callsign">DL1SEP</strong>')
     && str_contains($confirmPrevResp->body, '/bestaetigen/vorschau/karte')
     && str_contains($confirmPrevResp->body, 'Empfang bestätigen')
     && str_contains($confirmPrevResp->body, 'nur lesend')
@@ -1686,7 +1686,7 @@ $i18nPrevUk = $confirmPrevApp->handle('GET', '/bestaetigen/vorschau', ['station_
 check(
     str_contains($i18nPrevUk->body, '<html lang="uk" dir="ltr">')
     && str_contains($i18nPrevUk->body, 'Підтвердити отримання QSL')
-    && str_contains($i18nPrevUk->body, 'Картка для <strong>DL1SEP</strong>.')
+    && str_contains($i18nPrevUk->body, 'Картка для <strong class="callsign">DL1SEP</strong>.')
     && str_contains($i18nPrevUk->body, 'navigator.languages'),
     'Bestätigungs-Vorschau erkennt Ukrainisch aus Accept-Language'
 );
@@ -1695,7 +1695,7 @@ $i18nPrevTr = $confirmPrevApp->handle('GET', '/bestaetigen/vorschau', ['station_
 check(
     str_contains($i18nPrevTr->body, '<html lang="tr" dir="ltr">')
     && str_contains($i18nPrevTr->body, 'QSL alımını onayla')
-    && str_contains($i18nPrevTr->body, '<strong>DL1SEP</strong> için kart.')
+    && str_contains($i18nPrevTr->body, '<strong class="callsign">DL1SEP</strong> için kart.')
     && !str_contains($i18nPrevTr->body, 'navigator.languages'),
     'Manuelle Wahl ?lang=tr hat Vorrang und wird nicht durch Browser-Erkennung überschrieben'
 );
@@ -1743,7 +1743,7 @@ $i18nRealGet = $i18nSendApp->handle('GET', '/bestaetigen/' . $i18nToken, ['lang'
 check(
     str_contains($i18nRealGet->body, '<html lang="zh-Hans" dir="ltr">')
     && str_contains($i18nRealGet->body, '确认收到 QSL 卡片')
-    && str_contains($i18nRealGet->body, '发给 <strong>DL1SEP</strong> 的卡片。')
+    && str_contains($i18nRealGet->body, '发给 <strong class="callsign">DL1SEP</strong> 的卡片。')
     && str_contains($i18nRealGet->body, 'action="/bestaetigen/' . $i18nToken . '?lang=zh"'),
     'Echte Bestätigungsseite zeigt Mandarin und behält lang-Query im Formular'
 );
@@ -3287,7 +3287,7 @@ $adminHome = $authApp->handle('GET', '/', [], [], [], null, $adminCookies);
 $adminCsrf = csrfFrom($adminHome->body);
 check(
     $adminHome->status === 200 && str_contains($adminHome->body, 'DL1ABC')
-    && str_contains($adminHome->body, 'Abmelden (Admin)') && str_contains($adminHome->body, '/benutzer')
+    && str_contains($adminHome->body, 'Abmelden (<span class="username">Admin</span>)') && str_contains($adminHome->body, '/benutzer')
     && str_contains($adminHome->body, '/konto') && $adminCsrf === ($sessionRow['csrf_token'] ?? null)
     && ($adminHome->headers['Cache-Control'] ?? '') === 'no-store' && ($adminHome->headers['X-Frame-Options'] ?? '') === 'DENY',
     'Angemeldet: Übersicht mit Abmelden, Benutzer und Konto im Menü, nicht cachebar'
@@ -3660,7 +3660,7 @@ check(
     && ($wlOpShortPw->headers['Location'] ?? '') === '/konto?fehler=passwortregel'
     && ($wlOpSetPw->headers['Location'] ?? '') === '/konto?hinweis=passwort-festgelegt'
     && $wlApp->store->getWavelogUser(12)['has_password'] === true && $wlApp->store->getWavelogUser(12)['must_set_password'] === false
-    && $wlOpHome->status === 200 && str_contains($wlOpHome->body, 'Abmelden (DL1ABC)') && !str_contains($wlOpHome->body, 'href="/benutzer')
+    && $wlOpHome->status === 200 && str_contains($wlOpHome->body, 'Abmelden (<span class="username">DL1ABC</span>)') && !str_contains($wlOpHome->body, 'href="/benutzer')
     && $wlOpUsers->status === 403
     && $wlOpAccount->status === 200 && str_contains($wlOpAccount->body, 'name="current_password"')
     && str_contains($wlOpAccount->body, 'hinterlegt') && str_contains($wlOpAccount->body, '…' . substr($opToken, -4))
@@ -4631,11 +4631,11 @@ check(
     'Zwei neue Benutzer bekommen je die Standardkarte ihrer eigenen Wavelog-Station (eigener Ordner data/designs/<konto>/), das Altkonto behält die DO4XY-Karte'
 );
 check(
-    str_contains($cardNeuPage->body, 'Verfügbare Kartendesigns für DL5NEU')
+    str_contains($cardNeuPage->body, 'Verfügbare Kartendesigns für <span class="callsign">DL5NEU</span>')
     && str_contains($cardNeuPage->body, '<strong class="design-name">Standardkarte DL5NEU</strong>')
     && str_contains($cardNeuPage->body, 'Standardkarte aus dem Wavelog-Stationsprofil')
     && !str_contains($cardNeuPage->body, 'DO4XY-Karte') && !str_contains($cardNeuPage->body, 'DL6ZWO')
-    && str_contains($cardZweiPage->body, 'Verfügbare Kartendesigns für DL6ZWO') && !str_contains($cardZweiPage->body, 'DL5NEU')
+    && str_contains($cardZweiPage->body, 'Verfügbare Kartendesigns für <span class="callsign">DL6ZWO</span>') && !str_contains($cardZweiPage->body, 'DL5NEU')
     && str_contains($cardThomasPage->body, '<strong class="design-name">DO4XY-Karte (bisherige Vorgabe)</strong>')
     && str_contains($cardThomasPage->body, 'Zuletzt für DO4XY genutzt'),
     'Kartendesign-Seite nennt je Benutzer die eigene Station und woher die Vorgabe kommt'
@@ -5127,6 +5127,27 @@ check(
     && !preg_match('/\.page-help \{[^}]*background: var\(--qsl-surface\);/', $helpCss)
     && !preg_match('/\.help-tip-text \{[^}]*background: var\(--qsl-surface\);/', $helpCss),
     'Seitenhilfe und Kontexthilfe nutzen Hintergrund und Textfarbe des aktiven Themes'
+);
+
+$slashCss = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css');
+$slashFont = $app->handle('GET', '/static/fonts/JetBrainsMono-Bold.ttf');
+$slashOverview = $app->handle('GET', '/');
+check(
+    str_contains($slashCss, 'font-family: "QSL Callsign"')
+    && str_contains($slashCss, 'fonts/JetBrainsMono-Regular.ttf')
+    && str_contains($slashCss, 'fonts/JetBrainsMono-Bold.ttf')
+    && str_contains($slashCss, 'font-variant-numeric: slashed-zero')
+    && !str_contains($slashCss, 'https://')
+    && $slashFont->status === 200
+    && ($slashFont->headers['Content-Type'] ?? '') === 'font/ttf'
+    && str_starts_with($slashFont->body, "\x00\x01\x00\x00")
+    && str_contains($slashOverview->body, '<strong class="callsign">DL1ABC</strong>')
+    && str_contains($slashOverview->body, 'class="callsign-field"')
+    && str_contains($helpOverview, 'durchgestrichene Null')
+    && str_contains($handbookMd, 'durchgestrichene Null')
+    && str_contains($handbookPage->body, 'durchgestrichene Null')
+    && is_file(QSLMAIL_ROOT . '/assets/fonts/LICENSE-JetBrainsMono.txt'),
+    'Rufzeichen nutzen eine lokale Schrift mit durchgestrichener Null, die gespeicherte Schreibweise bleibt gleich'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

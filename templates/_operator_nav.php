@@ -69,7 +69,7 @@ $navLast = array_key_last($navItems);
                 <li>
                   <form class="nav-logout-form" method="post" action="<?= $h($basePath) ?>/abmelden">
                     <?= $csrfField ?? '' ?>
-                    <button type="submit" class="dropdown-item"><svg class="nav-icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M1.5 1.5h7v2H3.5v9h5v2h-7zm9.25 2.75L14.5 8l-3.75 3.75-1.4-1.4L10.7 9H5.5V7h5.2L9.35 5.65z"/></svg> Abmelden (<?= $h($navUser->username) ?>)</button>
+                    <button type="submit" class="dropdown-item"><svg class="nav-icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M1.5 1.5h7v2H3.5v9h5v2h-7zm9.25 2.75L14.5 8l-3.75 3.75-1.4-1.4L10.7 9H5.5V7h5.2L9.35 5.65z"/></svg> Abmelden (<span class="username"><?= $h($navUser->username) ?></span>)</button>
                   </form>
                 </li>
 <?php endif; ?>

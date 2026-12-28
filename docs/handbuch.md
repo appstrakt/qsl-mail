@@ -46,6 +46,8 @@ Im Modus `wavelog` dient der persönliche Token bei der ersten Anmeldung, bei ve
 
 Auf der **Übersicht** das Stationsprofil wählen. Die Liste zeigt die QSOs dieser Station. Hinter dem Rufzeichen steht die Flagge des Herkunftslands, wenn Wavelog DXCC oder Land zum QSO liefert. Darüberfahren, Fokussieren oder Antippen zeigt den deutschen Landesnamen. Fehlt das Land, bleibt die Stelle leer. Dieselbe Flagge steht bei **Erhaltene Karten**, im **Protokoll** und in der **Vorschau**, sobald die gespeicherten QSO-Daten das Land enthalten. Eine Adresse kommt aus dem QSO, sonst von QRZ und danach von HamQTH. Nur Zeilen mit E-Mail lassen sich zum Versand auswählen.
 
+Rufzeichen und Benutzername zeigen die 0 als durchgestrichene Null. Das gilt nur für die Anzeige auf Übersicht, Erhaltene Karten, Protokoll, Vorschau, Bestätigung, Konto, Benutzer und im Menü. Gespeichert und gesucht wird die normale Ziffer 0. Datum, Frequenz und RST bleiben unverändert.
+
 PSE QSL, TNX QSL und der Kommentar werden beim Ändern gespeichert und auf die Karte gedruckt. Die **Vorschau** zeigt die Karte des einzelnen QSOs.
 
 Vor dem Senden genau ein Kartendesign wählen und die Bestätigung anhaken. Ohne beides wird nichts versendet. Die Wahl gilt für alle Karten dieses Laufs. Optional eine E-Mail-Vorlage wählen.

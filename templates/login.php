@@ -48,7 +48,7 @@ require __DIR__ . '/_help.php';
           <input type="hidden" name="csrf_token" value="<?= $h($login_csrf ?? '') ?>">
           <input type="hidden" name="weiter" value="<?= $h($weiter ?? '/') ?>">
           <label><?= $wavelogLogin ? 'Rufzeichen (Wavelog-Konto)' : 'Benutzername' ?>
-            <input type="text" name="username" class="text-input" value="<?= $h($username ?? '') ?>" autocomplete="username" autocapitalize="<?= $wavelogLogin ? 'characters' : 'none' ?>" spellcheck="false" maxlength="64" required autofocus>
+            <input type="text" name="username" class="text-input username" value="<?= $h($username ?? '') ?>" autocomplete="username" autocapitalize="<?= $wavelogLogin ? 'characters' : 'none' ?>" spellcheck="false" maxlength="64" required autofocus>
           </label>
           <label><?= $wavelogLogin ? 'Passwort oder Wavelog-API-Token' : 'Passwort' ?><?php if ($wavelogLogin): ?> <?= qsl_help_tip('login_secret') ?><?php endif; ?>
             <input type="password" name="password" class="text-input" autocomplete="current-password" maxlength="1024"<?= $wavelogLogin ? ' placeholder="Passwort oder wl2_…"' : '' ?> required>

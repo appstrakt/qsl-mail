@@ -53,7 +53,7 @@ foreach ($stations as $item) {
     <section class="panel card">
       <form method="get" action="<?= $h($basePath) ?>/kartendesign" class="row">
         <label>Stationsprofil <?= qsl_help_tip('station') ?>
-          <select name="station_id" onchange="this.form.submit()">
+          <select name="station_id" class="callsign-field" onchange="this.form.submit()">
             <?php foreach ($stations as $item): ?>
             <option value="<?= $h($item['id']) ?>" <?= ($station && (int) $item['id'] === (int) $station['id']) ? 'selected' : '' ?>>
               <?= $h($item['callsign'] ?? '') ?> · <?= $h($item['name'] ?? '') ?><?php if (!empty($item['city'])): ?> · <?= $h($item['city']) ?><?php endif; ?>
@@ -73,7 +73,7 @@ foreach ($stations as $item) {
     <?php endif; ?>
 
     <section class="panel card">
-      <h2>Verfügbare Kartendesigns<?= $station ? ' für ' . $h($station['callsign'] ?? '') : '' ?></h2>
+      <h2>Verfügbare Kartendesigns<?= $station ? ' für <span class="callsign">' . $h($station['callsign'] ?? '') . '</span>' : '' ?></h2>
       <p class="muted">
         Vor jedem Versandlauf wird auf der Übersicht genau eines dieser Designs gewählt und bestätigt; es gilt für alle Karten des Laufs.
         Format: DIN A6, 148 × 105 mm quer (105 × 148 mm hoch möglich). Uploads werden auf das A6-Seitenverhältnis geprüft und auf 150 dpi skaliert.

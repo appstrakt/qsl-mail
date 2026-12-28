@@ -39,7 +39,7 @@ require __DIR__ . '/_help.php';
     <section class="panel card">
       <form method="get" action="<?= $h($basePath) ?>/" class="row">
         <label>Stationsprofil <?= qsl_help_tip('station') ?>
-          <select name="station_id" onchange="this.form.submit()">
+          <select name="station_id" class="callsign-field" onchange="this.form.submit()">
             <?php foreach ($stations as $item): ?>
             <option value="<?= $h($item['id']) ?>" <?= ($station && (int) $item['id'] === (int) $station['id']) ? 'selected' : '' ?>>
               <?= $h($item['callsign'] ?? '') ?> · <?= $h($item['name'] ?? '') ?><?php if (!empty($item['city'])): ?> · <?= $h($item['city']) ?><?php endif; ?>

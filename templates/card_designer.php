@@ -93,7 +93,7 @@ $config = [
         Design: <strong><?= $h($design['name']) ?></strong>
         · <?= $isPortrait ? 'DIN A6 hoch, 105 × 148 mm' : 'DIN A6 quer, 148 × 105 mm' ?>, 150 dpi
         <?php if ($qso !== null): ?>
-        · Vorschau mit <?= $h(strtoupper((string) ($qso['call'] ?? ''))) ?>
+        · Vorschau mit <span class="callsign"><?= $h(strtoupper((string) ($qso['call'] ?? ''))) ?></span>
         <?php else: ?>
         · Ohne QSO zeigt die Karte nur freie Texte, bis ein QSO geladen ist
         <?php endif; ?>

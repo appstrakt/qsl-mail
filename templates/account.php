@@ -45,7 +45,7 @@ require __DIR__ . '/_help.php';
       <section class="panel card">
         <h2>Konto</h2>
 <?php if ($user !== null): ?>
-        <p>Angemeldet als <strong><?= $h($user->username) ?></strong> · <?= $h(\QslMail\AuthUser::roleLabel($user->role)) ?></p>
+        <p>Angemeldet als <strong class="username"><?= $h($user->username) ?></strong> · <?= $h(\QslMail\AuthUser::roleLabel($user->role)) ?></p>
 <?php endif; ?>
         <p class="muted">QSOs, gesendete und erhaltene Karten, Kartendesigns, E-Mail-Vorlagen, Filter und Protokoll dieses Kontos sieht nur dieses Konto.</p>
       </section>

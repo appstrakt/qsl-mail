@@ -1,4 +1,18 @@
 /* Follows active Wavelog theme via Bootstrap/overrides CSS variables; hardcoded values act only as offline fallback. */
+@font-face {
+  font-family: "QSL Callsign";
+  src: url("fonts/JetBrainsMono-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "QSL Callsign";
+  src: url("fonts/JetBrainsMono-Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
 :root {
   --qsl-bg: var(--bs-body-bg, #222222);
   --qsl-surface: var(--bs-card-bg, #303030);
@@ -530,12 +544,21 @@ tbody tr:hover { background-color: rgba(128, 128, 128, 0.11); }
 .table-wrap { overflow-x: auto; }
 .nowrap { white-space: nowrap; }
 
-.callsign {
-  font-family: var(--qsl-font-mono);
+.callsign,
+.username,
+.callsign-field {
+  font-family: "QSL Callsign", var(--qsl-font-mono);
   font-variant-numeric: slashed-zero;
+}
+.callsign {
   font-weight: 700;
   display: block;
   color: var(--qsl-text);
+}
+p .callsign,
+h2 .callsign,
+.username {
+  display: inline;
 }
 
 .callsign-line {

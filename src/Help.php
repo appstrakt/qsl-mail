@@ -89,6 +89,7 @@ final class Help
                 'title' => 'Versand',
                 'paragraphs' => [
                     'Auf der Übersicht das Stationsprofil wählen. Die Liste zeigt die QSOs dieser Station. Hinter dem Rufzeichen steht die Flagge des Herkunftslands, wenn Wavelog DXCC oder Land zum QSO liefert. Darüberfahren, Fokussieren oder Antippen zeigt den deutschen Landesnamen. Fehlt das Land, bleibt die Stelle leer. Eine Adresse kommt aus dem QSO, sonst von QRZ und danach von HamQTH. Nur Zeilen mit E-Mail lassen sich zum Versand auswählen.',
+                    'Rufzeichen und Benutzername zeigen die 0 als durchgestrichene Null. Das gilt nur für die Anzeige. Gespeichert und gesucht wird die normale Ziffer 0. Datum, Frequenz und RST bleiben unverändert.',
                     'PSE QSL, TNX QSL und der Kommentar werden beim Ändern gespeichert und auf die Karte gedruckt. Die Vorschau zeigt die Karte des einzelnen QSOs.',
                     'Vor dem Senden genau ein Kartendesign wählen und die Bestätigung anhaken. Ohne beides wird nichts versendet. Die Wahl gilt für alle Karten dieses Laufs. Optional eine E-Mail-Vorlage wählen.',
                     'Nach erfolgreichem Versand setzt qsl-mail in Wavelog den Papier-QSL-Status. Bei nur PSE QSL ohne TNX QSL wird qsl_sent auf R gesetzt, sonst auf Y mit Versandweg E-Mail und dem heutigen Datum.',
@@ -166,6 +167,7 @@ final class Help
                     'Bestätigung und Upload: zeigen, ob die Gegenstation den Empfang bestätigt und eine eigene Karte hochgeladen hat.',
                     'Vorschau: öffnet die Karte dieses QSOs mit dem gerade gewählten Design.',
                     'Flagge hinter dem Rufzeichen: zeigt das Herkunftsland aus den QSO-Daten von Wavelog. Darüberfahren, Fokussieren oder Antippen nennt den deutschen Landesnamen. Fehlt das Land, erscheint keine Flagge.',
+                    'Rufzeichen zeigen die 0 als durchgestrichene Null. Gespeichert und gesucht wird die normale Ziffer 0.',
                     'Kartendesign für diesen Versandlauf: genau ein Design wählen und die Bestätigung setzen. Ohne beides bleibt der Versand gesperrt. Das zuletzt genutzte Design ist vorausgewählt.',
                     'E-Mail-Vorlage: gilt für diesen Versandlauf. Vorlagen bearbeiten führt zur Vorlagenseite.',
                     'Ausgewählte Karten senden: verschickt die angekreuzten QSOs. Kartenfelder speichern sichert Häkchen und Kommentare, ohne zu senden.',
@@ -247,6 +249,7 @@ final class Help
                 'intro' => 'Hier sieht man das eigene Konto und hinterlegt den Wavelog-Token für den QSO-Abruf.',
                 'items' => [
                     'Angemeldet als: zeigt Name und Rolle. QSOs, Karten, Designs, Vorlagen, Filter und Protokoll dieses Kontos sieht nur dieses Konto.',
+                    'Im Benutzernamen und im Rufzeichen erscheint die 0 als durchgestrichene Null. Gespeichert bleibt die normale Ziffer 0.',
                     'Passwort ändern: nur wenn qsl-mail das Passwort dieses Kontos verwaltet. Neue Passwörter brauchen die angezeigte Mindestlänge.',
                     'Im Modus Wavelog genügen danach Rufzeichen und dieses Passwort. Bei vergessenem Passwort meldet man sich wieder mit dem Wavelog-Token an.',
                     'Wavelog-API-Token: nötig für QSOs, Stationsprofile und Wavelog-Updates dieses Kontos. Erforderlich sind station:read, qso:read und qso:write. Empfohlen sind lookup:read und confirmation:read.',
@@ -261,6 +264,7 @@ final class Help
                 'intro' => 'Diese Seite ist nur für Administratoren. Was sie zeigt, hängt vom Anmeldemodus ab.',
                 'items' => [
                     'Im Modus eigene Benutzer: Liste mit Rolle, Status und letzter Anmeldung.',
+                    'Benutzername und Rufzeichen zeigen die 0 als durchgestrichene Null. Gespeichert und gesucht wird die normale Ziffer 0.',
                     'Rolle setzen: Administrator darf alles einschließlich Benutzerverwaltung und Blanko-Karten. Betreiber sieht alle Seiten außer der Benutzerverwaltung.',
                     'Deaktivieren sperrt die Anmeldung, ohne das Konto zu löschen. Aktivieren hebt die Sperre auf.',
                     'Passwort zurücksetzen: das Startpasswort persönlich weitergeben. Beim nächsten Anmelden muss ein eigenes Passwort festgelegt werden. Einen E-Mail-Versand für Passwörter gibt es nicht.',
