@@ -167,6 +167,18 @@ final class Application
             if ($method === 'POST' && ($path === '/kartendesign/umbenennen' || $path === '/kartendesign/entfernen')) {
                 return $this->changeDesign($path === '/kartendesign/entfernen', $post);
             }
+            if ($method === 'GET' && $path === '/kartendesigner') {
+                return $this->cardDesignerPage($query);
+            }
+            if ($method === 'GET' && $path === '/kartendesigner/karte') {
+                return $this->cardDesignerPreview($query);
+            }
+            if ($method === 'POST' && $path === '/kartendesigner/speichern') {
+                return $this->saveCardLayout($post);
+            }
+            if ($method === 'POST' && $path === '/kartendesigner/zuruecksetzen') {
+                return $this->clearCardLayout($post);
+            }
             if ($method === 'GET' && preg_match('#^/design/(\d+)$#', $path, $match)) {
                 return $this->showDesign((int) $match[1]);
             }
@@ -233,6 +245,13 @@ final class Application
             if ($method === 'GET' && $path === '/static/app.css') {
                 $css = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css');
                 return Response::bytes($css, 'text/css; charset=UTF-8');
+            }
+            if ($method === 'GET' && $path === '/static/kartendesigner.js') {
+                $js = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/kartendesigner.js');
+                return Response::bytes($js, 'text/javascript; charset=UTF-8');
+            }
+            if ($method === 'GET' && preg_match('#^/static/fonts/(DejaVu(?:Sans|Serif|SansMono)(?:-Bold)?\.ttf)$#', $path, $match)) {
+                return $this->showFont($match[1]);
             }
         } catch (WavelogError $exc) {
             $templates = $this->store->listMailTemplates();
@@ -688,6 +707,169 @@ final class Application
         return Response::bytes(Cards::toPng((string) file_get_contents($design['path'])), 'image/png');
     }
 
+    private function showFont(string $file): Response
+    {
+        $path = QSLMAIL_ROOT . '/assets/fonts/' . $file;
+        if (!is_file($path)) {
+            return new Response(404, '');
+        }
+        return new Response(200, (string) file_get_contents($path), [
+            'Content-Type' => 'font/ttf',
+            'Cache-Control' => 'public, max-age=86400',
+        ]);
+    }
+
+    /** Storage key of the active account's layout: a design id, or the standard card of one station. */
+    private function layoutKey(array $design, int $stationId): string
+    {
+        return ($design['key'] ?? '') === self::STANDARD_DESIGN_KEY
+            ? 'station:' . $stationId
+            : 'd:' . (string) ($design['key'] ?? '');
+    }
+
+    private function layoutFor(array $design, int $stationId): ?array
+    {
+        return $this->store->getLayout($this->layoutKey($design, $stationId));
+    }
+
+    private function cardDesignerPage(array $query): Response
+    {
+        $stationId = (int) ($query['station_id'] ?? 0);
+        $designKey = self::designKey($query['design'] ?? null);
+        $stations = [];
+        $station = null;
+        $loadError = null;
+        try {
+            $client = $this->requireWavelog();
+            $stations = $client->listStations();
+            $client->ensureSupportedVersion($stations);
+            $station = $stations !== [] ? $this->selectStation($stations, $stationId > 0 ? $stationId : null, $client) : null;
+        } catch (WavelogError $exc) {
+            $loadError = $exc->getMessage();
+        }
+        $currentStationId = $station !== null ? (int) $station['id'] : $stationId;
+        if ($designKey === '') {
+            $designKey = $currentStationId > 0 ? ($this->preselectedDesignKey($currentStationId) ?? self::STANDARD_DESIGN_KEY) : '';
+        }
+        $design = $designKey !== '' ? $this->resolveDesign($designKey, $currentStationId, $station) : null;
+        if ($design === null) {
+            return Response::html($this->render('card_designer', [
+                'stations' => $stations,
+                'station' => $station,
+                'design' => null,
+                'layout' => null,
+                'qsos' => [],
+                'qso' => null,
+                'values' => [],
+                'fields' => CardLayout::FIELDS,
+                'fonts' => CardLayout::FONTS,
+                'has_layout' => false,
+                'notice' => null,
+                'error' => $loadError ?? 'Kartendesign nicht gefunden.',
+            ]), $loadError !== null ? 200 : 404);
+        }
+        $qsos = [];
+        $qso = null;
+        try {
+            $client = $this->requireWavelog();
+            $qsos = $client->listQsos($currentStationId);
+            $wanted = (int) ($query['qso_id'] ?? 0);
+            foreach ($qsos as $item) {
+                if ($wanted > 0 && (int) ($item['id'] ?? 0) === $wanted) {
+                    $qso = $item;
+                    break;
+                }
+            }
+            if ($qso === null && $qsos !== []) {
+                $qso = $qsos[0];
+            }
+            if ($qso !== null) {
+                $qso = $client->getQso((int) $qso['id']);
+            }
+        } catch (WavelogError $exc) {
+            $loadError = $exc->getMessage();
+        }
+        $values = [];
+        if ($qso !== null && $station !== null) {
+            $values = CardLayout::values($this->cardFieldsFor($qso, $station), $qso);
+        }
+        $layout = $this->layoutFor($design, $currentStationId);
+        return Response::html($this->render('card_designer', [
+            'stations' => $stations,
+            'station' => $station,
+            'design' => $design,
+            'design_portrait' => Cards::isPortrait($design['path']),
+            'layout' => $layout ?? ['elements' => []],
+            'has_layout' => $layout !== null,
+            'qsos' => array_slice($qsos, 0, 40),
+            'qso' => $qso,
+            'values' => $values,
+            'fields' => CardLayout::FIELDS,
+            'fonts' => CardLayout::FONTS,
+            'notice' => isset($query['notice']) ? (string) $query['notice'] : null,
+            'error' => $loadError ?? (isset($query['error']) ? (string) $query['error'] : null),
+        ]));
+    }
+
+    private function cardDesignerPreview(array $query): Response
+    {
+        $stationId = (int) ($query['station_id'] ?? 0);
+        try {
+            $client = $this->requireWavelog();
+            $station = $client->getStation($stationId);
+            $design = $this->resolveDesign(self::designKey($query['design'] ?? null), $stationId, $station);
+            if ($design === null) {
+                return new Response(404, 'Kartendesign nicht gefunden', ['Content-Type' => 'text/plain; charset=UTF-8']);
+            }
+            $qsoId = (int) ($query['qso_id'] ?? 0);
+            $qso = $qsoId > 0 ? $client->getQso($qsoId) : null;
+            if ($qso === null) {
+                return new Response(404, 'QSO nicht gefunden', ['Content-Type' => 'text/plain; charset=UTF-8']);
+            }
+            $png = Cards::render($design['path'], $this->cardFieldsFor($qso, $station), $this->layoutFor($design, $stationId), $qso);
+        } catch (WavelogError $exc) {
+            return new Response(502, $exc->getMessage(), ['Content-Type' => 'text/plain; charset=UTF-8']);
+        }
+        return new Response(200, $png, ['Content-Type' => 'image/png', 'Cache-Control' => 'no-store']);
+    }
+
+    private function saveCardLayout(array $post): Response
+    {
+        $stationId = (int) ($post['station_id'] ?? 0);
+        $designKey = self::designKey($post['design'] ?? null);
+        $design = $this->resolveDesign($designKey, $stationId);
+        $back = '/kartendesigner?station_id=' . $stationId . '&design=' . rawurlencode($designKey);
+        if ($design === null) {
+            return Response::redirect($this->localUrl($back . '&error=' . rawurlencode('Kartendesign nicht gefunden.')));
+        }
+        try {
+            $layout = CardLayout::normalize((string) ($post['layout'] ?? ''));
+            if ($layout['elements'] === []) {
+                throw new \InvalidArgumentException('Mindestens ein Feld oder ein freier Text muss auf der Karte stehen.');
+            }
+            $this->store->saveLayout($this->layoutKey($design, $stationId), $layout);
+        } catch (\InvalidArgumentException $exc) {
+            return Response::redirect($this->localUrl($back . '&error=' . rawurlencode($exc->getMessage())));
+        }
+        $note = ($design['kind'] ?? '') === 'blank'
+            ? 'Layout für „' . $design['name'] . '“ gespeichert. Die Blanko-Karte selbst bleibt unverändert.'
+            : 'Layout für „' . $design['name'] . '“ gespeichert.';
+        return Response::redirect($this->localUrl($back . '&notice=' . rawurlencode($note)));
+    }
+
+    private function clearCardLayout(array $post): Response
+    {
+        $stationId = (int) ($post['station_id'] ?? 0);
+        $designKey = self::designKey($post['design'] ?? null);
+        $design = $this->resolveDesign($designKey, $stationId);
+        $back = '/kartendesigner?station_id=' . $stationId . '&design=' . rawurlencode($designKey);
+        if ($design === null) {
+            return Response::redirect($this->localUrl($back . '&error=' . rawurlencode('Kartendesign nicht gefunden.')));
+        }
+        $this->store->clearLayout($this->layoutKey($design, $stationId));
+        return Response::redirect($this->localUrl($back . '&notice=' . rawurlencode('Layout entfernt. Die Karte wird wieder wie bisher beschriftet.')));
+    }
+
     private function showLogo(string $file): Response
     {
         $path = QSLMAIL_ROOT . '/assets/' . $file;
@@ -735,7 +917,7 @@ final class Application
             return new Response(404, 'Kartendesign nicht gefunden', ['Content-Type' => 'text/plain; charset=UTF-8']);
         }
         $qso = $client->getQso($qsoId);
-        $png = Cards::render($design['path'], $this->cardFieldsFor($qso, $station));
+        $png = Cards::render($design['path'], $this->cardFieldsFor($qso, $station), $this->layoutFor($design, $stationId), $qso);
         return new Response(200, $png, [
             'Content-Type' => 'image/png',
             'Cache-Control' => 'no-store',
@@ -795,8 +977,9 @@ final class Application
         $failed = [];
         $template = $this->resolveSendTemplate($post);
         $runId = $this->store->startRun($stationId, $design['design_id'], $design['name']);
+        $layout = $this->layoutFor($design, $stationId);
         try {
-            [$sent, $skipped, $failed] = $this->sendRun($client, $station, $stationId, $selected, $template, $design, $designBytes, $runId);
+            [$sent, $skipped, $failed] = $this->sendRun($client, $station, $stationId, $selected, $template, $design, $designBytes, $runId, $layout);
         } finally {
             $this->store->finishRun($runId);
         }
@@ -828,6 +1011,7 @@ final class Application
         array $design,
         string $designBytes,
         int $runId,
+        ?array $layout = null,
     ): array {
         $sent = 0;
         $skipped = [];
@@ -845,7 +1029,7 @@ final class Application
                 }
                 $contact = $this->resolveContactNames($qso, true, null);
                 $fields = $this->cardFieldsFor($qso, $station, $contact);
-                $png = Cards::renderBytes($designBytes, $fields);
+                $png = Cards::renderBytes($designBytes, $fields, $layout, $qso);
                 $record = $this->store->createSend(
                     (int) $qso['id'],
                     $stationId,
@@ -978,7 +1162,9 @@ final class Application
         $effectiveStationId = $station !== null ? (int) ($station['id'] ?? $stationId) : $stationId;
         $sampleFields = MailTemplates::sampleFields($station);
         $designPath = $this->designPathFor($effectiveStationId, $station);
-        $png = Cards::render($designPath, $sampleFields);
+        $designKey = $this->preselectedDesignKey($effectiveStationId) ?? self::STANDARD_DESIGN_KEY;
+        $design = $this->resolveDesign($designKey, $effectiveStationId, $station);
+        $png = Cards::render($designPath, $sampleFields, $design !== null ? $this->layoutFor($design, $effectiveStationId) : null);
         return new Response(200, $png, [
             'Content-Type' => 'image/png',
             'Cache-Control' => 'no-store',

@@ -75,7 +75,7 @@ foreach ($stations as $item) {
       <p class="muted">
         Vor jedem Versandlauf wird auf der Übersicht genau eines dieser Designs gewählt und bestätigt; es gilt für alle Karten des Laufs.
         Format: DIN A6, 148 × 105 mm quer (105 × 148 mm hoch möglich). Uploads werden auf das A6-Seitenverhältnis geprüft und auf 150 dpi skaliert.
-        Rückseite und Textfelder (Rufzeichen, Datum, Band, Mode, RST, PSE/TNX, Kommentar, QTH und Locator aus dem Wavelog-Stationsprofil) werden wie bisher eingedruckt.
+        Ohne eigenes Layout werden Rückseite und Textfelder wie bisher eingedruckt. Unter „Layout bearbeiten“ lassen sich QSO-Daten, freie Texte und das eigene Rufzeichen auf der Karte platzieren.
       </p>
       <?php if ($designs === []): ?>
       <p>Noch keine Kartendesigns verfügbar. Unten ein eigenes Design hochladen<?= $isAdmin ? ' oder eine Blanko-Karte für alle Benutzer bereitstellen' : '' ?>.</p>
@@ -95,6 +95,7 @@ foreach ($stations as $item) {
             <span class="design-kind"><?= $h($kindLabels[$kind] ?? $kind) ?></span>
             <?php if ($designStationCall !== ''): ?><span class="muted">bisher für <?= $h($designStationCall) ?></span><?php endif; ?>
             <?php if ($isPreselected): ?><span class="filter-badge">Zuletzt für <?= $h($station['callsign'] ?? 'diese Station') ?> genutzt</span><?php endif; ?>
+            <a class="design-layout-link" href="<?= $h($basePath) ?>/kartendesigner?design=<?= $h(rawurlencode((string) $design['key'])) ?><?= $stationIdValue > 0 ? '&amp;station_id=' . $h($stationIdValue) : '' ?>">Layout bearbeiten</a>
           </div>
           <?php if ($canManage && $design['design_id'] !== null): ?>
           <div class="design-actions">

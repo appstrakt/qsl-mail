@@ -988,6 +988,63 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
 .user-actions .text-input { width: 11rem; }
 .table-scroll { overflow-x: auto; }
 
+.designer-page { max-width: 1280px; }
+.designer-toolbar .row { align-items: end; }
+.designer-meta { margin: 0.6rem 0 0; }
+.designer-editor {
+  display: grid;
+  grid-template-columns: minmax(180px, 220px) minmax(0, 1fr) minmax(200px, 240px);
+  gap: 0.85rem;
+  align-items: start;
+}
+.designer-fields { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 0.8rem; }
+.designer-field {
+  text-align: left;
+  background: var(--qsl-surface-subtle);
+  color: var(--qsl-text);
+  border: 1px solid var(--qsl-border);
+  border-radius: 0.35rem;
+  padding: 0.4rem 0.55rem;
+  cursor: grab;
+}
+.designer-custom { display: flex; flex-direction: column; gap: 0.3rem; margin: 0.4rem 0; }
+.designer-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 148 / 105;
+  background-color: #fff;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  border: 1px solid var(--qsl-border-strong);
+  touch-action: none;
+  overflow: hidden;
+}
+.designer-stage.is-portrait { aspect-ratio: 105 / 148; max-width: 420px; }
+.designer-stage #designer-elements { position: absolute; inset: 0; }
+.designer-placed {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 0;
+  line-height: 1.15;
+  white-space: pre-wrap;
+  cursor: move;
+  user-select: none;
+  outline: 1px dashed transparent;
+}
+.designer-placed.is-selected { outline-color: var(--qsl-accent); background: rgba(255, 255, 255, 0.18); }
+.designer-props label, .designer-props select, .designer-props input[type="number"] { display: block; width: 100%; margin-bottom: 0.45rem; }
+.designer-props input[type="color"] { width: 3.2rem; height: 2rem; padding: 0; }
+.designer-align { border: 0; padding: 0; margin: 0.3rem 0 0.6rem; }
+.designer-align legend { font-weight: 600; margin-bottom: 0.25rem; }
+.designer-nudge { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.3rem; margin: 0.4rem 0 0.7rem; }
+.designer-save { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.designer-save form { margin: 0; }
+@media (max-width: 900px) {
+  .designer-editor { grid-template-columns: 1fr; }
+  .designer-fields { display: grid; grid-template-columns: 1fr 1fr; }
+  .designer-nudge button, .designer-field { min-height: 2.4rem; }
+}
+
 @media print {
   header, .preview-page h2, .preview-page .muted, .preview-page .row, .preview-page .preview-design { display: none; }
   body { background: white; color: black; }

@@ -56,22 +56,35 @@ final class Cards
         return false;
     }
 
-    public static function render(string $designPath, array $fields): string
+    public static function render(string $designPath, array $fields, ?array $layout = null, array $qso = []): string
     {
         $raw = @file_get_contents($designPath);
         if ($raw === false) {
             throw new \RuntimeException('Kartendesign konnte nicht gelesen werden');
         }
-        return self::renderBytes($raw, $fields);
+        return self::renderBytes($raw, $fields, $layout, $qso);
     }
 
-    public static function renderBytes(string $designBytes, array $fields): string
+    /**
+     * Without a layout the card keeps the previous lettering. A saved layout replaces that lettering
+     * and draws only the placed elements, on the same A6 image at 150 dpi.
+     *
+     * @param array{elements?: list<array<string, mixed>>}|null $layout
+     * @param array<string, mixed> $qso
+     */
+    public static function renderBytes(string $designBytes, array $fields, ?array $layout = null, array $qso = []): string
     {
         $source = @imagecreatefromstring($designBytes);
         if ($source === false) {
             throw new \RuntimeException('Kartendesign ist kein gültiges Bild');
         }
         $image = self::toA6($source);
+        if ($layout !== null) {
+            self::drawLayout($image, $layout, $fields, $qso);
+            ob_start();
+            imagepng($image);
+            return (string) ob_get_clean();
+        }
         $width = imagesx($image);
         $height = imagesy($image);
         $scale = min($width / self::TEMPLATE_W, $height / self::TEMPLATE_H);
@@ -317,6 +330,74 @@ final class Cards
             (int) round($box[2] * $sx),
             (int) round($box[3] * $sy),
         ];
+    }
+
+    /**
+     * @param array{elements?: list<array<string, mixed>>} $layout
+     * @param array<string, mixed> $fields
+     * @param array<string, mixed> $qso
+     */
+    private static function drawLayout(\GdImage $image, array $layout, array $fields, array $qso): void
+    {
+        $width = imagesx($image);
+        $height = imagesy($image);
+        $values = CardLayout::values($fields, $qso);
+        foreach ($layout['elements'] ?? [] as $element) {
+            if (!is_array($element)) {
+                continue;
+            }
+            $text = CardLayout::textOf($element, $values);
+            if ($text === '') {
+                continue;
+            }
+            $font = CardLayout::fontFile((string) ($element['font'] ?? 'sans'), !empty($element['bold']));
+            if ($font === null) {
+                continue;
+            }
+            // GD treats the size argument as pixels. 150 dpi: 1 pt = 150/72 px.
+            $size = max(6, (int) round(((int) ($element['size'] ?? 12)) * self::A6_DPI / 72));
+            $rgb = sscanf((string) ($element['color'] ?? '#0c1c5c'), '#%02x%02x%02x') ?: [12, 28, 92];
+            $color = imagecolorallocate($image, (int) $rgb[0], (int) $rgb[1], (int) $rgb[2]);
+            $boxX = (int) round(((float) ($element['x'] ?? 0)) * $width);
+            $boxY = (int) round(((float) ($element['y'] ?? 0)) * $height);
+            $boxW = max(8, (int) round(((float) ($element['w'] ?? 0.28)) * $width));
+            $align = (string) ($element['align'] ?? 'left');
+            $lines = self::wrapText($text, $font, $size, $boxW);
+            $lineHeight = (int) round($size * 1.25);
+            foreach ($lines as $lineIndex => $line) {
+                $bbox = imagettfbbox($size, 0, $font, $line);
+                $textWidth = abs($bbox[2] - $bbox[0]);
+                $x = $boxX;
+                if ($align === 'center') {
+                    $x = (int) round($boxX + ($boxW - $textWidth) / 2);
+                } elseif ($align === 'right') {
+                    $x = $boxX + $boxW - $textWidth;
+                }
+                $y = $boxY + $size + $lineIndex * $lineHeight;
+                imagettftext($image, $size, 0, $x - (int) $bbox[0], $y, $color, $font, $line);
+            }
+        }
+    }
+
+    /** @return list<string> */
+    private static function wrapText(string $text, string $font, int $size, int $maxWidth): array
+    {
+        $words = preg_split('/\s+/u', trim($text)) ?: [];
+        $lines = [];
+        $current = '';
+        foreach ($words as $word) {
+            $trial = $current === '' ? $word : $current . ' ' . $word;
+            if ($current !== '' && self::textWidth($trial, $font, $size) > $maxWidth) {
+                $lines[] = $current;
+                $current = $word;
+            } else {
+                $current = $trial;
+            }
+        }
+        if ($current !== '') {
+            $lines[] = $current;
+        }
+        return $lines === [] ? [$text] : $lines;
     }
 
     private static function drawCentered(\GdImage $image, array $box, string $text, ?string $font, int $size, int $color, int $padX = 6): void

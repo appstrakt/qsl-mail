@@ -3141,7 +3141,7 @@ $authApp->auth = new Auth($authApp->store, Auth::MODE_LOCAL, static function () 
 $sentBefore = count($authEnv->sent);
 
 $protectedGets = [
-    '/', '/index.php', '/erhaltene-karten', '/vorlagen', '/kartendesign', '/protokoll', '/design/1', '/kartendesign/bild',
+    '/', '/index.php', '/erhaltene-karten', '/vorlagen', '/kartendesign', '/kartendesigner', '/protokoll', '/design/1', '/kartendesign/bild',
     '/vorschau/42', '/vorschau/42/karte', '/bestaetigen/vorschau', '/bestaetigen/vorschau/karte',
     '/benutzer', '/konto', '/gibt-es-nicht',
 ];
@@ -3162,6 +3162,7 @@ check(
 
 $protectedPosts = [
     '/senden', '/kartenfelder', '/kartendesign/hochladen', '/kartendesign/umbenennen', '/kartendesign/entfernen',
+    '/kartendesigner/speichern', '/kartendesigner/zuruecksetzen',
     '/vorlagen/speichern', '/vorlagen/loeschen', '/erhaltene-karten/aktion',
     '/erhaltene-karten/status', '/bestaetigen/vorschau', '/abmelden', '/benutzer/anlegen', '/konto/passwort',
 ];
@@ -4836,6 +4837,111 @@ check(
     && cardArtHash((string) ($ownMail['attachment'] ?? '')) !== $blankExpectedArt
     && cardArtHash($cardApp->handle('GET', '/bestaetigen/' . $blankToken . '/karte')->body) === $blankExpectedArt,
     'Ein späterer Lauf mit eigenem Design ändert die Karte früherer Bestätigungslinks nicht'
+);
+
+$layoutJson = static fn(array $elements): string => json_encode(['elements' => $elements], JSON_UNESCAPED_UNICODE);
+$callLayout = $layoutJson([[
+    'id' => 'call1', 'type' => 'field', 'field' => 'call', 'x' => 0.08, 'y' => 0.12, 'w' => 0.4,
+    'font' => 'sans', 'size' => 18, 'bold' => true, 'color' => '#aa0000', 'align' => 'left',
+]]);
+$textLayout = $layoutJson([
+    [
+        'id' => 'call1', 'type' => 'field', 'field' => 'call', 'x' => 0.08, 'y' => 0.12, 'w' => 0.4,
+        'font' => 'serif', 'size' => 16, 'bold' => false, 'color' => '#003366', 'align' => 'center',
+    ],
+    [
+        'id' => 'txt1', 'type' => 'text', 'text' => '73 de DL5NEU', 'x' => 0.1, 'y' => 0.7, 'w' => 0.5,
+        'font' => 'mono', 'size' => 12, 'bold' => true, 'color' => '#0c1c5c', 'align' => 'right',
+    ],
+    [
+        'id' => 'mycall', 'type' => 'field', 'field' => 'my_call', 'x' => 0.55, 'y' => 0.08, 'w' => 0.35,
+        'font' => 'sans', 'size' => 14, 'bold' => true, 'color' => '#0c1c5c', 'align' => 'right',
+    ],
+]);
+$neuDesigner = $cardGet('neu', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']);
+$neuPreviewBefore = $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15', 'design' => (string) $neuOwnId]);
+check(
+    $neuDesigner->status === 200
+    && str_contains($neuDesigner->body, 'data-field="call"') && str_contains($neuDesigner->body, 'data-field="rst_rcvd"')
+    && str_contains($neuDesigner->body, 'data-field="my_call"') && str_contains($neuDesigner->body, 'data-field="qth"')
+    && str_contains($neuDesigner->body, 'OE1XYZ')
+    && str_contains($neuDesigner->body, 'Noch kein Layout')
+    && str_contains($neuDesigner->body, 'name="csrf_token"')
+    && str_contains($neuDesigner->body, '/static/kartendesigner.js')
+    && str_contains($cardGet('neu', '/kartendesign', ['station_id' => '15'])->body, '/kartendesigner?design=' . $neuOwnId)
+    && $neuPreviewBefore->status === 200 && str_starts_with($neuPreviewBefore->body, "\x89PNG"),
+    'Kartendesigner zeigt die Felder und ein echtes QSO; ohne Layout bleibt die Vorschau die bisherige Karte'
+);
+$zweiForeignDesigner = $cardGet('zwei', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '16']);
+$zweiForeignSave = $cardApp->handle('POST', '/kartendesigner/speichern', [], [
+    'csrf_token' => csrfFrom($cardGet('zwei', '/kartendesign', ['station_id' => '16'])->body),
+    'station_id' => '16', 'design' => (string) $neuOwnId, 'layout' => $callLayout,
+], [], null, $cardCookies['zwei']);
+check(
+    $zweiForeignDesigner->status === 404
+    && str_contains(urldecode((string) ($zweiForeignSave->headers['Location'] ?? '')), 'Kartendesign nicht gefunden'),
+    'Fremdes eigenes Design lässt sich im Kartendesigner weder öffnen noch mit einem Layout versehen'
+);
+$neuSave = $cardApp->handle('POST', '/kartendesigner/speichern', [], [
+    'csrf_token' => csrfFrom($neuDesigner->body), 'station_id' => '15', 'design' => (string) $neuOwnId, 'layout' => $textLayout,
+], [], null, $cardCookies['neu']);
+$neuPreviewAfter = $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15', 'design' => (string) $neuOwnId]);
+$neuDesignerAfter = $cardGet('neu', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']);
+$neuRendered = $cardGet('neu', '/kartendesigner/karte', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']);
+$badLayout = $cardApp->handle('POST', '/kartendesigner/speichern', [], [
+    'csrf_token' => csrfFrom($neuDesignerAfter->body), 'station_id' => '15', 'design' => (string) $neuOwnId,
+    'layout' => $layoutJson([['type' => 'field', 'field' => 'call', 'x' => 2, 'y' => 0.1, 'w' => 0.3, 'font' => 'sans', 'size' => 12, 'color' => '#000000', 'align' => 'left']]),
+], [], null, $cardCookies['neu']);
+check(
+    str_contains(urldecode((string) ($neuSave->headers['Location'] ?? '')), 'Layout für „Neu privat“ gespeichert')
+    && $neuPreviewAfter->status === 200 && $neuPreviewAfter->body !== $neuPreviewBefore->body
+    && $neuRendered->status === 200 && $neuRendered->body === $neuPreviewAfter->body
+    && str_contains($neuDesignerAfter->body, 'Eigenes Layout gespeichert')
+    && str_contains($neuDesignerAfter->body, '73 de DL5NEU')
+    && str_contains(urldecode((string) ($badLayout->headers['Location'] ?? '')), 'Position x muss auf der Karte liegen')
+    && $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15', 'design' => (string) $neuOwnId])->body === $neuPreviewAfter->body,
+    'Gespeichertes Layout wird in Vorschau und Designer gerendert; ein ungültiges Layout ändert nichts'
+);
+$cardMailsBefore = count($cardMails);
+$layoutSend = $cardApp->handle('POST', '/senden', [], withDesign(['csrf_token' => csrfFrom($cardGet('neu', '/', ['station_id' => '15'])->body), 'station_id' => '15', 'qso_id' => ['501']], (string) $neuOwnId), [], null, $cardCookies['neu']);
+$layoutMail = $cardMails[$cardMailsBefore] ?? [];
+check(
+    str_contains(urldecode((string) ($layoutSend->headers['Location'] ?? '')), 'gesendet mit Design „Neu privat“')
+    && ($layoutMail['attachment'] ?? '') === $neuPreviewAfter->body
+    && ($layoutMail['attachment'] ?? '') !== $neuPreviewBefore->body,
+    'Versand zeichnet das gespeicherte Layout auf die Karte'
+);
+
+$blankArt2 = $artPng(20, 80, 140);
+$blankUpload2 = $cardPost('thomas', '/kartendesign/hochladen', ['scope' => 'blank', 'name' => 'Blanko Designer', 'station_id' => '11'], ['design' => uploadFile($blankArt2, 'designer.png')]);
+$blankDesignerId = (int) $designIdByName('Blanko Designer');
+$blankFile = $cardStore->designFilePath($cardStore->getDesign($blankDesignerId) ?? ['scope' => 'blank', 'account_id' => 0, 'file_name' => '']);
+$blankHashBefore = is_file($blankFile) ? hash_file('sha256', $blankFile) : '';
+$zweiBlankDesigner = $cardGet('zwei', '/kartendesigner', ['design' => (string) $blankDesignerId, 'station_id' => '16']);
+$zweiBlankSave = $cardApp->handle('POST', '/kartendesigner/speichern', [], [
+    'csrf_token' => csrfFrom($zweiBlankDesigner->body), 'station_id' => '16', 'design' => (string) $blankDesignerId, 'layout' => $callLayout,
+], [], null, $cardCookies['zwei']);
+$neuBlankPreview = $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15', 'design' => (string) $blankDesignerId]);
+$zweiBlankPreview = $cardGet('zwei', '/vorschau/601/karte', ['station_id' => '16', 'design' => (string) $blankDesignerId]);
+$plainBlank = $cardGet('neu', '/kartendesign/bild', ['design' => (string) $blankDesignerId, 'station_id' => '15']);
+check(
+    $blankUpload2->status === 303 && $blankDesignerId > 0
+    && str_contains($zweiBlankDesigner->body, 'Blanko-Karte: das Layout gilt nur für dieses Konto')
+    && str_contains(urldecode((string) ($zweiBlankSave->headers['Location'] ?? '')), 'Die Blanko-Karte selbst bleibt unverändert')
+    && $zweiBlankPreview->status === 200 && $neuBlankPreview->status === 200
+    && $zweiBlankPreview->body !== $neuBlankPreview->body
+    && $blankHashBefore !== '' && hash_file('sha256', $blankFile) === $blankHashBefore
+    && $plainBlank->status === 200,
+    'Layout einer Blanko-Karte gilt nur für das Konto, das es speichert; die Blanko-Datei bleibt unverändert'
+);
+$neuReset = $cardApp->handle('POST', '/kartendesigner/zuruecksetzen', [], [
+    'csrf_token' => csrfFrom($cardGet('neu', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15'])->body),
+    'station_id' => '15', 'design' => (string) $neuOwnId,
+], [], null, $cardCookies['neu']);
+check(
+    str_contains(urldecode((string) ($neuReset->headers['Location'] ?? '')), 'Die Karte wird wieder wie bisher beschriftet')
+    && $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15', 'design' => (string) $neuOwnId])->body === $neuPreviewBefore->body,
+    'Layout zurücksetzen stellt die bisherige Kartenbeschriftung wieder her'
 );
 
 $brandPages = [

@@ -58,6 +58,7 @@ Danach Station wählen, offene QSOs prüfen, ein Kartendesign für den Versandla
 - **Format:** DIN A6, 148 × 105 mm quer (105 × 148 mm hoch geht auch). Uploads (PNG, JPEG, WebP) müssen ungefähr dieses Seitenverhältnis haben (±12 %) und werden auf 874 × 620 Pixel (150 dpi) skaliert. Rückseite und Textfelder werden wie bisher eingedruckt.
 - **Versand:** Vor jedem Versandlauf auf der Übersicht genau ein Design wählen und bestätigen. Ohne Wahl und Bestätigung wird nichts versendet. Die Wahl gilt für alle Karten des Laufs und steht im **Protokoll** („Design: … · Versandlauf …“). Das zuletzt für die Station genutzte Design ist vorausgewählt, die Bestätigung muss trotzdem gesetzt werden. Die **Vorschau** zeigt das gewählte Design.
 - **Bestätigungslinks** zeigen die Karte, wie sie versendet wurde. Spätere Umbenennungen oder entfernte Designs ändern daran nichts.
+- **Kartendesigner:** auf der Kartendesign-Seite „Layout bearbeiten“. Felder (Rufzeichen, Datum, UTC, Band, Modus, RST gesendet und empfangen, Name, QTH, Locator, eigenes Rufzeichen und Stationsdaten) und freie Texte auf die Karte ziehen oder antippen. Schrift, Größe, Farbe, Fett und Ausrichtung einstellen, mit einem echten QSO der Station prüfen und speichern. Das Layout gilt für dieses Design. Bei einer Blanko-Karte speichert jedes Konto sein eigenes Layout; die Blanko-Datei bleibt unverändert. Ohne gespeichertes Layout bleibt die bisherige Beschriftung. „Bisherige Beschriftung wiederherstellen“ löscht das Layout wieder.
 
 ### Umstellung auf mehrere Designs
 

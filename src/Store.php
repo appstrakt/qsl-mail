@@ -106,6 +106,15 @@ final class Store
             )'
         );
         $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS card_layouts (
+                account_id INTEGER NOT NULL,
+                design_key TEXT NOT NULL,
+                layout_json TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (account_id, design_key)
+            )'
+        );
+        $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS send_runs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 account_id INTEGER NOT NULL,
@@ -761,6 +770,30 @@ final class Store
         $stmt = $this->pdo->prepare('UPDATE card_designs SET removed_at = ?, updated_at = ? WHERE id = ?');
         $stmt->execute([gmdate('c'), gmdate('c'), $designId]);
         @unlink($this->designFilePath($design));
+    }
+
+    /** Layout of the active account for one design key, or null when the card still uses the previous lettering. */
+    public function getLayout(string $designKey): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT layout_json FROM card_layouts WHERE account_id = ? AND design_key = ?');
+        $stmt->execute([$this->accountId, $designKey]);
+        $json = $stmt->fetchColumn();
+        return CardLayout::decode(is_string($json) ? $json : null);
+    }
+
+    public function saveLayout(string $designKey, array $layout): void
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO card_layouts (account_id, design_key, layout_json, updated_at) VALUES (?, ?, ?, ?)
+             ON CONFLICT(account_id, design_key) DO UPDATE SET layout_json = excluded.layout_json, updated_at = excluded.updated_at'
+        );
+        $stmt->execute([$this->accountId, $designKey, CardLayout::encode($layout), gmdate('c')]);
+    }
+
+    public function clearLayout(string $designKey): void
+    {
+        $stmt = $this->pdo->prepare('DELETE FROM card_layouts WHERE account_id = ? AND design_key = ?');
+        $stmt->execute([$this->accountId, $designKey]);
     }
 
     public function designFilePath(array $design): string
