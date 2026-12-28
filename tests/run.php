@@ -4108,14 +4108,50 @@ final class PleskWavelogHttp implements HttpClient
         if (!in_array($scope, $info['scopes'], true)) {
             return new HttpResponse(403, json_encode(['error' => ['code' => 'insufficient_scope', 'message' => 'Token is missing the required scope: ' . $scope, 'details' => ['required_scope' => $scope]]]));
         }
+        $notFound = new HttpResponse(404, '{"error":{"code":"not_found","message":"Not found"}}');
         if (str_starts_with($resource, 'station')) {
-            return new HttpResponse(200, json_encode(['data' => [[
-                'id' => 9, 'name' => $info['owner'] . ' Heimat', 'callsign' => $info['owner'], 'city' => 'Ort', 'gridsquare' => 'JO40',
+            $station = [
+                'id' => 10 + $info['user_id'], 'name' => $info['owner'] . ' Heimat', 'callsign' => $info['owner'],
+                'city' => $info['city'] ?? 'Ort', 'gridsquare' => $info['grid'] ?? 'JO40',
                 'country' => 'GERMANY', 'active' => true, 'qrz_upload' => 'disabled',
-            ]]]));
+            ];
+            if (preg_match('#^station/(\d+)$#', $resource, $m)) {
+                return (int) $m[1] === $station['id'] ? new HttpResponse(200, json_encode(['data' => $station])) : $notFound;
+            }
+            return new HttpResponse(200, json_encode(['data' => [$station]]));
         }
-        return new HttpResponse(200, '{"data":[],"meta":{"has_more":false}}');
+        $qsos = $this->qsos[$info['user_id']] ?? [];
+        if (preg_match('#^qso/(\d+)$#', $resource, $m)) {
+            foreach ($qsos as $qso) {
+                if ((int) $qso['id'] === (int) $m[1]) {
+                    return new HttpResponse(200, json_encode(['data' => array_merge($qso, $method === 'PATCH' ? (array) json_decode((string) $body, true) : [])]));
+                }
+            }
+            return $notFound;
+        }
+        return new HttpResponse(200, json_encode(['data' => $qsos, 'meta' => ['has_more' => false]]));
     }
+
+    /** @var array<int, list<array<string, mixed>>> QSOs per Wavelog user id */
+    public array $qsos = [];
+}
+
+/** Hash of the picture area above the QSO field panel, which card rendering leaves untouched. */
+function cardArtHash(string $png): string
+{
+    $image = @imagecreatefromstring($png);
+    if ($image === false) {
+        return 'kein-bild';
+    }
+    $w = imagesx($image);
+    $h = (int) floor(imagesy($image) * 0.75);
+    $pixels = '';
+    for ($y = 0; $y < $h; $y += 3) {
+        for ($x = 0; $x < $w; $x += 3) {
+            $pixels .= pack('N', imagecolorat($image, $x, $y));
+        }
+    }
+    return $w . 'x' . imagesy($image) . ':' . hash('sha256', $pixels);
 }
 
 $fullScopes = ['station:read', 'qso:read', 'qso:write', 'lookup:read', 'confirmation:read'];
@@ -4310,6 +4346,147 @@ check(
     && $otherHost?->status === 302 && !str_contains((string) $otherHost->body, $curlSecret)
     && $otherHostAnonymous?->status === 200 && ($anonymousData['host'] ?? '') === 'localhost:' . $redirectPort,
     'curl folgt Weiterleitungen mit Token auf demselben Host samt Headern, gibt sie an andere Hosts nicht weiter; Anfragen ohne Token folgen wie bisher'
+);
+
+// ---------------------------------------------------------------------------
+// Kartendesign neuer Benutzer: Standardkarte der eigenen Station statt DO4XY-Karte
+// ---------------------------------------------------------------------------
+
+$cardHttp = new PleskWavelogHttp();
+$cardAppToken = 'wl2_' . bin2hex(random_bytes(20));
+$cardNeuToken = 'wl2_' . bin2hex(random_bytes(20));
+$cardZweiToken = 'wl2_' . bin2hex(random_bytes(20));
+$cardHttp->tokens = [
+    $cardAppToken => ['owner' => 'DO4XY', 'user_id' => 1, 'scopes' => $fullScopes, 'city' => 'Kelkheim', 'grid' => 'JO40FE'],
+    $cardNeuToken => ['owner' => 'DL5NEU', 'user_id' => 5, 'scopes' => $fullScopes, 'city' => 'Hamburg', 'grid' => 'JO53AN'],
+    $cardZweiToken => ['owner' => 'DL6ZWO', 'user_id' => 6, 'scopes' => $fullScopes, 'city' => 'München', 'grid' => 'JN58TD'],
+];
+$cardQso = static fn(int $id, int $stationId, string $call): array => [
+    'id' => $id, 'station_id' => $stationId, 'call' => $call, 'qso_date' => '2026-12-20 14:05:00', 'band' => '20m',
+    'mode' => 'SSB', 'freq' => '14200000', 'rst_sent' => '59', 'qsl_sent' => 'N', 'qsl_rcvd' => 'N',
+    'email' => strtolower($call) . '@example.org',
+];
+$cardHttp->qsos = [5 => [$cardQso(501, 15, 'OE1XYZ')], 6 => [$cardQso(601, 16, 'SP5ABC')]];
+$cardData = tempDir();
+$cardMails = [];
+$cardConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: $cardAppToken,
+    publicBaseUrl: 'http://testserver',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: $cardData,
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    authMode: 'local',
+);
+$cardStore = new Store($cardData);
+$cardApp = new Application(
+    $cardConfig,
+    new WavelogClient($cardConfig->wavelogUrl, $cardAppToken, $cardHttp),
+    new SmtpMailer($cardConfig, static function (array $m) use (&$cardMails): void {
+        $cardMails[] = $m;
+    }),
+    static fn(): ?string => null,
+    static fn(): ?string => null,
+    $cardStore,
+    1.0,
+    new WavelogTheme($cardStore, $cardConfig->wavelogUrl, new class implements HttpClient {
+        public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
+        {
+            return new HttpResponse(200, '');
+        }
+    }),
+    static fn(string $token): WavelogClient => new WavelogClient('https://wavelog.test', $token, $cardHttp),
+);
+$cardApp->auth = new Auth($cardStore, Auth::MODE_LOCAL);
+$cardStore->createUser('thomas', LocalUserDirectory::hashPassword('thomas-passwort'), AuthUser::ROLE_ADMIN, false);
+$cardStore->createUser('neu', LocalUserDirectory::hashPassword('neu-passwort-1'), AuthUser::ROLE_OPERATOR, false);
+$cardStore->createUser('zwei', LocalUserDirectory::hashPassword('zwei-passwort-1'), AuthUser::ROLE_OPERATOR, false);
+$cardCookies = [];
+foreach (['thomas' => 'thomas-passwort', 'neu' => 'neu-passwort-1', 'zwei' => 'zwei-passwort-1'] as $cardUser => $cardPassword) {
+    [, $cookie] = loginAs($cardApp, $cardUser, $cardPassword);
+    $cardCookies[$cardUser] = [Auth::SESSION_COOKIE => $cookie];
+}
+$cardGet = static fn(string $user, string $path, array $query = []): Response => $cardApp->handle('GET', $path, $query, [], [], null, $cardCookies[$user]);
+$cardAccountId = static fn(string $user): int => (int) $cardStore->accountIdForIdentity('local', (string) $cardStore->getUserByUsername($user)['id']);
+
+$cardNeuBeforeToken = $cardGet('neu', '/kartendesign');
+foreach (['neu' => $cardNeuToken, 'zwei' => $cardZweiToken] as $cardUser => $cardToken) {
+    $csrf = csrfFrom($cardGet($cardUser, '/konto')->body);
+    $cardApp->handle('POST', '/konto/token', [], ['csrf_token' => $csrf, 'wavelog_token' => $cardToken], [], null, $cardCookies[$cardUser]);
+}
+$cardNeuPage = $cardGet('neu', '/kartendesign');
+$cardZweiPage = $cardGet('zwei', '/kartendesign');
+$cardThomasPage = $cardGet('thomas', '/kartendesign');
+$cardNeuDesign = $cardGet('neu', '/design/15');
+$cardZweiDesign = $cardGet('zwei', '/design/16');
+$cardThomasDesign = $cardGet('thomas', '/design/11');
+$cardNeuForeign = $cardGet('neu', '/design/16');
+$cardExpected = static fn(string $call, string $city, string $grid): string => Cards::stationDefault([
+    'callsign' => $call, 'name' => $call . ' Heimat', 'city' => $city, 'gridsquare' => $grid, 'country' => 'GERMANY',
+]);
+$cardNeuExpected = $cardExpected('DL5NEU', 'Hamburg', 'JO53AN');
+$cardZweiExpected = $cardExpected('DL6ZWO', 'München', 'JN58TD');
+$cardDo4xy = Cards::toPng((string) file_get_contents(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png'));
+$cardNeuFiles = glob($cardData . '/designs/' . $cardAccountId('neu') . '/standard/15-*.png') ?: [];
+$cardZweiFiles = glob($cardData . '/designs/' . $cardAccountId('zwei') . '/standard/16-*.png') ?: [];
+check(
+    str_contains($cardNeuBeforeToken->body, 'noch kein Wavelog-API-Token hinterlegt')
+    && str_contains($cardNeuBeforeToken->body, 'Erst unter <a href="/konto">Konto</a> den Token hinterlegen')
+    && !str_contains($cardNeuBeforeToken->body, 'DO4XY'),
+    'Kartendesign ohne eigenen Token sagt, dass Stationen und Standardkarte erst nach dem Token unter Konto kommen'
+);
+check(
+    $cardNeuDesign->status === 200 && $cardNeuDesign->body === $cardNeuExpected
+    && $cardZweiDesign->status === 200 && $cardZweiDesign->body === $cardZweiExpected
+    && $cardNeuExpected !== $cardZweiExpected
+    && cardArtHash($cardNeuDesign->body) !== cardArtHash($cardDo4xy) && cardArtHash($cardZweiDesign->body) !== cardArtHash($cardDo4xy)
+    && Cards::a6Dimensions(874, 620) === [(int) imagesx(imagecreatefromstring($cardNeuDesign->body)), (int) imagesy(imagecreatefromstring($cardNeuDesign->body))]
+    && count($cardNeuFiles) === 1 && count($cardZweiFiles) === 1
+    && (glob($cardData . '/designs/1/standard/*.png') ?: []) === []
+    && $cardThomasDesign->body === $cardDo4xy,
+    'Zwei neue Benutzer bekommen je die Standardkarte ihrer eigenen Wavelog-Station (eigener Ordner data/designs/<konto>/), das Altkonto behält die DO4XY-Karte'
+);
+check(
+    str_contains($cardNeuPage->body, 'Kartendesign DL5NEU') && str_contains($cardNeuPage->body, 'Standardkarte mit Rufzeichen, QTH und Locator aus diesem Wavelog-Stationsprofil')
+    && !str_contains($cardNeuPage->body, 'DO4XY-Karte') && !str_contains($cardNeuPage->body, 'DL6ZWO')
+    && str_contains($cardZweiPage->body, 'Kartendesign DL6ZWO') && !str_contains($cardZweiPage->body, 'DL5NEU')
+    && str_contains($cardThomasPage->body, 'Vorgabe: DO4XY-Karte.'),
+    'Kartendesign-Seite nennt je Benutzer die eigene Station und woher die Vorgabe kommt'
+);
+check(
+    $cardNeuForeign->status === 200 && $cardNeuForeign->body !== $cardZweiExpected && $cardNeuForeign->body !== $cardNeuExpected
+    && cardArtHash($cardNeuForeign->body) !== cardArtHash($cardDo4xy),
+    'Fremde Station-ID liefert weder die Karte des anderen Benutzers noch die DO4XY-Karte'
+);
+
+$cardSendCsrf = csrfFrom($cardGet('neu', '/', ['station_id' => '15'])->body);
+$cardApp->handle('POST', '/senden', [], ['csrf_token' => $cardSendCsrf, 'station_id' => '15', 'qso_id' => ['501']], [], null, $cardCookies['neu']);
+$cardSendCsrf = csrfFrom($cardGet('zwei', '/', ['station_id' => '16'])->body);
+$cardApp->handle('POST', '/senden', [], ['csrf_token' => $cardSendCsrf, 'station_id' => '16', 'qso_id' => ['601']], [], null, $cardCookies['zwei']);
+$cardMailTo = static function (string $to) use (&$cardMails): ?array {
+    foreach ($cardMails as $mail) {
+        if (str_contains(json_encode($mail['to'] ?? ''), $to)) {
+            return $mail;
+        }
+    }
+    return null;
+};
+$cardNeuMail = $cardMailTo('oe1xyz@example.org');
+$cardZweiMail = $cardMailTo('sp5abc@example.org');
+check(
+    $cardNeuMail !== null && cardArtHash((string) $cardNeuMail['attachment']) === cardArtHash($cardNeuExpected)
+    && $cardZweiMail !== null && cardArtHash((string) $cardZweiMail['attachment']) === cardArtHash($cardZweiExpected)
+    && ($cardNeuMail['attachment_name'] ?? '') === 'qsl-DL5NEU-OE1XYZ.png',
+    'Versendete Karten neuer Benutzer zeigen die Standardkarte der eigenen Station'
+);
+
+$cardHttp->tokens[$cardNeuToken]['city'] = 'Lübeck';
+$cardNeuMoved = $cardGet('neu', '/design/15');
+$cardNeuFilesAfter = glob($cardData . '/designs/' . $cardAccountId('neu') . '/standard/15-*.png') ?: [];
+check(
+    $cardNeuMoved->body === $cardExpected('DL5NEU', 'Lübeck', 'JO53AN') && count($cardNeuFilesAfter) === 1 && $cardNeuFilesAfter !== $cardNeuFiles,
+    'Ändert sich das Stationsprofil in Wavelog, erzeugt qsl-mail die Standardkarte neu und räumt die alte weg'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

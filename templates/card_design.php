@@ -54,7 +54,11 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
     <section class="panel card">
       <h2>Kartendesign <?= $h($station['callsign'] ?? '') ?></h2>
       <p class="muted">
-        <?= !empty($design_custom) ? 'Eigenes Design für dieses Stationsprofil.' : 'Vorgabe: DO4XY-Karte.' ?>
+        <?= match ($design_source ?? null) {
+            'custom' => 'Eigenes Design für dieses Stationsprofil.',
+            'bundled' => 'Vorgabe: DO4XY-Karte.',
+            default => 'Vorgabe: Standardkarte mit Rufzeichen, QTH und Locator aus diesem Wavelog-Stationsprofil. Wavelog stellt über seine API kein Kartenbild bereit; ein eigenes Kartenmotiv hier hochladen.',
+        } ?>
         Format: DIN A6 (148 × 105 mm quer bzw. 105 × 148 mm hoch). Kopfzeile und Locator kommen aus dem Wavelog-Stationsprofil.
       </p>
       <img class="preview design card-a6<?= !empty($design_portrait) ? ' card-a6-portrait' : '' ?>" src="<?= $h($basePath) ?>/design/<?= $h($station['id']) ?>" alt="Aktuelles Kartendesign">
@@ -73,6 +77,9 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
     <section class="panel card">
       <h2>Kartendesign</h2>
       <p class="muted">Keine Stationsprofile aus Wavelog geladen.</p>
+      <?php if (!empty($token_missing)): ?>
+      <p>Stationsprofile und die Standardkarte je Station lädt qsl-mail mit dem eigenen Wavelog-API-Token. Erst unter <a href="<?= $h($basePath) ?>/konto">Konto</a> den Token hinterlegen, dann erscheinen hier die eigenen Stationen mit ihrer Karte.</p>
+      <?php endif; ?>
     </section>
     <?php endif; ?>
   </main>

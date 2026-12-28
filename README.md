@@ -48,7 +48,7 @@ Startseite, jeweils mit und ohne `index.php`:
 | Document-Root ist das Repo | `https://…/` oder `https://…/index.php`, außerdem `https://…/public/` |
 | App liegt unter `/qsl-mail` | `https://…/qsl-mail/` oder `https://…/qsl-mail/index.php`, außerdem `https://…/qsl-mail/public/` und `https://…/qsl-mail/public/index.php` |
 
-Danach Station wählen, offene QSOs prüfen und Karten senden. Das Kartendesign gilt pro Wavelog-Stationsprofil und kann in der Oberfläche ersetzt werden. Die erste Vorlage ist die DO4XY-Karte.
+Danach Station wählen, offene QSOs prüfen und Karten senden. Das Kartendesign gilt pro Wavelog-Stationsprofil und kann in der Oberfläche ersetzt werden. Ohne hochgeladenes Design nutzt das bisherige Konto (Konto 1, Modus `off` oder erster Benutzer) die DO4XY-Karte. Jedes weitere Konto bekommt eine Standardkarte mit Rufzeichen, QTH, Land und Locator aus dem eigenen Wavelog-Stationsprofil; sie entsteht erst, wenn der eigene Token unter **Konto** hinterlegt ist, und wird neu erzeugt, wenn sich das Profil in Wavelog ändert. Ein Kartenbild aus Wavelog übernimmt qsl-mail nicht, weil die Wavelog-API v2 keines bereitstellt; das eigene Motiv unter **Kartendesign** hochladen.
 
 `config.toml` bleibt im Repository-Root und wird nicht nach `public/` kopiert.
 

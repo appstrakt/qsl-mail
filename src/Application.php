@@ -572,21 +572,28 @@ final class Application
             return Response::html($this->render('card_design', [
                 'stations' => [],
                 'station' => null,
-                'design_custom' => false,
+                'design_source' => null,
                 'design_portrait' => false,
+                'token_missing' => $this->tokenProblem !== 'unconfigured' && $this->wavelog === null,
                 'notice' => $notice,
                 'error' => $exc->getMessage(),
             ]));
         }
-        $designCustom = $station ? $this->store->hasCustomDesign((int) $station['id']) : false;
+        $designSource = match (true) {
+            $station === null => null,
+            $this->store->hasCustomDesign((int) $station['id']) => 'custom',
+            $this->store->accountId() === Store::LEGACY_ACCOUNT_ID => 'bundled',
+            default => 'station',
+        };
         $designPortrait = $station
-            ? Cards::isPortrait($this->store->designPath((int) $station['id'], $this->config->defaultDesign))
+            ? Cards::isPortrait($this->designPathFor((int) $station['id'], $station))
             : false;
         return Response::html($this->render('card_design', [
             'stations' => $stations,
             'station' => $station,
-            'design_custom' => $designCustom,
+            'design_source' => $designSource,
             'design_portrait' => $designPortrait,
+            'token_missing' => false,
             'notice' => $notice,
             'error' => $error,
         ]));
@@ -611,7 +618,7 @@ final class Application
 
     private function showDesign(int $stationId): Response
     {
-        $path = $this->store->designPath($stationId, $this->config->defaultDesign);
+        $path = $this->designPathFor($stationId);
         return Response::bytes(Cards::toPng((string) file_get_contents($path)), 'image/png');
     }
 
@@ -632,7 +639,7 @@ final class Application
         $client = $this->requireWavelog();
         $station = $client->getStation($stationId);
         $qso = $client->getQso($qsoId);
-        $designPath = $this->store->designPath($stationId, $this->config->defaultDesign);
+        $designPath = $this->designPathFor($stationId, $station);
         $contact = $this->resolveContactNames($qso, true, null);
         return Response::html($this->render('preview', [
             'station' => $station,
@@ -648,7 +655,7 @@ final class Application
         $station = $client->getStation($stationId);
         $qso = $client->getQso($qsoId);
         $png = Cards::render(
-            $this->store->designPath($stationId, $this->config->defaultDesign),
+            $this->designPathFor($stationId, $station),
             $this->cardFieldsFor($qso, $station)
         );
         return new Response(200, $png, [
@@ -695,7 +702,7 @@ final class Application
         $skipped = [];
         $failed = [];
         $template = $this->resolveSendTemplate($post);
-        $design = $this->store->designPath($stationId, $this->config->defaultDesign);
+        $design = $this->designPathFor($stationId, $station);
         foreach ($selected as $qsoId) {
             $recordToken = null;
             $mailSent = false;
@@ -813,7 +820,7 @@ final class Application
         $station = $this->tryLoadStation($stationId);
         $effectiveStationId = $station !== null ? (int) ($station['id'] ?? $stationId) : $stationId;
         $sampleFields = MailTemplates::sampleFields($station);
-        $designPath = $this->store->designPath($effectiveStationId, $this->config->defaultDesign);
+        $designPath = $this->designPathFor($effectiveStationId, $station);
         $extraQuery = $effectiveStationId > 0 ? ['station_id' => $effectiveStationId] : [];
         $cardSuffix = $extraQuery !== [] ? '?' . http_build_query($extraQuery) : '';
         $formQuery = array_merge($extraQuery, ['lang' => $lang]);
@@ -846,7 +853,7 @@ final class Application
         $station = $this->tryLoadStation($stationId);
         $effectiveStationId = $station !== null ? (int) ($station['id'] ?? $stationId) : $stationId;
         $sampleFields = MailTemplates::sampleFields($station);
-        $designPath = $this->store->designPath($effectiveStationId, $this->config->defaultDesign);
+        $designPath = $this->designPathFor($effectiveStationId, $station);
         $png = Cards::render($designPath, $sampleFields);
         return new Response(200, $png, [
             'Content-Type' => 'image/png',
@@ -2393,6 +2400,29 @@ final class Application
             $params['error'] = 'Die letzte E-Mail-Vorlage kann nicht gelöscht werden.';
         }
         return Response::redirect($this->localUrl('/vorlagen?' . http_build_query($params)));
+    }
+
+    /**
+     * Card design of one station in the active account: the uploaded one, else the bundled DO4XY card
+     * for the legacy account, else a standard card built from the account's own Wavelog station profile.
+     */
+    private function designPathFor(int $stationId, ?array $station = null): string
+    {
+        if ($this->store->hasCustomDesign($stationId)) {
+            return $this->store->designPath($stationId, $this->config->defaultDesign);
+        }
+        if ($this->store->accountId() === Store::LEGACY_ACCOUNT_ID) {
+            return $this->config->defaultDesign;
+        }
+        if ($station === null && $stationId > 0) {
+            $station = $this->tryLoadStation($stationId);
+        }
+        $profile = [];
+        foreach (['callsign', 'name', 'city', 'gridsquare', 'country'] as $key) {
+            $profile[$key] = Mapping::text($station[$key] ?? '');
+        }
+        $fingerprint = substr(hash('sha256', json_encode(['v1', $profile], JSON_THROW_ON_ERROR)), 0, 16);
+        return $this->store->standardDesignPath($stationId, $fingerprint, static fn(): string => Cards::stationDefault($profile));
     }
 
     private function tryLoadStation(int $stationId): ?array

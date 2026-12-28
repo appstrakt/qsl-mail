@@ -608,6 +608,29 @@ final class Store
         return $path;
     }
 
+    /**
+     * Generated standard card of one station in the active account, cached per profile fingerprint
+     * so a changed call sign or QTH in Wavelog yields a fresh card.
+     *
+     * @param callable():string $generate
+     */
+    public function standardDesignPath(int $stationId, string $fingerprint, callable $generate): string
+    {
+        $dir = $this->accountDesignDir($this->accountId) . '/standard';
+        if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+            throw new \RuntimeException('Designverzeichnis konnte nicht angelegt werden');
+        }
+        $prefix = $dir . '/' . max(0, $stationId) . '-';
+        $path = $prefix . preg_replace('/[^a-f0-9]/', '', $fingerprint) . '.png';
+        if (!is_file($path)) {
+            foreach (glob($prefix . '*.png') ?: [] as $old) {
+                @unlink($old);
+            }
+            file_put_contents($path, $generate());
+        }
+        return $path;
+    }
+
     public function hasCustomDesign(int $stationId): bool
     {
         return is_file($this->customDesignPath($stationId));

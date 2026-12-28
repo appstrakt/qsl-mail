@@ -103,6 +103,97 @@ final class Cards
         return $png;
     }
 
+    /**
+     * Standard card of one Wavelog station profile: call sign, QTH and locator from the profile, the
+     * same field grid as the bundled template. Wavelog's API has no card image, so accounts without an
+     * uploaded design get this instead of another operator's card.
+     */
+    public static function stationDefault(?array $station): string
+    {
+        $w = self::TEMPLATE_W;
+        $h = self::TEMPLATE_H;
+        $image = imagecreatetruecolor($w, $h);
+        imagealphablending($image, true);
+        $panelTop = 820;
+        for ($y = 0; $y < $panelTop; $y++) {
+            $t = $y / $panelTop;
+            imageline($image, 0, $y, $w - 1, $y, imagecolorallocate($image, (int) (14 + 16 * $t), (int) (40 + 44 * $t), (int) (92 + 66 * $t)));
+        }
+        $wave = imagecolorallocatealpha($image, 255, 255, 255, 108);
+        imagesetthickness($image, 6);
+        foreach ([180, 300, 420, 540, 660] as $radius) {
+            imagearc($image, 1360, 700, $radius * 2, $radius * 2, 200, 340, $wave);
+        }
+        imagesetthickness($image, 1);
+        $white = imagecolorallocate($image, 255, 255, 255);
+        $gold = imagecolorallocate($image, 240, 190, 60);
+        $light = imagecolorallocate($image, 205, 220, 245);
+        $ink = imagecolorallocate($image, 12, 28, 92);
+        $line = imagecolorallocate($image, 150, 162, 190);
+        $paper = imagecolorallocate($image, 252, 249, 246);
+        $font = self::fontPath();
+
+        self::drawText($image, 'QSL', $font, 120, 60, 170, $white);
+        self::drawText($image, 'Amateur Radio', $font, 34, 66, 228, $light);
+        imagefilledrectangle($image, 66, 250, 420, 256, $gold);
+
+        $call = strtoupper(trim(Mapping::text($station['callsign'] ?? '')));
+        $city = trim(Mapping::text($station['city'] ?? ''));
+        $grid = strtoupper(trim(Mapping::text($station['gridsquare'] ?? '')));
+        $country = self::countryLabel(trim(Mapping::text($station['country'] ?? '')));
+        $right = $w - 70;
+        if ($call !== '') {
+            $size = 190;
+            while ($size > 60 && self::textWidth($call, $font, $size) > 1000) {
+                $size -= 6;
+            }
+            self::drawText($image, $call, $font, $size, $right - self::textWidth($call, $font, $size), 470, $white);
+            imagefilledrectangle($image, $right - 700, 510, $right, 516, $gold);
+        }
+        $qth = $city !== '' ? (function_exists('mb_strtoupper') ? mb_strtoupper($city, 'UTF-8') : strtoupper($city)) : trim(Mapping::text($station['name'] ?? ''));
+        if ($qth !== '') {
+            $fitted = self::fitText($qth, $font, 46, 900);
+            self::drawText($image, $fitted, $font, 46, $right - self::textWidth($fitted, $font, 46), 586, $white);
+        }
+        $details = implode("  \u{00B7}  ", array_values(array_filter([$country, $grid !== '' ? 'Locator ' . $grid : ''])));
+        if ($details !== '') {
+            $fitted = self::fitText($details, $font, 32, 900);
+            self::drawText($image, $fitted, $font, 32, $right - self::textWidth($fitted, $font, 32), 646, $light);
+        }
+
+        imagefilledrectangle($image, 0, $panelTop, $w - 1, $h - 1, $paper);
+        imagefilledrectangle($image, 0, $panelTop, $w - 1, $panelTop + 7, $gold);
+        $labels = [
+            'to_radio' => 'To Radio', 'via' => 'Via', 'date_utc' => 'Date (UTC)', 'time_utc' => 'Time (UTC)',
+            'band_mhz' => 'Band (MHz)', 'mode' => 'Mode', 'rst' => 'RST',
+        ];
+        imagesetthickness($image, 2);
+        foreach (self::FIELD_BOXES as $key => [$x0, $y0, $x1, $y1]) {
+            self::drawCentered($image, [$x0 - 11, $y0 - 36, $x1 + 11, $y0 - 6], $labels[$key], $font, 20, $ink, 0);
+            imagerectangle($image, $x0, $y0, $x1, $y1, $line);
+        }
+        foreach ([[self::PSE_BOX, 'PSE QSL'], [self::TNX_BOX, 'TNX QSL']] as [[$x0, $y0, $x1, $y1], $label]) {
+            imagerectangle($image, $x0, $y0, $x1, $y1, $line);
+            self::drawCentered($image, [$x1 + 6, $y0, $x1 + 128, $y1], $label, $font, 19, $ink, 0);
+        }
+        [$cx0, $cy0, $cx1, $cy1] = self::COMMENT_BOX;
+        imagerectangle($image, $cx0, $cy0, $cx1, $cy1, $line);
+        imagesetthickness($image, 1);
+
+        ob_start();
+        imagepng(self::toA6($image));
+        return (string) ob_get_clean();
+    }
+
+    private static function drawText(\GdImage $image, string $text, ?string $font, int $size, int $x, int $baseline, int $color): void
+    {
+        if ($font !== null) {
+            imagettftext($image, $size, 0, $x, $baseline, $color, $font, $text);
+            return;
+        }
+        imagestring($image, 5, $x, $baseline - imagefontheight(5), self::bitmapSafeText($text), $color);
+    }
+
     public static function toPng(string $bytes): string
     {
         $source = imagecreatefromstring($bytes);
