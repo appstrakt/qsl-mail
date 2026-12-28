@@ -13,6 +13,7 @@ $counts = is_array($counts ?? null) ? $counts : [
     \QslMail\Store::EVENT_REPLY_RECEIVED => 0,
     \QslMail\Store::EVENT_WAVELOG_CONFIRMED => 0,
 ];
+require __DIR__ . '/_i18n.php';
 require __DIR__ . '/_help.php';
 $currentPerPage = (int) ($per_page ?? 20);
 $pageSizes = is_array($allowed_page_sizes ?? null) ? $allowed_page_sizes : [10, 20, 50, 100];
@@ -21,6 +22,14 @@ $curTotalPages = (int) ($total_pages ?? 1);
 $curTotalItems = (int) ($total_items ?? count($entries));
 $curPageStart = (int) ($page_start ?? ($curTotalItems > 0 ? 1 : 0));
 $curPageEnd = (int) ($page_end ?? count($entries));
+$langSwitchPath = '/protokoll';
+$langSwitchQuery = [];
+if ($stationId > 0) {
+    $langSwitchQuery['station_id'] = (string) $stationId;
+}
+if ($eventFilter !== '') {
+    $langSwitchQuery['event'] = $eventFilter;
+}
 $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventFilter): string {
     $params = [];
     if ($stationId > 0) {
@@ -34,11 +43,11 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventF
 };
 ?>
 <!DOCTYPE html>
-<html lang="de">
+<html lang="<?= $h($htmlLang) ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Protokoll · QSL-Mail</title>
+  <title><?= $h($tr('protocol.title')) ?></title>
 <?php require __DIR__ . '/_theme_head.php'; ?>
 </head>
 <body>
@@ -50,49 +59,47 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventF
         </a>
         <div>
           <h1>QSL-Mail</h1>
-          <p>Protokoll über Versand, Antworten und Wavelog-Bestätigungen</p>
+          <p><?= $h($tr('protocol.subtitle')) ?></p>
         </div>
       </div>
+<?php require __DIR__ . '/_lang_switch.php'; ?>
 <?php $navCurrent = 'protocol'; $navStationQuery = $stationQuery; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>
   <main>
     <?php qsl_page_help('protocol'); ?>
     <section class="panel card">
-      <h2>Protokoll</h2>
+      <h2><?= $h($tr('protocol.heading')) ?></h2>
       <p class="muted">
-        Dauerhaft gespeicherter Verlauf aller verschickten QSL-Karten, eingegangenen Antworten und bestätigten Wavelog-Updates (neueste Einträge zuerst, alle Zeiten in UTC).
+        <?= $h($tr('protocol.intro')) ?>
       </p>
       <form method="get" action="<?= $h($basePath) ?>/protokoll" class="filter-bar">
         <?php if ($stationId > 0): ?>
         <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
         <?php endif; ?>
         <label class="inline-select log-filter-select">
-          Ereignis <?= qsl_help_tip('protocol_event') ?>
+          <?= $h($tr('protocol.event')) ?> <?= qsl_help_tip('protocol_event') ?>
           <select name="event" onchange="this.form.submit()">
-            <option value=""<?= $eventFilter === '' ? ' selected' : '' ?>>Alle Ereignisse (<?= (int) ($counts['total'] ?? 0) ?>)</option>
-            <option value="<?= $h(\QslMail\Store::EVENT_CARD_SENT) ?>"<?= $eventFilter === \QslMail\Store::EVENT_CARD_SENT ? ' selected' : '' ?>>Karte verschickt (<?= (int) ($counts[\QslMail\Store::EVENT_CARD_SENT] ?? 0) ?>)</option>
-            <option value="<?= $h(\QslMail\Store::EVENT_REPLY_RECEIVED) ?>"<?= $eventFilter === \QslMail\Store::EVENT_REPLY_RECEIVED ? ' selected' : '' ?>>Antwort eingegangen (<?= (int) ($counts[\QslMail\Store::EVENT_REPLY_RECEIVED] ?? 0) ?>)</option>
-            <option value="<?= $h(\QslMail\Store::EVENT_WAVELOG_CONFIRMED) ?>"<?= $eventFilter === \QslMail\Store::EVENT_WAVELOG_CONFIRMED ? ' selected' : '' ?>>In Wavelog bestätigt (<?= (int) ($counts[\QslMail\Store::EVENT_WAVELOG_CONFIRMED] ?? 0) ?>)</option>
+            <option value=""<?= $eventFilter === '' ? ' selected' : '' ?>><?= $h($tr('protocol.all', (int) ($counts['total'] ?? 0))) ?></option>
+            <option value="<?= $h(\QslMail\Store::EVENT_CARD_SENT) ?>"<?= $eventFilter === \QslMail\Store::EVENT_CARD_SENT ? ' selected' : '' ?>><?= $h($tr('protocol.sent', (int) ($counts[\QslMail\Store::EVENT_CARD_SENT] ?? 0))) ?></option>
+            <option value="<?= $h(\QslMail\Store::EVENT_REPLY_RECEIVED) ?>"<?= $eventFilter === \QslMail\Store::EVENT_REPLY_RECEIVED ? ' selected' : '' ?>><?= $h($tr('protocol.reply', (int) ($counts[\QslMail\Store::EVENT_REPLY_RECEIVED] ?? 0))) ?></option>
+            <option value="<?= $h(\QslMail\Store::EVENT_WAVELOG_CONFIRMED) ?>"<?= $eventFilter === \QslMail\Store::EVENT_WAVELOG_CONFIRMED ? ' selected' : '' ?>><?= $h($tr('protocol.wavelog', (int) ($counts[\QslMail\Store::EVENT_WAVELOG_CONFIRMED] ?? 0))) ?></option>
           </select>
         </label>
         <label class="inline-select">
-          Zeilen pro Seite <?= qsl_help_tip('per_page') ?>
+          <?= $h($tr('overview.per_page')) ?> <?= qsl_help_tip('per_page') ?>
           <select name="per_page" onchange="this.form.submit()">
             <?php foreach ($pageSizes as $size): ?>
             <option value="<?= (int) $size ?>"<?= $currentPerPage === (int) $size ? ' selected' : '' ?>><?= (int) $size ?></option>
             <?php endforeach; ?>
           </select>
         </label>
-        <noscript><button type="submit" class="secondary">Filter anwenden</button></noscript>
+        <noscript><button type="submit" class="secondary"><?= $h($tr('overview.apply_filter')) ?></button></noscript>
       </form>
 
       <?php if ((int) ($counts['total'] ?? 0) > 0): ?>
       <p class="muted log-summary">
-        <?= (int) ($counts['total'] ?? 0) ?> Einträge gesamt ·
-        <?= (int) ($counts[\QslMail\Store::EVENT_CARD_SENT] ?? 0) ?> verschickt ·
-        <?= (int) ($counts[\QslMail\Store::EVENT_REPLY_RECEIVED] ?? 0) ?> Antworten ·
-        <?= (int) ($counts[\QslMail\Store::EVENT_WAVELOG_CONFIRMED] ?? 0) ?> in Wavelog bestätigt
+        <?= $h($tr('protocol.summary', (int) ($counts['total'] ?? 0), (int) ($counts[\QslMail\Store::EVENT_CARD_SENT] ?? 0), (int) ($counts[\QslMail\Store::EVENT_REPLY_RECEIVED] ?? 0), (int) ($counts[\QslMail\Store::EVENT_WAVELOG_CONFIRMED] ?? 0))) ?>
       </p>
       <?php endif; ?>
 
@@ -101,11 +108,11 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventF
         <table id="protocol-table">
           <thead>
             <tr>
-              <th>Zeitpunkt (UTC)</th>
-              <th>Ereignis</th>
-              <th>Rufzeichen</th>
-              <th>QSO</th>
-              <th>Details</th>
+              <th><?= $h($tr('protocol.time')) ?></th>
+              <th><?= $h($tr('protocol.event')) ?></th>
+              <th><?= $h($tr('protocol.call')) ?></th>
+              <th><?= $h($tr('protocol.qso')) ?></th>
+              <th><?= $h($tr('protocol.details')) ?></th>
             </tr>
           </thead>
           <tbody>
@@ -119,7 +126,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventF
                 <span class="callsign-line"><strong class="callsign"><?= $h($entry['callsign'] ?? '') ?></strong><?= qsl_origin_flag($entry['qso'] ?? [], $assetBase) ?></span>
               </td>
               <td>
-                <div class="nowrap">QSO #<?= (int) ($entry['qso_id'] ?? 0) ?></div>
+                <div class="nowrap"><?= $h($tr('protocol.qso')) ?> #<?= (int) ($entry['qso_id'] ?? 0) ?></div>
                 <?php if (!empty($entry['qso_summary'])): ?>
                 <div class="muted contact-name"><?= $h($entry['qso_summary']) ?></div>
                 <?php endif; ?>
@@ -130,29 +137,29 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventF
           </tbody>
         </table>
       </div>
-      <nav class="pagination-bar" aria-label="Seitennavigation">
+      <nav class="pagination-bar" aria-label="<?= $h($tr('overview.pagination')) ?>">
         <span class="muted">
-          Zeile <?= $curPageStart ?>–<?= $curPageEnd ?> von <?= $curTotalItems ?> (Seite <?= $curPage ?> von <?= $curTotalPages ?>)
+          <?= $h($tr('overview.page_range', $curPageStart, $curPageEnd, $curTotalItems, $curPage, $curTotalPages)) ?>
         </span>
         <?php if ($curTotalPages > 1): ?>
         <div class="pagination-actions">
           <?php if ($curPage > 1): ?>
-          <a class="button secondary" href="<?= $h($pageUrl($curPage - 1)) ?>">← Vorherige <?= $currentPerPage ?></a>
+          <a class="button secondary" href="<?= $h($pageUrl($curPage - 1)) ?>"><?= $h($tr('overview.prev', $currentPerPage)) ?></a>
           <?php else: ?>
-          <span class="button secondary is-disabled" aria-disabled="true">← Vorherige <?= $currentPerPage ?></span>
+          <span class="button secondary is-disabled" aria-disabled="true"><?= $h($tr('overview.prev', $currentPerPage)) ?></span>
           <?php endif; ?>
           <?php if ($curPage < $curTotalPages): ?>
-          <a class="button secondary" href="<?= $h($pageUrl($curPage + 1)) ?>">Nächste <?= $currentPerPage ?> →</a>
+          <a class="button secondary" href="<?= $h($pageUrl($curPage + 1)) ?>"><?= $h($tr('overview.next', $currentPerPage)) ?></a>
           <?php else: ?>
-          <span class="button secondary is-disabled" aria-disabled="true">Nächste <?= $currentPerPage ?> →</span>
+          <span class="button secondary is-disabled" aria-disabled="true"><?= $h($tr('overview.next', $currentPerPage)) ?></span>
           <?php endif; ?>
         </div>
         <?php endif; ?>
       </nav>
       <?php elseif ($eventFilter !== ''): ?>
-      <p class="muted">Für das gewählte Ereignis liegen noch keine Protokolleinträge vor.</p>
+      <p class="muted"><?= $h($tr('protocol.empty_filter')) ?></p>
       <?php else: ?>
-      <p class="muted">Es wurden noch keine Protokolleinträge aufgezeichnet.</p>
+      <p class="muted"><?= $h($tr('protocol.empty')) ?></p>
       <?php endif; ?>
     </section>
   </main>

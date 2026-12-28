@@ -750,7 +750,7 @@ final class OriginCountry
         if ($flag === '' || !is_file(self::flagFile($flag))) {
             return null;
         }
-        return ['dxcc' => $dxcc, 'flag' => $flag, 'name' => $name];
+        return ['dxcc' => $dxcc, 'flag' => $flag, 'name' => I18n::country($dxcc, $name)];
     }
 
     public static function flagFile(string $code): string

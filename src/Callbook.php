@@ -94,7 +94,7 @@ final class QrzClient
             }
             $this->session = null;
             if ($attempt >= Callbook::MAX_ATTEMPTS) {
-                throw new \RuntimeException('QRZ-Abfrage nach mehreren Versuchen abgebrochen');
+                throw new \RuntimeException(I18n::t('lookup.qrz_aborted'));
             }
         }
     }
@@ -105,11 +105,11 @@ final class QrzClient
             . '&password=' . rawurlencode($this->password) . '&agent=qsl-mail';
         $response = $this->http->request('GET', $url, timeout: $this->timeout);
         if ($response->status >= 400) {
-            throw new \RuntimeException('QRZ-Anmeldung fehlgeschlagen');
+            throw new \RuntimeException(I18n::t('lookup.qrz_login'));
         }
         $key = Callbook::findXmlText($response->body, 'Key');
         if ($key === null) {
-            throw new \RuntimeException(Callbook::findXmlText($response->body, 'Error') ?: 'QRZ-Anmeldung fehlgeschlagen');
+            throw new \RuntimeException(Callbook::findXmlText($response->body, 'Error') ?: I18n::t('lookup.qrz_login'));
         }
         $this->session = $key;
         return $key;
@@ -121,7 +121,7 @@ final class QrzClient
         $url = self::LOGIN_URL . '?s=' . rawurlencode($session) . '&callsign=' . rawurlencode($callsign);
         $response = $this->http->request('GET', $url, timeout: $this->timeout);
         if ($response->status >= 400) {
-            throw new \RuntimeException('QRZ-Abfrage fehlgeschlagen');
+            throw new \RuntimeException(I18n::t('lookup.qrz_failed'));
         }
         $error = Callbook::findXmlText($response->body, 'Error');
         if ($error !== null && str_contains(strtolower($error), 'timeout')) {
@@ -171,7 +171,7 @@ final class HamQthClient
             }
             $this->session = null;
             if ($attempt >= Callbook::MAX_ATTEMPTS) {
-                throw new \RuntimeException('HamQTH-Abfrage nach mehreren Versuchen abgebrochen');
+                throw new \RuntimeException(I18n::t('lookup.hamqth_aborted'));
             }
         }
     }
@@ -181,11 +181,11 @@ final class HamQthClient
         $url = self::XML_URL . '?u=' . rawurlencode($this->username) . '&p=' . rawurlencode($this->password);
         $response = $this->http->request('GET', $url, timeout: $this->timeout);
         if ($response->status >= 400) {
-            throw new \RuntimeException('HamQTH-Anmeldung fehlgeschlagen');
+            throw new \RuntimeException(I18n::t('lookup.hamqth_login'));
         }
         $session = Callbook::findXmlText($response->body, 'session_id');
         if ($session === null) {
-            throw new \RuntimeException(Callbook::findXmlText($response->body, 'error') ?: 'HamQTH-Anmeldung fehlgeschlagen');
+            throw new \RuntimeException(Callbook::findXmlText($response->body, 'error') ?: I18n::t('lookup.hamqth_login'));
         }
         $this->session = $session;
         return $session;
@@ -198,7 +198,7 @@ final class HamQthClient
             . '&callsign=' . rawurlencode($callsign) . '&prg=qsl-mail';
         $response = $this->http->request('GET', $url, timeout: $this->timeout);
         if ($response->status >= 400) {
-            throw new \RuntimeException('HamQTH-Abfrage fehlgeschlagen');
+            throw new \RuntimeException(I18n::t('lookup.hamqth_failed'));
         }
         $error = Callbook::findXmlText($response->body, 'error');
         if ($error !== null && str_contains(strtolower($error), 'session')) {

@@ -15,7 +15,19 @@ $stationId = (int) ($station['id'] ?? 0);
 $navStationQuery = $stationId > 0 ? '?station_id=' . $stationId : '';
 $isPortrait = !empty($design_portrait);
 $designKey = (string) ($design['key'] ?? '');
+require __DIR__ . '/_i18n.php';
 require __DIR__ . '/_help.php';
+$langSwitchPath = '/kartendesigner';
+$langSwitchQuery = [];
+if ($designKey !== '') {
+    $langSwitchQuery['design'] = $designKey;
+}
+if ($stationId > 0) {
+    $langSwitchQuery['station_id'] = (string) $stationId;
+}
+if ($qso !== null) {
+    $langSwitchQuery['qso_id'] = (string) (int) $qso['id'];
+}
 $imageUrl = $design !== null
     ? $basePath . '/kartendesign/bild?design=' . rawurlencode($designKey) . ($stationId > 0 ? '&station_id=' . $stationId : '')
     : '';
@@ -26,6 +38,8 @@ $config = [
     'layout' => $layout,
     'values' => $values,
     'fields' => $fields,
+    'freeText' => $tr('designer.free_text'),
+    'fallbackText' => $tr('designer.fallback_text'),
     'portrait' => $isPortrait,
     'cardWidth' => $isPortrait ? 620 : 874,
     'cardHeight' => $isPortrait ? 874 : 620,
@@ -33,11 +47,11 @@ $config = [
 ];
 ?>
 <!DOCTYPE html>
-<html lang="de">
+<html lang="<?= $h($htmlLang) ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kartendesigner · QSL-Mail</title>
+  <title><?= $h($tr('designer.title')) ?></title>
 <?php require __DIR__ . '/_theme_head.php'; ?>
   <style>
 <?php foreach (['DejaVuSans' => 'QslSans', 'DejaVuSerif' => 'QslSerif', 'DejaVuSansMono' => 'QslMono'] as $file => $family): ?>
@@ -55,9 +69,10 @@ $config = [
         </a>
         <div>
           <h1>QSL-Mail</h1>
-          <p>QSO-Daten, Texte und Rufzeichen auf der Karte platzieren</p>
+          <p><?= $h($tr('designer.subtitle')) ?></p>
         </div>
       </div>
+<?php require __DIR__ . '/_lang_switch.php'; ?>
 <?php $navCurrent = 'design'; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>
@@ -68,17 +83,17 @@ $config = [
 
     <?php if ($design === null): ?>
     <section class="panel card">
-      <p>Kein Kartendesign gewählt. <a href="<?= $h($basePath) ?>/kartendesign<?= $h($navStationQuery) ?>">Zurück zu den Kartendesigns</a>.</p>
+      <p><?= $h($tr('designer.no_design')) ?> <a href="<?= $h($basePath) ?>/kartendesign<?= $h($navStationQuery) ?>"><?= $h($tr('designer.back_designs')) ?></a>.</p>
     </section>
     <?php else: ?>
     <section class="panel card designer-toolbar">
       <form method="get" action="<?= $h($basePath) ?>/kartendesigner" class="row">
         <input type="hidden" name="design" value="<?= $h($designKey) ?>">
         <?php if ($stationId > 0): ?><input type="hidden" name="station_id" value="<?= $h($stationId) ?>"><?php endif; ?>
-        <label>QSO für die Vorschau <?= qsl_help_tip('designer_qso') ?>
+        <label><?= $h($tr('designer.qso')) ?> <?= qsl_help_tip('designer_qso') ?>
           <select name="qso_id" onchange="this.form.submit()">
             <?php if ($qsos === []): ?>
-            <option value="">Kein QSO geladen</option>
+            <option value=""><?= $h($tr('designer.no_qso')) ?></option>
             <?php endif; ?>
             <?php foreach ($qsos as $item): ?>
             <option value="<?= $h($item['id'] ?? '') ?>" <?= ($qso && (int) ($item['id'] ?? 0) === (int) $qso['id']) ? 'selected' : '' ?>>
@@ -87,87 +102,87 @@ $config = [
             <?php endforeach; ?>
           </select>
         </label>
-        <noscript><button type="submit">QSO laden</button></noscript>
+        <noscript><button type="submit"><?= $h($tr('designer.load_qso')) ?></button></noscript>
       </form>
       <p class="muted designer-meta">
-        Design: <strong><?= $h($design['name']) ?></strong>
-        · <?= $isPortrait ? 'DIN A6 hoch, 105 × 148 mm' : 'DIN A6 quer, 148 × 105 mm' ?>, 150 dpi
+        <?= $h($tr('designer.design')) ?><strong><?= $h($design['name']) ?></strong>
+        · <?= $h($isPortrait ? $tr('designer.portrait') : $tr('designer.landscape')) ?>, 150 dpi
         <?php if ($qso !== null): ?>
-        · Vorschau mit <span class="callsign"><?= $h(strtoupper((string) ($qso['call'] ?? ''))) ?></span>
+        · <?= $h($tr('designer.preview_with')) ?><span class="callsign"><?= $h(strtoupper((string) ($qso['call'] ?? ''))) ?></span>
         <?php else: ?>
-        · Ohne QSO zeigt die Karte nur freie Texte, bis ein QSO geladen ist
+        · <?= $h($tr('designer.no_qso_hint')) ?>
         <?php endif; ?>
         <?php if (!empty($has_layout)): ?>
-        · Eigenes Layout gespeichert
+        · <?= $h($tr('designer.saved')) ?>
         <?php else: ?>
-        · Noch kein Layout: die Karte wird wie bisher beschriftet
+        · <?= $h($tr('designer.unsaved')) ?>
         <?php endif; ?>
       </p>
       <?php if (($design['kind'] ?? '') === 'blank'): ?>
-      <p class="muted">Blanko-Karte: das Layout gilt nur für dieses Konto. Die Karte selbst bleibt unverändert und andere Benutzer sehen ihr eigenes Layout.</p>
+      <p class="muted"><?= $h($tr('designer.blank_note')) ?></p>
       <?php endif; ?>
     </section>
 
     <div class="designer-editor">
       <aside class="panel card designer-palette">
-        <h2>Felder</h2>
-        <p class="muted">Feld antippen oder auf die Karte ziehen.</p>
+        <h2><?= $h($tr('designer.fields')) ?></h2>
+        <p class="muted"><?= $h($tr('designer.fields_help')) ?></p>
         <div class="designer-fields">
           <?php foreach ($fields as $key => $label): ?>
           <button type="button" class="designer-field" draggable="true" data-field="<?= $h($key) ?>"><?= $h($label) ?></button>
           <?php endforeach; ?>
         </div>
-        <label class="designer-custom">Freier Text <?= qsl_help_tip('designer_text') ?>
-          <input type="text" id="custom-text" class="text-input" maxlength="200" placeholder="z. B. 73, vy 55">
+        <label class="designer-custom"><?= $h($tr('designer.free_text')) ?> <?= qsl_help_tip('designer_text') ?>
+          <input type="text" id="custom-text" class="text-input" maxlength="200" placeholder="<?= $h($tr('designer.text_placeholder')) ?>">
         </label>
-        <button type="button" id="add-text" class="secondary">Freien Text setzen</button>
+        <button type="button" id="add-text" class="secondary"><?= $h($tr('designer.add_text')) ?></button>
       </aside>
 
       <section class="panel card designer-canvas-wrap">
-        <h2>Karte</h2>
+        <h2><?= $h($tr('designer.card')) ?></h2>
         <div id="designer-stage" class="designer-stage<?= $isPortrait ? ' is-portrait' : '' ?>" style="background-image:url('<?= $h($imageUrl) ?>')">
           <div id="designer-elements"></div>
         </div>
       </section>
 
       <aside class="panel card designer-props">
-        <h2>Eigenschaften</h2>
-        <p id="prop-empty" class="muted">Ein Element auf der Karte auswählen.</p>
+        <h2><?= $h($tr('designer.props')) ?></h2>
+        <p id="prop-empty" class="muted"><?= $h($tr('designer.pick')) ?></p>
         <div id="prop-panel" hidden>
           <p><strong id="prop-label"></strong></p>
-          <label id="prop-text-row" hidden>Text
+          <label id="prop-text-row" hidden><?= $h($tr('designer.text')) ?>
             <input type="text" id="prop-text" class="text-input" maxlength="200">
           </label>
-          <label>Schrift <?= qsl_help_tip('designer_font') ?>
+          <label><?= $h($tr('designer.font')) ?> <?= qsl_help_tip('designer_font') ?>
             <select id="prop-font">
               <?php foreach ($fonts as $fontKey => $fontLabel): ?>
               <option value="<?= $h($fontKey) ?>"><?= $h($fontLabel) ?></option>
               <?php endforeach; ?>
             </select>
           </label>
-          <label>Größe (pt) <?= qsl_help_tip('designer_size') ?>
+          <label><?= $h($tr('designer.size')) ?> <?= qsl_help_tip('designer_size') ?>
             <input type="number" id="prop-size" min="6" max="48" step="1" value="12">
           </label>
-          <label class="inline-check"><input type="checkbox" id="prop-bold"> Fett <?= qsl_help_tip('designer_bold') ?></label>
-          <label>Farbe <?= qsl_help_tip('designer_color') ?>
+          <label class="inline-check"><input type="checkbox" id="prop-bold"> <?= $h($tr('designer.bold')) ?> <?= qsl_help_tip('designer_bold') ?></label>
+          <label><?= $h($tr('designer.color')) ?> <?= qsl_help_tip('designer_color') ?>
             <input type="color" id="prop-color" value="#0c1c5c">
           </label>
           <fieldset class="designer-align">
-            <legend>Ausrichtung <?= qsl_help_tip('designer_align') ?></legend>
-            <label class="inline-check"><input type="radio" name="prop-align" value="left"> Links</label>
-            <label class="inline-check"><input type="radio" name="prop-align" value="center"> Mitte</label>
-            <label class="inline-check"><input type="radio" name="prop-align" value="right"> Rechts</label>
+            <legend><?= $h($tr('designer.align')) ?> <?= qsl_help_tip('designer_align') ?></legend>
+            <label class="inline-check"><input type="radio" name="prop-align" value="left"> <?= $h($tr('designer.left')) ?></label>
+            <label class="inline-check"><input type="radio" name="prop-align" value="center"> <?= $h($tr('designer.center')) ?></label>
+            <label class="inline-check"><input type="radio" name="prop-align" value="right"> <?= $h($tr('designer.right')) ?></label>
           </fieldset>
-          <label>Breite (% der Karte) <?= qsl_help_tip('designer_width') ?>
+          <label><?= $h($tr('designer.width')) ?> <?= qsl_help_tip('designer_width') ?>
             <input type="number" id="prop-width" min="5" max="100" step="1" value="28">
           </label>
-          <div class="designer-nudge" role="group" aria-label="Element verschieben">
-            <button type="button" data-nudge="0,-1">Hoch</button>
-            <button type="button" data-nudge="-1,0">Links</button>
-            <button type="button" data-nudge="1,0">Rechts</button>
-            <button type="button" data-nudge="0,1">Runter</button>
+          <div class="designer-nudge" role="group" aria-label="<?= $h($tr('designer.nudge')) ?>">
+            <button type="button" data-nudge="0,-1"><?= $h($tr('designer.up')) ?></button>
+            <button type="button" data-nudge="-1,0"><?= $h($tr('designer.move_left')) ?></button>
+            <button type="button" data-nudge="1,0"><?= $h($tr('designer.move_right')) ?></button>
+            <button type="button" data-nudge="0,1"><?= $h($tr('designer.down')) ?></button>
           </div>
-          <button type="button" id="prop-delete" class="danger">Element entfernen</button>
+          <button type="button" id="prop-delete" class="danger"><?= $h($tr('designer.delete')) ?></button>
         </div>
       </aside>
     </div>
@@ -178,26 +193,26 @@ $config = [
         <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
         <input type="hidden" name="design" value="<?= $h($designKey) ?>">
         <input type="hidden" name="layout" id="layout-json" value="">
-        <button type="submit">Layout speichern</button>
+        <button type="submit"><?= $h($tr('designer.save')) ?></button>
       </form>
       <?php if (!empty($has_layout)): ?>
-      <form method="post" action="<?= $h($basePath) ?>/kartendesigner/zuruecksetzen" onsubmit="return confirm('Layout entfernen? Die Karte wird wieder wie bisher beschriftet.')">
+      <form method="post" action="<?= $h($basePath) ?>/kartendesigner/zuruecksetzen" onsubmit="return confirm(<?= $h(json_encode($tr('designer.reset_confirm'), JSON_UNESCAPED_UNICODE)) ?>)">
         <?= $csrfField ?? '' ?>
         <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
         <input type="hidden" name="design" value="<?= $h($designKey) ?>">
-        <button type="submit" class="secondary">Bisherige Beschriftung wiederherstellen</button>
+        <button type="submit" class="secondary"><?= $h($tr('designer.reset')) ?></button>
       </form>
       <?php endif; ?>
-      <a class="button secondary" href="<?= $h($basePath) ?>/kartendesign<?= $h($navStationQuery) ?>">Zurück zu den Designs</a>
+      <a class="button secondary" href="<?= $h($basePath) ?>/kartendesign<?= $h($navStationQuery) ?>"><?= $h($tr('designer.back')) ?></a>
       <?php if ($previewUrl !== '' && !empty($has_layout)): ?>
-      <a class="button secondary" href="<?= $h($previewUrl) ?>">Gerenderte Karte</a>
+      <a class="button secondary" href="<?= $h($previewUrl) ?>"><?= $h($tr('designer.rendered')) ?></a>
       <?php endif; ?>
     </section>
     <?php if ($previewUrl !== '' && !empty($has_layout)): ?>
     <section class="panel card">
-      <h2>Gerenderte Vorschau</h2>
-      <p class="muted">So wird die Karte mit dem gespeicherten Layout und dem gewählten QSO gezeichnet.</p>
-      <img class="preview card-a6<?= $isPortrait ? ' card-a6-portrait' : '' ?>" id="rendered-preview" src="<?= $h($previewUrl) ?>" alt="Gerenderte QSL-Karte">
+      <h2><?= $h($tr('designer.rendered_heading')) ?></h2>
+      <p class="muted"><?= $h($tr('designer.rendered_help')) ?></p>
+      <img class="preview card-a6<?= $isPortrait ? ' card-a6-portrait' : '' ?>" id="rendered-preview" src="<?= $h($previewUrl) ?>" alt="<?= $h($tr('designer.rendered_alt')) ?>">
     </section>
     <?php endif; ?>
     <script type="application/json" id="designer-config"><?= json_encode($config, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>

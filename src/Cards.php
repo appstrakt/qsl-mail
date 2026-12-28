@@ -60,7 +60,7 @@ final class Cards
     {
         $raw = @file_get_contents($designPath);
         if ($raw === false) {
-            throw new \RuntimeException('Kartendesign konnte nicht gelesen werden');
+            throw new \RuntimeException(I18n::t('card.unreadable'));
         }
         return self::renderBytes($raw, $fields, $layout, $qso);
     }
@@ -76,7 +76,7 @@ final class Cards
     {
         $source = @imagecreatefromstring($designBytes);
         if ($source === false) {
-            throw new \RuntimeException('Kartendesign ist kein gültiges Bild');
+            throw new \RuntimeException(I18n::t('card.invalid'));
         }
         $image = self::toA6($source);
         if ($layout !== null) {
@@ -222,16 +222,12 @@ final class Cards
     {
         $info = @getimagesizefromstring($bytes);
         if (!is_array($info) || ($info[0] ?? 0) < 1 || ($info[1] ?? 0) < 1 || @imagecreatefromstring($bytes) === false) {
-            throw new \InvalidArgumentException('Die Datei ist kein lesbares Bild (PNG, JPEG oder WebP).');
+            throw new \InvalidArgumentException(I18n::t('card.not_image'));
         }
         $ratio = max($info[0], $info[1]) / min($info[0], $info[1]);
         $a6Ratio = self::A6_LONG_MM / self::A6_SHORT_MM;
         if (abs($ratio / $a6Ratio - 1) > self::A6_RATIO_TOLERANCE) {
-            throw new \InvalidArgumentException(sprintf(
-                'Das Bild hat das Seitenverhältnis %.2f:1, DIN A6 (148 × 105 mm) braucht etwa %.2f:1. Bitte die Karte im A6-Format hochladen.',
-                $ratio,
-                $a6Ratio,
-            ));
+            throw new \InvalidArgumentException(I18n::t('card.bad_ratio', $ratio, $a6Ratio));
         }
         return self::toPng($bytes);
     }
@@ -240,7 +236,7 @@ final class Cards
     {
         $source = imagecreatefromstring($bytes);
         if ($source === false) {
-            throw new \RuntimeException('Kartendesign konnte nicht gelesen werden');
+            throw new \RuntimeException(I18n::t('card.unreadable'));
         }
         $srcW = imagesx($source);
         $srcH = imagesy($source);

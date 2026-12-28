@@ -32,7 +32,7 @@
   }
   function labelOf(item) {
     if (item.type === 'text') {
-      return item.text || 'Text';
+      return item.text || config.fallbackText || 'Text';
     }
     const value = values[item.field];
     return value ? value : (fields[item.field] || item.field);
@@ -85,7 +85,7 @@
     }
     propEmpty.hidden = true;
     propPanel.hidden = false;
-    document.getElementById('prop-label').textContent = item.type === 'text' ? 'Freier Text' : (fields[item.field] || item.field);
+    document.getElementById('prop-label').textContent = item.type === 'text' ? (config.freeText || 'Freier Text') : (fields[item.field] || item.field);
     const textRow = document.getElementById('prop-text-row');
     textRow.hidden = item.type !== 'text';
     document.getElementById('prop-text').value = item.text || '';

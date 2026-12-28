@@ -1,33 +1,34 @@
 <?php
 declare(strict_types=1);
+require_once __DIR__ . '/_i18n.php';
 $navItems = [
     'overview' => [
-        'label' => 'Übersicht',
+        'label' => $tr('nav.overview'),
         'path' => '/',
         'icon' => '<path d="M8 1.2.6 7.6l.9 1L2.5 7.8V14.5h4.25v-4h2.5v4h4.25V7.8l1 .8.9-1z"/>',
     ],
     'received' => [
-        'label' => 'Erhaltene Karten',
+        'label' => $tr('nav.received'),
         'path' => '/erhaltene-karten',
         'icon' => '<path fill-rule="evenodd" d="M1.25 2.5h13.5c.7 0 1.25.55 1.25 1.25v8.5c0 .7-.55 1.25-1.25 1.25H1.25C.55 13.5 0 12.95 0 12.25v-8.5c0-.7.55-1.25 1.25-1.25M4.75 5a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2M2 11.5h5.5c0-1.35-1.2-2.4-2.75-2.4S2 10.15 2 11.5m7.5-6h4.5v1.25H9.5zm0 2.5h4.5v1.25H9.5z"/>',
     ],
     'templates' => [
-        'label' => 'E-Mail-Vorlagen',
+        'label' => $tr('nav.templates'),
         'path' => '/vorlagen',
         'icon' => '<path d="M1.5 2.5h13c.55 0 1 .45 1 1v.4L8 9 .5 3.9v-.4c0-.55.45-1 1-1M.5 5.4 8 10.5l7.5-5.1v6.6c0 .8-.7 1.5-1.5 1.5H2c-.8 0-1.5-.7-1.5-1.5z"/>',
     ],
     'design' => [
-        'label' => 'Kartendesign',
+        'label' => $tr('nav.design'),
         'path' => '/kartendesign',
         'icon' => '<path fill-rule="evenodd" d="M1.5 2h13c.83 0 1.5.67 1.5 1.5v9c0 .83-.67 1.5-1.5 1.5h-13C.67 14 0 13.33 0 12.5v-9C0 2.67.67 2 1.5 2M2 4v8h12V4zm9 .75a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5M2.75 11.25 6 7.25l2.5 3 1.75-1.75 3 2.75z"/>',
     ],
     'protocol' => [
-        'label' => 'Protokoll',
+        'label' => $tr('nav.protocol'),
         'path' => '/protokoll',
         'icon' => '<path d="M.5 2.5h2.5V5H.5zm4 .5h11v1.5h-11zM.5 6.75h2.5v2.5H.5zm4 .5h11v1.5h-11zM.5 11h2.5v2.5H.5zm4 .5h11V13h-11z"/>',
     ],
     'handbook' => [
-        'label' => 'Handbuch',
+        'label' => $tr('nav.handbook'),
         'path' => '/handbuch',
         'icon' => '<path fill-rule="evenodd" d="M2 2.5h5.2c.7 0 1.3.3 1.8.8.5-.5 1.1-.8 1.8-.8H16v10.2h-5c-.6 0-1.1.2-1.5.6L8 14.8l-1.5-1.5c-.4-.4-.9-.6-1.5-.6H2V2.5zm5.5 1.3v8.4c.3-.1.6-.2 1-.2h.2V4.6c-.3-.5-.8-.8-1.2-.8zm2.8.8V12c.4 0 .7.1 1 .2V3.8c-.4 0-.9.3-1 .8z"/>',
     ],
@@ -35,14 +36,14 @@ $navItems = [
 $navUser = isset($authUser) && $authUser instanceof \QslMail\AuthUser ? $authUser : null;
 if ($navUser !== null && $navUser->isAdmin()) {
     $navItems['users'] = [
-        'label' => 'Benutzer',
+        'label' => $tr('nav.users'),
         'path' => '/benutzer',
         'icon' => '<path d="M5.5 2a2.75 2.75 0 1 1 0 5.5 2.75 2.75 0 0 1 0-5.5M0 13.5c0-2.5 2.45-4.5 5.5-4.5s5.5 2 5.5 4.5V14H0zM11.25 3.5a2.25 2.25 0 1 1 0 4.5 2.25 2.25 0 0 1 0-4.5M12 9.1c2.3.3 4 1.95 4 3.9v1h-3.75v-.5c0-1.75-.85-3.3-2.2-4.35q.95-.15 1.95-.05"/>',
     ];
 }
 if ($navUser !== null) {
     $navItems['account'] = [
-        'label' => 'Konto',
+        'label' => $tr('nav.account'),
         'path' => '/konto',
         'icon' => '<path d="M8 1.5a3.25 3.25 0 1 1 0 6.5 3.25 3.25 0 0 1 0-6.5M1.5 14.25C1.5 11.4 4.4 9.25 8 9.25s6.5 2.15 6.5 5v.25h-13z"/>',
     ];
@@ -52,11 +53,11 @@ $navCurrent = isset($navItems[$navCurrent]) ? $navCurrent : 'overview';
 $navQuery = (string) ($navStationQuery ?? '');
 $navLast = array_key_last($navItems);
 ?>
-      <nav class="top-nav" aria-label="Hauptnavigation">
+      <nav class="top-nav" aria-label="<?= $h($tr('nav.aria')) ?>">
         <ul class="navbar-nav">
           <li class="nav-item">
             <details class="dropdown" data-nav-menu>
-              <summary class="nav-link dropdown-toggle"><span class="nav-sr-only">Menü, aktuelle Seite: </span><span class="nav-menu-current"><?= $h($navItems[$navCurrent]['label']) ?></span></summary>
+              <summary class="nav-link dropdown-toggle"><span class="nav-sr-only"><?= $h($tr('nav.menu')) ?></span><span class="nav-menu-current"><?= $h($navItems[$navCurrent]['label']) ?></span></summary>
               <ul class="dropdown-menu dropdown-menu-end header-dropdown">
 <?php foreach ($navItems as $navKey => $navItem): ?>
                 <li><a class="dropdown-item<?= $navKey === $navCurrent ? ' active' : '' ?>" href="<?= $h($basePath . $navItem['path'] . $navQuery) ?>"<?= $navKey === $navCurrent ? ' aria-current="page"' : '' ?>><svg class="nav-icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><?= $navItem['icon'] ?></svg> <?= $h($navItem['label']) ?></a></li>
@@ -69,7 +70,7 @@ $navLast = array_key_last($navItems);
                 <li>
                   <form class="nav-logout-form" method="post" action="<?= $h($basePath) ?>/abmelden">
                     <?= $csrfField ?? '' ?>
-                    <button type="submit" class="dropdown-item"><svg class="nav-icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M1.5 1.5h7v2H3.5v9h5v2h-7zm9.25 2.75L14.5 8l-3.75 3.75-1.4-1.4L10.7 9H5.5V7h5.2L9.35 5.65z"/></svg> Abmelden (<span class="username"><?= $h($navUser->username) ?></span>)</button>
+                    <button type="submit" class="dropdown-item"><svg class="nav-icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M1.5 1.5h7v2H3.5v9h5v2h-7zm9.25 2.75L14.5 8l-3.75 3.75-1.4-1.4L10.7 9H5.5V7h5.2L9.35 5.65z"/></svg> <?= $h($tr('nav.logout')) ?> (<span class="username"><?= $h($navUser->username) ?></span>)</button>
                   </form>
                 </li>
 <?php endif; ?>

@@ -65,12 +65,12 @@ final class SmtpMailer implements Mailer
             return;
         }
         if (!$this->config->smtpConfigured()) {
-            throw new \RuntimeException('SMTP ist nicht konfiguriert');
+            throw new \RuntimeException(I18n::t('mail.smtp_unconfigured'));
         }
         $remote = ($this->config->smtpSsl ? 'ssl://' : '') . $this->config->smtpHost . ':' . $this->config->smtpPort;
         $fp = @stream_socket_client($remote, $errno, $errstr, 30);
         if ($fp === false) {
-            throw new \RuntimeException('SMTP-Verbindung fehlgeschlagen: ' . $errstr);
+            throw new \RuntimeException(I18n::t('mail.smtp_connect', $errstr));
         }
         stream_set_timeout($fp, 30);
         try {
@@ -79,7 +79,7 @@ final class SmtpMailer implements Mailer
             if ($this->config->smtpStarttls && !$this->config->smtpSsl) {
                 $this->command($fp, 'STARTTLS', 220);
                 if (!stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
-                    throw new \RuntimeException('SMTP STARTTLS fehlgeschlagen');
+                    throw new \RuntimeException(I18n::t('mail.smtp_tls'));
                 }
                 $this->command($fp, 'EHLO qsl-mail', 250);
             }
@@ -195,7 +195,7 @@ final class SmtpMailer implements Mailer
             }
         }
         if (!str_starts_with($response, (string) $code)) {
-            throw new \RuntimeException('SMTP antwortete unerwartet: ' . trim($response));
+            throw new \RuntimeException(I18n::t('mail.smtp_unexpected', trim($response)));
         }
     }
 }

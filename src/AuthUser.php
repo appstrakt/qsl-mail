@@ -25,6 +25,6 @@ final class AuthUser
 
     public static function roleLabel(string $role): string
     {
-        return $role === self::ROLE_ADMIN ? 'Administrator' : 'Betreiber';
+        return $role === self::ROLE_ADMIN ? I18n::t('role.admin') : I18n::t('role.operator');
     }
 }

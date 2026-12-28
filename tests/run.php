@@ -2000,7 +2000,8 @@ check(
 check(
     str_contains($paperDefaultPage->body, '<button type="submit" id="send-selected-button" disabled>Ausgewählte Karten senden (0)</button>')
     && str_contains($paperDefaultPage->body, 'input[type="checkbox"][name="qso_id[]"]:checked')
-    && str_contains($paperDefaultPage->body, "sendButton.textContent = 'Ausgewählte Karten senden (' + count + ')'")
+    && str_contains($paperDefaultPage->body, 'Ausgewählte Karten senden (0)')
+    && str_contains($paperDefaultPage->body, ".replace('%d', String(count))")
     && str_contains($paperDefaultPage->body, 'sendButton.disabled = count === 0')
     && str_contains($appCss, 'button:disabled'),
     'Senden-Button zeigt ausgewählte Kartenanzahl, startet bei (0) deaktiviert und aktualisiert sich dynamisch'
@@ -5289,6 +5290,116 @@ $nullDevice = '/' . 'dev/null';
 check(
     !str_contains($openBasedirSources, $nullDevice),
     'Tests und Hilfsprogramme öffnen kein Nullgerät außerhalb von Vhost und /tmp'
+);
+
+$langDir = tempDir();
+$langToml = $langDir . '/config.toml';
+file_put_contents($langToml, "wavelog_url = \"https://wavelog.test\"\nwavelog_token = \"wl2_test\"\n");
+$previousConfig = getenv('QSLMAIL_CONFIG');
+$previousLanguage = getenv('QSLMAIL_LANGUAGE');
+putenv('QSLMAIL_CONFIG=' . $langToml);
+putenv('QSLMAIL_LANGUAGE');
+$missingLanguage = Config::load();
+check($missingLanguage->language === 'de', 'Fehlender Sprachschlüssel in der Konfiguration bleibt Deutsch');
+if ($previousConfig === false) {
+    putenv('QSLMAIL_CONFIG');
+} else {
+    putenv('QSLMAIL_CONFIG=' . $previousConfig);
+}
+if ($previousLanguage === false) {
+    putenv('QSLMAIL_LANGUAGE');
+} else {
+    putenv('QSLMAIL_LANGUAGE=' . $previousLanguage);
+}
+
+$langMake = static function (string $language, string $authMode = Auth::MODE_OFF) use ($langDir): Application {
+    $config = new Config(
+        wavelogUrl: 'https://wavelog.test',
+        wavelogToken: 'wl2_test',
+        publicBaseUrl: 'https://qsl.example.org',
+        smtpHost: 'smtp.test',
+        smtpFrom: 'qsl@example.org',
+        dataDir: $langDir . '/' . $language . '-' . $authMode . '-' . bin2hex(random_bytes(3)),
+        defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+        authMode: $authMode,
+        language: $language,
+    );
+    mkdir($config->dataDir, 0775, true);
+    return new Application($config, new FakeWavelog(qsos: [sampleQso()]));
+};
+
+$langDe = $langMake('de');
+$langDeLogin = $langMake('de', Auth::MODE_LOCAL)->handle('GET', '/anmelden');
+$langDeOverview = $langDe->handle('GET', '/', ['station_id' => '1']);
+$langDeHandbook = $langDe->handle('GET', '/handbuch');
+check(
+    $langDeLogin->status === 200 && str_contains($langDeLogin->body, 'lang="de"') && str_contains($langDeLogin->body, 'Anmelden')
+    && str_contains($langDeOverview->body, 'QSO-Übersicht')
+    && str_contains($langDeHandbook->body, 'Handbuch'),
+    'Installationssprache Deutsch ohne Browsersprache'
+);
+
+$browserDeLogin = $langMake('en', Auth::MODE_LOCAL)->handle('GET', '/anmelden', [], [], [], 'de-DE,de;q=0.9');
+$langBrowserDe = $langMake('en');
+$browserDeOverview = $langBrowserDe->handle('GET', '/', ['station_id' => '1'], [], [], 'de');
+$browserDeHandbook = $langBrowserDe->handle('GET', '/handbuch', [], [], [], 'de-AT');
+$browserDeDesigner = $langBrowserDe->handle('GET', '/kartendesigner', ['station_id' => '1'], [], [], 'de');
+check(
+    str_contains($browserDeLogin->body, 'lang="de"') && str_contains($browserDeLogin->body, '>Anmelden<')
+    && str_contains($browserDeOverview->body, 'QSO-Übersicht')
+    && str_contains($browserDeHandbook->body, 'Handbuch')
+    && str_contains($browserDeDesigner->body, 'Kartendesigner')
+    && !str_contains($browserDeLogin->body, '>Sign in<'),
+    'Browser Deutsch zeigt die Betreiberseiten auf Deutsch'
+);
+
+$browserEnLogin = $langMake('de', Auth::MODE_LOCAL)->handle('GET', '/anmelden', [], [], [], 'en-US,en;q=0.8');
+$langBrowserEn = $langMake('de');
+$browserEnOverview = $langBrowserEn->handle('GET', '/', ['station_id' => '1'], [], [], 'en');
+$browserEnHandbook = $langBrowserEn->handle('GET', '/handbuch', [], [], [], 'en-GB');
+$browserEnDesigner = $langBrowserEn->handle('GET', '/kartendesigner', ['station_id' => '1'], [], [], 'en');
+check(
+    str_contains($browserEnLogin->body, 'lang="en"') && str_contains($browserEnLogin->body, '>Sign in<')
+    && str_contains($browserEnOverview->body, 'QSO overview')
+    && str_contains($browserEnHandbook->body, 'Handbook')
+    && str_contains($browserEnDesigner->body, 'Card designer')
+    && !str_contains($browserEnLogin->body, '>Anmelden<')
+    && str_contains($browserEnOverview->body, 'DL1ABC'),
+    'Browser Englisch zeigt die Betreiberseiten auf Englisch und lässt das Rufzeichen unverändert'
+);
+
+$unknownLogin = $langMake('en', Auth::MODE_LOCAL)->handle('GET', '/anmelden', [], [], [], 'fr-FR,fr;q=0.9');
+$unknownOverview = $langMake('en')->handle('GET', '/', ['station_id' => '1'], [], [], 'ja');
+$unknownFallbackDe = $langMake('de')->handle('GET', '/handbuch', [], [], [], 'nl-NL');
+check(
+    str_contains($unknownLogin->body, 'lang="en"') && str_contains($unknownLogin->body, '>Sign in<')
+    && str_contains($unknownOverview->body, 'QSO overview')
+    && str_contains($unknownFallbackDe->body, 'lang="de"') && str_contains($unknownFallbackDe->body, 'Handbuch'),
+    'Unbekannte Browsersprache fällt auf die Installationssprache zurück'
+);
+
+$langConfirm = $langMake('en');
+$confirmPartner = $langConfirm->handle(
+    'GET',
+    '/bestaetigen/vorschau',
+    ['station_id' => '1', 'lang' => 'en'],
+    [],
+    [],
+    'de',
+    [\QslMail\I18n::COOKIE => 'en'],
+);
+check(
+    $confirmPartner->status === 200
+    && str_contains($confirmPartner->body, 'Confirm receipt')
+    && str_contains($confirmPartner->body, 'lang="en"')
+    && setCookieHeader($confirmPartner, \QslMail\I18n::COOKIE) === null,
+    'Bestätigungsseite folgt der Partnersprache und nicht der Betreiberwahl'
+);
+$confirmGermanPartner = $langConfirm->handle('GET', '/bestaetigen/vorschau', ['station_id' => '1'], [], [], 'de', [\QslMail\I18n::COOKIE => 'en']);
+check(
+    str_contains($confirmGermanPartner->body, 'Empfang bestätigen')
+    && str_contains($confirmGermanPartner->body, 'lang="de"'),
+    'Bestätigungsseite bleibt bei deutscher Partnersprache, auch wenn die Installation Englisch ist'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

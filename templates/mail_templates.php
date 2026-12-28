@@ -13,7 +13,18 @@ $sampleVariables = is_array($sample_variables ?? null) ? $sample_variables : [];
 $sampleAttachment = (string) ($sample_attachment ?? 'qsl-DO4XY-DL1SEP.png');
 $previewCardUrl = (string) ($preview_card_url ?? ($basePath . '/design/0'));
 $preview = is_array($preview ?? null) ? $preview : ['subject' => '', 'text' => '', 'html' => null, 'uses_inline_card' => false];
+require __DIR__ . '/_i18n.php';
 require __DIR__ . '/_help.php';
+$langSwitchPath = '/vorlagen';
+$langSwitchQuery = [];
+if ($stationId > 0) {
+    $langSwitchQuery['station_id'] = (string) $stationId;
+}
+if ($isNew) {
+    $langSwitchQuery['neu'] = '1';
+} elseif (!empty($editing['id'])) {
+    $langSwitchQuery['id'] = (string) (int) $editing['id'];
+}
 
 $groups = [];
 foreach ($variables as $item) {
@@ -21,11 +32,11 @@ foreach ($variables as $item) {
 }
 ?>
 <!DOCTYPE html>
-<html lang="de">
+<html lang="<?= $h($htmlLang) ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>E-Mail-Vorlagen · QSL-Mail</title>
+  <title><?= $h($tr('templates.title')) ?></title>
 <?php require __DIR__ . '/_theme_head.php'; ?>
 </head>
 <body>
@@ -37,9 +48,10 @@ foreach ($variables as $item) {
         </a>
         <div>
           <h1>QSL-Mail</h1>
-          <p>E-Mail-Vorlagen für den QSL-Versand bearbeiten</p>
+          <p><?= $h($tr('templates.subtitle')) ?></p>
         </div>
       </div>
+<?php require __DIR__ . '/_lang_switch.php'; ?>
 <?php $navCurrent = 'templates'; $navStationQuery = $stationQuery; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>
@@ -51,8 +63,8 @@ foreach ($variables as $item) {
     <div class="template-layout">
       <aside class="panel card template-sidebar">
         <div class="sidebar-head">
-          <h2>Vorlagen</h2>
-          <a class="button" href="<?= $h($basePath) ?>/vorlagen?neu=1<?= $stationId > 0 ? '&amp;station_id=' . $h($stationId) : '' ?>">+ Neue Vorlage</a>
+          <h2><?= $h($tr('templates.heading')) ?></h2>
+          <a class="button" href="<?= $h($basePath) ?>/vorlagen?neu=1<?= $stationId > 0 ? '&amp;station_id=' . $h($stationId) : '' ?>"><?= $h($tr('templates.new')) ?></a>
         </div>
         <ul class="template-list">
           <?php foreach ($templates as $item): ?>
@@ -61,7 +73,7 @@ foreach ($variables as $item) {
             <a class="template-item<?= $active ? ' active' : '' ?>" href="<?= $h($basePath) ?>/vorlagen?id=<?= $h($item['id']) ?><?= $stationId > 0 ? '&amp;station_id=' . $h($stationId) : '' ?>">
               <span class="template-item-title">
                 <strong><?= $h($item['name']) ?></strong>
-                <?php if (!empty($item['is_default'])): ?><span class="filter-badge">Standard</span><?php endif; ?>
+                <?php if (!empty($item['is_default'])): ?><span class="filter-badge"><?= $h($tr('templates.default_badge')) ?></span><?php endif; ?>
               </span>
               <span class="muted template-item-sub"><?= $h($item['subject']) ?></span>
             </a>
@@ -69,13 +81,14 @@ foreach ($variables as $item) {
           <?php endforeach; ?>
         </ul>
         <p class="muted" style="margin-top:0.85rem;font-size:0.85rem;">
-          Vor jedem Versandlauf kann die gewünschte Vorlage direkt in der <a href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">Übersicht</a> ausgewählt werden.
+          <?= $h($tr('templates.pick_on_overview')) ?>
+          <a href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>"><?= $h($tr('nav.overview')) ?></a>
         </p>
       </aside>
 
       <div class="template-main">
         <section class="panel card">
-          <h2><?= $isNew ? 'Neue E-Mail-Vorlage anlegen' : 'Vorlage bearbeiten: ' . $h($editing['name'] ?? '') ?></h2>
+          <h2><?= $isNew ? $h($tr('templates.create')) : $h($tr('templates.edit', (string) ($editing['name'] ?? ''))) ?></h2>
           <form method="post" action="<?= $h($basePath) ?>/vorlagen/speichern" id="template-editor-form">
             <?= $csrfField ?? '' ?>
             <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
@@ -84,18 +97,18 @@ foreach ($variables as $item) {
             <?php endif; ?>
 
             <div class="editor-grid">
-              <label>Vorlagenname
-                <input type="text" name="name" id="tpl-name" class="text-input" value="<?= $h($editing['name'] ?? '') ?>" placeholder="z. B. Kurz Deutsch, Contest / FT8, Mit Karte inline" maxlength="80" required>
+              <label><?= $h($tr('templates.name')) ?>
+                <input type="text" name="name" id="tpl-name" class="text-input" value="<?= $h($editing['name'] ?? '') ?>" placeholder="<?= $h($tr('templates.name_placeholder')) ?>" maxlength="80" required>
               </label>
-              <label>Betreff (unterstützt Variablen)
-                <input type="text" name="subject" id="tpl-subject" class="text-input" value="<?= $h($editing['subject'] ?? '') ?>" placeholder="QSL {{station}} <> {{rufzeichen}}" maxlength="180" required>
+              <label><?= $h($tr('templates.subject')) ?>
+                <input type="text" name="subject" id="tpl-subject" class="text-input" value="<?= $h($editing['subject'] ?? '') ?>" placeholder="QSL {{station}} &lt;&gt; {{rufzeichen}}" maxlength="180" required>
               </label>
             </div>
 
             <div class="var-panel">
               <div class="var-panel-head">
-                <strong>Verfügbare Variablen</strong> <?= qsl_help_tip('template_vars') ?>
-                <span class="muted">Anklicken, um den Platzhalter an der Cursorposition einzufügen.</span>
+                <strong><?= $h($tr('templates.vars')) ?></strong> <?= qsl_help_tip('template_vars') ?>
+                <span class="muted"><?= $h($tr('templates.vars_help')) ?></span>
               </div>
               <?php foreach ($groups as $groupName => $items): ?>
               <div class="var-group">
@@ -112,49 +125,49 @@ foreach ($variables as $item) {
               <?php endforeach; ?>
             </div>
 
-            <label style="margin-top:0.85rem">E-Mail-Text
+            <label style="margin-top:0.85rem"><?= $h($tr('templates.body')) ?>
               <textarea name="body" id="tpl-body" class="template-textarea" rows="13" required><?= $h($editing['body'] ?? '') ?></textarea>
             </label>
             <p class="muted" style="margin:0.4rem 0 0.85rem;font-size:0.84rem;">
-              Tipp: Die QSL-Karte wird immer als PNG angehängt. Mit <code>{{qsl_karte}}</code> wird sie zusätzlich als eingebettetes Bild direkt an dieser Stelle in der E-Mail angezeigt.
+              <?= $h($tr('templates.card_tip')) ?>
             </p>
 
             <label class="inline-check" style="margin-bottom:1rem;">
               <input type="checkbox" name="is_default" value="1"<?= !empty($editing['is_default']) ? ' checked' : '' ?>>
-              Als Standard-Vorlage für neue Versandläufe festlegen <?= qsl_help_tip('template_default') ?>
+              <?= $h($tr('templates.default')) ?> <?= qsl_help_tip('template_default') ?>
             </label>
 
             <div class="row actions">
-              <button type="submit">Vorlage speichern</button>
+              <button type="submit"><?= $h($tr('templates.save')) ?></button>
               <?php if (!$isNew && !empty($editing['id'])): ?>
-              <button type="submit" class="secondary" name="save_as_new" value="1">Als neue Kopie speichern</button>
+              <button type="submit" class="secondary" name="save_as_new" value="1"><?= $h($tr('templates.copy')) ?></button>
               <?php if (count($templates) > 1): ?>
-              <button type="submit" class="danger" formaction="<?= $h($basePath) ?>/vorlagen/loeschen" formnovalidate onclick="return confirm('Diese E-Mail-Vorlage wirklich löschen?');">Vorlage löschen</button>
+              <button type="submit" class="danger" formaction="<?= $h($basePath) ?>/vorlagen/loeschen" formnovalidate onclick="return confirm(<?= $h(json_encode($tr('templates.delete_confirm'), JSON_UNESCAPED_UNICODE)) ?>);"><?= $h($tr('templates.delete')) ?></button>
               <?php endif; ?>
               <?php endif; ?>
-              <a class="button secondary" href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">Zurück zur Übersicht</a>
+              <a class="button secondary" href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>"><?= $h($tr('templates.back')) ?></a>
             </div>
           </form>
         </section>
 
         <section class="panel card" id="template-preview-panel">
           <div class="sidebar-head">
-            <h2>Live-Vorschau (Beispieldaten)</h2>
-            <a class="button secondary" href="<?= $h($basePath) ?>/bestaetigen/vorschau<?= $h($stationQuery) ?>" target="_blank" rel="noopener">Bestätigungsseite ansehen</a>
+            <h2><?= $h($tr('templates.preview')) ?></h2>
+            <a class="button secondary" href="<?= $h($basePath) ?>/bestaetigen/vorschau<?= $h($stationQuery) ?>" target="_blank" rel="noopener"><?= $h($tr('templates.confirm_preview')) ?></a>
           </div>
           <p class="muted" style="margin-top:0">
-            Beispiel-QSO: <strong class="callsign"><?= $h($sampleVariables['{{rufzeichen}}'] ?? 'DL1SEP') ?></strong>
-            (<?= $h($sampleVariables['{{name}}'] ?? 'Thomas Sachs') ?>) ·
+            <?= $h($tr('templates.sample')) ?><strong class="callsign"><?= $h($sampleVariables['{{rufzeichen}}'] ?? 'DL1SEP') ?></strong>
+            (<?= $h($sampleVariables['{{name}}'] ?? '') ?>) ·
             <?= $h($sampleVariables['{{datum}}'] ?? '') ?> <?= $h($sampleVariables['{{zeit}}'] ?? '') ?> UTC ·
             <?= $h($sampleVariables['{{band}}'] ?? '') ?> MHz · <?= $h($sampleVariables['{{mode}}'] ?? '') ?> ·
             RST <?= $h($sampleVariables['{{rst}}'] ?? '') ?>
           </p>
           <div class="mail-preview-box">
             <div class="mail-preview-header">
-              <div><span class="muted">Betreff:</span> <strong id="preview-subject"><?= $h($preview['subject'] ?? '') ?></strong></div>
+              <div><span class="muted"><?= $h($tr('templates.subject_label')) ?></span> <strong id="preview-subject"><?= $h($preview['subject'] ?? '') ?></strong></div>
               <div class="muted" style="font-size:0.86rem;margin-top:0.2rem;">
-                Anhang: <code id="preview-attachment"><?= $h($sampleAttachment) ?></code>
-                <span id="preview-inline-badge" class="filter-badge" style="margin-left:0.4rem;<?= empty($preview['uses_inline_card']) ? 'display:none;' : '' ?>">QSL-Karte eingebettet</span>
+                <?= $h($tr('templates.attachment')) ?><code id="preview-attachment"><?= $h($sampleAttachment) ?></code>
+                <span id="preview-inline-badge" class="filter-badge" style="margin-left:0.4rem;<?= empty($preview['uses_inline_card']) ? 'display:none;' : '' ?>"><?= $h($tr('templates.inline')) ?></span>
               </div>
             </div>
             <div class="mail-preview-body" id="preview-body">
@@ -184,6 +197,8 @@ foreach ($variables as $item) {
     const sampleVars = <?= json_encode($sampleVariables, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     const attachmentName = <?= json_encode($sampleAttachment, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
     const cardUrl = <?= json_encode($previewCardUrl, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>;
+    const cardNote = <?= json_encode($tr('templates.card_note'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    const cardAlt = <?= json_encode($tr('templates.card_alt'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     let activeField = bodyEl;
 
     [subjectEl, bodyEl].forEach((field) => {
@@ -198,7 +213,7 @@ foreach ($variables as $item) {
         out = out.split(token).join(sampleVars[token]);
       });
       if (includeCardPlaceholder) {
-        out = out.split('{{qsl_karte}}').join('[QSL-Karte im Anhang: ' + attachmentName + ']');
+        out = out.split('{{qsl_karte}}').join(cardNote.replace('%s', attachmentName));
       }
       return out;
     }
@@ -245,7 +260,7 @@ foreach ($variables as $item) {
 
       let html = escapeHtml(staged).replace(/\n/g, '<br>');
       const imgHtml = '<div style="margin:12px 0;"><img src="' + escapeHtml(cardUrl)
-        + '" alt="QSL-Karte Vorschau" style="display:block;max-width:100%;width:440px;height:auto;border:1px solid #d7d1c4;border-radius:6px;"></div>';
+        + '" alt="' + escapeHtml(cardAlt) + '" style="display:block;max-width:100%;width:440px;height:auto;border:1px solid #d7d1c4;border-radius:6px;"></div>';
       html = html.split(cardSentinel).join(imgHtml);
       if (confirmUrl) {
         const safeUrl = escapeHtml(confirmUrl);

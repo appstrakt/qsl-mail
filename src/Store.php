@@ -434,15 +434,15 @@ final class Store
     ): array {
         $cleanName = Mapping::text($name);
         if ($cleanName === '') {
-            throw new \InvalidArgumentException('Bitte einen Vorlagennamen eingeben.');
+            throw new \InvalidArgumentException(I18n::t('store.template_name'));
         }
         $cleanSubject = trim((string) preg_replace('/[\r\n]+/', ' ', $subject));
         if ($cleanSubject === '') {
-            throw new \InvalidArgumentException('Bitte einen Betreff eingeben.');
+            throw new \InvalidArgumentException(I18n::t('store.template_subject'));
         }
         $cleanBody = MailTemplates::normalizeLineEndings($body);
         if (trim($cleanBody) === '') {
-            throw new \InvalidArgumentException('Bitte einen E-Mail-Text eingeben.');
+            throw new \InvalidArgumentException(I18n::t('store.template_body'));
         }
 
         $now = gmdate('c');
@@ -862,7 +862,7 @@ final class Store
     {
         $clean = trim((string) preg_replace('/\s+/u', ' ', Mapping::text($name)));
         if ($clean === '') {
-            throw new \InvalidArgumentException('Bitte einen Namen für das Kartendesign angeben.');
+            throw new \InvalidArgumentException(I18n::t('store.design_name'));
         }
         return function_exists('mb_substr') ? mb_substr($clean, 0, 80, 'UTF-8') : substr($clean, 0, 80);
     }

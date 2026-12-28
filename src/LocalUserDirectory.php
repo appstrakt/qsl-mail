@@ -66,10 +66,10 @@ final class LocalUserDirectory implements UserDirectory
     public static function passwordProblem(string $password, int $minLength): ?string
     {
         if (mb_strlen($password) < $minLength) {
-            return 'Das Passwort muss mindestens ' . $minLength . ' Zeichen lang sein.';
+            return I18n::t('users.error.passwortregel', $minLength);
         }
         if (strlen($password) > self::MAX_PASSWORD_LENGTH) {
-            return 'Das Passwort ist zu lang.';
+            return I18n::t('users.error.password_long');
         }
         return null;
     }
@@ -77,7 +77,7 @@ final class LocalUserDirectory implements UserDirectory
     public static function usernameProblem(string $username): ?string
     {
         if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{1,31}$/', $username) !== 1) {
-            return 'Der Benutzername muss 2 bis 32 Zeichen lang sein und darf nur Buchstaben, Ziffern, Punkt, Bindestrich und Unterstrich enthalten.';
+            return I18n::t('users.error.benutzername');
         }
         return null;
     }

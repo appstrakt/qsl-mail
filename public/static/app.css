@@ -118,6 +118,17 @@ header.qsl-header p {
 
 /* Wavelog header dropdown: Bootstrap navbar/dropdown classes styled by the loaded theme; fallbacks only apply without a theme.
    Font size follows the qsl-mail body (0.96rem) instead of the theme's 1rem so the menu matches the rest of the page. */
+.lang-switch {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-left: auto;
+  font-size: 0.88rem;
+}
+.lang-switch a { color: inherit; text-decoration: none; }
+.lang-switch a.active { font-weight: 700; text-decoration: underline; }
+.header-bar .lang-switch + .top-nav { margin-left: 0; }
+
 .top-nav {
   display: flex;
   align-items: center;

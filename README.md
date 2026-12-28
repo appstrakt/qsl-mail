@@ -19,6 +19,7 @@ cp config.example.toml config.toml
 | Wavelog-Basis-URL | `wavelog_url` | `WAVELOG_URL` |
 | API-v2-Token | `wavelog_token` | `WAVELOG_TOKEN` |
 | Öffentliche HTTPS-Adresse für Bestätigungslinks | `public_base_url` | `PUBLIC_BASE_URL` |
+| Sprache der Betreiberseiten (`de` oder `en`, Standard `de`) | `language` | `QSLMAIL_LANGUAGE` |
 | QRZ-Benutzer und Passwort | `[qrz]` | `QRZ_USERNAME`, `QRZ_PASSWORD` |
 | HamQTH-Benutzer und Passwort | `[hamqth]` | `HAMQTH_USERNAME`, `HAMQTH_PASSWORD` |
 | SMTP | `[smtp]` | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` |

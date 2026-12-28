@@ -30,10 +30,12 @@ final class Config
         public string $authMode = Auth::MODE_OFF,
         public int $minPasswordLength = self::DEFAULT_MIN_PASSWORD_LENGTH,
         public string $secretKey = '',
+        public string $language = 'de',
     ) {
         $this->authMode = self::normalizeAuthMode($this->authMode);
         $this->minPasswordLength = self::normalizeMinPasswordLength($this->minPasswordLength);
         $this->publicBaseUrl = self::resolvePublicBaseUrl($this->publicBaseUrl);
+        $this->language = self::normalizeLanguage($this->language);
         if ($this->dataDir === '') {
             $this->dataDir = QSLMAIL_ROOT . '/data';
         }
@@ -114,6 +116,13 @@ final class Config
         return max(self::MIN_PASSWORD_LENGTH_FLOOR, min(self::MIN_PASSWORD_LENGTH_CEILING, $length));
     }
 
+    /** Missing or unknown values stay German, matching installations without the key. */
+    public static function normalizeLanguage(string $language): string
+    {
+        $language = strtolower(trim($language));
+        return preg_match('/^[a-z]{2}$/', $language) === 1 ? $language : 'de';
+    }
+
     public function wavelogConfigured(): bool
     {
         return $this->wavelogUrl !== '' && $this->wavelogToken !== '';
@@ -165,6 +174,7 @@ final class Config
             authMode: self::env('QSLMAIL_AUTH_MODE', (string) ($auth['mode'] ?? Auth::MODE_OFF)),
             minPasswordLength: (int) self::env('QSLMAIL_MIN_PASSWORD_LENGTH', (string) ($auth['min_password_length'] ?? self::DEFAULT_MIN_PASSWORD_LENGTH)),
             secretKey: self::env('QSLMAIL_SECRET_KEY', (string) ($auth['secret_key'] ?? '')),
+            language: self::env('QSLMAIL_LANGUAGE', (string) ($data['language'] ?? 'de')),
         );
     }
 

@@ -10,6 +10,7 @@ $totalCardsCount = (int) ($total_cards_count ?? count($cards));
 $openCount = (int) ($open_count ?? 0);
 $hideUploaded = !empty($hide_wavelog_uploaded);
 $hiddenUploadedCount = (int) ($hidden_uploaded_count ?? 0);
+require __DIR__ . '/_i18n.php';
 require __DIR__ . '/_help.php';
 $currentPerPage = (int) ($per_page ?? 20);
 $pageSizes = is_array($allowed_page_sizes ?? null) ? $allowed_page_sizes : [10, 20, 50, 100];
@@ -18,6 +19,8 @@ $curTotalPages = (int) ($total_pages ?? 1);
 $curTotalItems = (int) ($total_items ?? count($cards));
 $curPageStart = (int) ($page_start ?? ($curTotalItems > 0 ? 1 : 0));
 $curPageEnd = (int) ($page_end ?? count($cards));
+$langSwitchPath = '/erhaltene-karten';
+$langSwitchQuery = $stationId > 0 ? ['station_id' => (string) $stationId] : [];
 $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string {
     $params = [];
     if ($stationId > 0) {
@@ -28,11 +31,11 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
 };
 ?>
 <!DOCTYPE html>
-<html lang="de">
+<html lang="<?= $h($htmlLang) ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Erhaltene Karten · QSL-Mail</title>
+  <title><?= $h($tr('received.title')) ?></title>
 <?php require __DIR__ . '/_theme_head.php'; ?>
 </head>
 <body>
@@ -44,9 +47,10 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
         </a>
         <div>
           <h1>QSL-Mail</h1>
-          <p>Erhaltene QSL-Karten aus Bestätigungen herunterladen und abhaken</p>
+          <p><?= $h($tr('received.subtitle')) ?></p>
         </div>
       </div>
+<?php require __DIR__ . '/_lang_switch.php'; ?>
 <?php $navCurrent = 'received'; $navStationQuery = $stationQuery; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>
@@ -56,9 +60,9 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
     <?php qsl_page_help('received'); ?>
 
     <section class="panel card">
-      <h2>Erhaltene QSL-Karten</h2>
+      <h2><?= $h($tr('received.heading')) ?></h2>
       <p class="muted">
-        Hier erscheinen alle Kartenbilder, die Gegenstationen auf der Bestätigungsseite hochgeladen haben, zum Herunterladen und manuellen Einfügen in Wavelog.
+        <?= $h($tr('received.intro')) ?>
       </p>
       <form method="get" action="<?= $h($basePath) ?>/erhaltene-karten" class="filter-bar">
         <?php if ($stationId > 0): ?>
@@ -67,32 +71,32 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
         <input type="hidden" name="filter_submitted" value="1">
         <label class="inline-check filter-toggle">
           <input type="checkbox" name="hide_wavelog_uploaded" value="1"<?= $hideUploaded ? ' checked' : '' ?> onchange="this.form.submit()">
-          Bereits in Wavelog hochgeladene Karten ausblenden <?= qsl_help_tip('hide_uploaded') ?>
+          <?= $h($tr('received.hide')) ?> <?= qsl_help_tip('hide_uploaded') ?>
         </label>
         <label class="inline-select">
-          Zeilen pro Seite <?= qsl_help_tip('per_page') ?>
+          <?= $h($tr('overview.per_page')) ?> <?= qsl_help_tip('per_page') ?>
           <select name="per_page" onchange="this.form.submit()">
             <?php foreach ($pageSizes as $size): ?>
             <option value="<?= (int) $size ?>"<?= $currentPerPage === (int) $size ? ' selected' : '' ?>><?= (int) $size ?></option>
             <?php endforeach; ?>
           </select>
         </label>
-        <noscript><button type="submit" class="secondary">Filter anwenden</button></noscript>
+        <noscript><button type="submit" class="secondary"><?= $h($tr('overview.apply_filter')) ?></button></noscript>
         <?php if ($hideUploaded): ?>
           <span class="filter-badge">
-            <?= $hiddenUploadedCount ?> bereits in Wavelog hochgeladen ausgeblendet
+            <?= $h($tr('received.hidden', $hiddenUploadedCount)) ?>
           </span>
         <?php endif; ?>
       </form>
 
       <?php if ($totalCardsCount > 0): ?>
       <p class="muted" id="received-summary">
-        <?= $totalCardsCount ?> erhaltene Karte(n) gesamt · <strong id="received-open-count"><?= $openCount ?></strong> noch nicht in Wavelog hochgeladen
+        <?= $h($tr('received.summary', $totalCardsCount)) ?><strong id="received-open-count"><?= $openCount ?></strong><?= $h($tr('received.open')) ?>
       </p>
       <?php endif; ?>
 
       <?php if ($cards !== []): ?>
-      <form method="post" action="<?= $h($basePath) ?>/erhaltene-karten/aktion" id="received-cards-form" data-status-url="<?= $h($basePath) ?>/erhaltene-karten/status">
+      <form method="post" action="<?= $h($basePath) ?>/erhaltene-karten/aktion" id="received-cards-form" data-status-url="<?= $h($basePath) ?>/erhaltene-karten/status" data-saving="<?= $h($tr('overview.saving')) ?>" data-saved="<?= $h($tr('overview.saved')) ?>" data-save-failed="<?= $h($tr('overview.save_failed')) ?>" data-bulk-download="<?= $h($tr('received.bulk_download')) ?>" data-bulk-mark="<?= $h($tr('received.bulk_mark')) ?>">
         <?= $csrfField ?? '' ?>
         <?php if ($stationId > 0): ?>
         <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
@@ -103,12 +107,12 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
             <thead>
               <tr>
                 <th>
-                  <input type="checkbox" id="received-select-all" aria-label="Alle Karten auf dieser Seite auswählen">
+                  <input type="checkbox" id="received-select-all" aria-label="<?= $h($tr('received.select_all')) ?>">
                 </th>
-                <th>Karte</th>
-                <th>Rufzeichen</th>
-                <th>Datum</th>
-                <th>Download</th>
+                <th><?= $h($tr('received.col_card')) ?></th>
+                <th><?= $h($tr('users.callsign')) ?></th>
+                <th><?= $h($tr('received.col_date')) ?></th>
+                <th><?= $h($tr('received.col_download')) ?></th>
                 <th>Wavelog</th>
               </tr>
             </thead>
@@ -125,15 +129,15 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
               ?>
               <tr data-token="<?= $h($token) ?>" class="<?= $isUploaded ? 'is-uploaded' : '' ?>">
                 <td>
-                  <input type="checkbox" class="received-select-checkbox" name="token[]" value="<?= $h($token) ?>" aria-label="<?= $h($card['callsign'] ?? '') ?> auswählen">
+                  <input type="checkbox" class="received-select-checkbox" name="token[]" value="<?= $h($token) ?>" aria-label="<?= $h($tr('received.select', (string) ($card['callsign'] ?? ''))) ?>">
                 </td>
                 <td>
                   <?php if (!empty($card['file_exists'])): ?>
                   <a href="<?= $h($viewUrl) ?>" target="_blank" rel="noopener">
-                    <img class="received-thumb" src="<?= $h($viewUrl) ?>" alt="Erhaltene QSL-Karte von <?= $h($card['callsign'] ?? '') ?>">
+                    <img class="received-thumb" src="<?= $h($viewUrl) ?>" alt="<?= $h($tr('received.alt', (string) ($card['callsign'] ?? ''))) ?>">
                   </a>
                   <?php else: ?>
-                  <span class="missing">Datei fehlt</span>
+                  <span class="missing"><?= $h($tr('received.missing_file')) ?></span>
                   <?php endif; ?>
                 </td>
                 <td>
@@ -147,24 +151,24 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
                 </td>
                 <td class="nowrap">
                   <?php if (!empty($card['qso_date'])): ?>
-                  <div>QSO: <?= $h($card['qso_date']) ?><?php if (!empty($card['qso_time'])): ?> <?= $h($card['qso_time']) ?> UTC<?php endif; ?></div>
+                  <div><?= $h($tr('received.qso')) ?><?= $h($card['qso_date']) ?><?php if (!empty($card['qso_time'])): ?> <?= $h($card['qso_time']) ?> UTC<?php endif; ?></div>
                   <?php endif; ?>
-                  <div class="muted">Erhalten: <?= $h($card['uploaded_date'] ?? '') ?></div>
+                  <div class="muted"><?= $h($tr('received.got', (string) ($card['uploaded_date'] ?? ''))) ?></div>
                 </td>
                 <td>
                   <?php if (!empty($card['file_exists'])): ?>
                   <div class="received-actions">
-                    <a class="button secondary" href="<?= $h($downloadUrl) ?>" download="<?= $h($downloadFilename) ?>">Herunterladen</a>
-                    <a href="<?= $h($viewUrl) ?>" target="_blank" rel="noopener">Ansehen</a>
+                    <a class="button secondary" href="<?= $h($downloadUrl) ?>" download="<?= $h($downloadFilename) ?>"><?= $h($tr('received.download')) ?></a>
+                    <a href="<?= $h($viewUrl) ?>" target="_blank" rel="noopener"><?= $h($tr('received.view')) ?></a>
                   </div>
                   <?php else: ?>
-                  <span class="missing">nicht verfügbar</span>
+                  <span class="missing"><?= $h($tr('received.unavailable')) ?></span>
                   <?php endif; ?>
                 </td>
                 <td>
                   <label class="inline-check">
                     <input type="checkbox" class="wavelog-uploaded-checkbox" data-token="<?= $h($token) ?>" name="wavelog_uploaded_single[<?= $h($token) ?>]" value="1"<?= $isUploaded ? ' checked' : '' ?>>
-                    In Wavelog hochgeladen <?= qsl_help_tip('wavelog_uploaded') ?>
+                    <?= $h($tr('received.uploaded')) ?> <?= qsl_help_tip('wavelog_uploaded') ?>
                   </label>
                   <div class="save-state muted" aria-live="polite"></div>
                 </td>
@@ -173,29 +177,29 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
             </tbody>
           </table>
         </div>
-        <nav class="pagination-bar" aria-label="Seitennavigation">
+        <nav class="pagination-bar" aria-label="<?= $h($tr('overview.pagination')) ?>">
           <span class="muted">
-            Zeile <?= $curPageStart ?>–<?= $curPageEnd ?> von <?= $curTotalItems ?> (Seite <?= $curPage ?> von <?= $curTotalPages ?>)
+            <?= $h($tr('overview.page_range', $curPageStart, $curPageEnd, $curTotalItems, $curPage, $curTotalPages)) ?>
           </span>
           <?php if ($curTotalPages > 1): ?>
           <div class="pagination-actions">
             <?php if ($curPage > 1): ?>
-            <a class="button secondary" href="<?= $h($pageUrl($curPage - 1)) ?>">← Vorherige <?= $currentPerPage ?></a>
+            <a class="button secondary" href="<?= $h($pageUrl($curPage - 1)) ?>"><?= $h($tr('overview.prev', $currentPerPage)) ?></a>
             <?php else: ?>
-            <span class="button secondary is-disabled" aria-disabled="true">← Vorherige <?= $currentPerPage ?></span>
+            <span class="button secondary is-disabled" aria-disabled="true"><?= $h($tr('overview.prev', $currentPerPage)) ?></span>
             <?php endif; ?>
             <?php if ($curPage < $curTotalPages): ?>
-            <a class="button secondary" href="<?= $h($pageUrl($curPage + 1)) ?>">Nächste <?= $currentPerPage ?> →</a>
+            <a class="button secondary" href="<?= $h($pageUrl($curPage + 1)) ?>"><?= $h($tr('overview.next', $currentPerPage)) ?></a>
             <?php else: ?>
-            <span class="button secondary is-disabled" aria-disabled="true">Nächste <?= $currentPerPage ?> →</span>
+            <span class="button secondary is-disabled" aria-disabled="true"><?= $h($tr('overview.next', $currentPerPage)) ?></span>
             <?php endif; ?>
           </div>
           <?php endif; ?>
         </nav>
         <div class="send-bar">
           <div class="row actions">
-            <button type="submit" name="action" value="download" id="bulk-download-button" disabled>Ausgewählte herunterladen (0)</button>
-            <button type="submit" name="action" value="mark_uploaded" id="bulk-mark-uploaded-button" class="secondary" disabled>Als in Wavelog hochgeladen markieren (0)</button>
+            <button type="submit" name="action" value="download" id="bulk-download-button" disabled><?= $h($tr('received.bulk_download', 0)) ?></button>
+            <button type="submit" name="action" value="mark_uploaded" id="bulk-mark-uploaded-button" class="secondary" disabled><?= $h($tr('received.bulk_mark', 0)) ?></button>
           </div>
         </div>
       </form>
@@ -207,6 +211,11 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
           return;
         }
         const statusUrl = form.dataset.statusUrl || '/erhaltene-karten/status';
+        const savingText = form.dataset.saving || '';
+        const savedText = form.dataset.saved || '';
+        const saveFailedText = form.dataset.saveFailed || '';
+        const bulkDownload = form.dataset.bulkDownload || '';
+        const bulkMark = form.dataset.bulkMark || '';
         const stationInput = form.querySelector('input[name="station_id"]');
         const selectAll = document.getElementById('received-select-all');
         const downloadBtn = document.getElementById('bulk-download-button');
@@ -217,15 +226,19 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
           openCount = 0;
         }
 
+        function fillCount(pattern, count) {
+          return pattern.replace('%d', String(count));
+        }
+
         function updateBulkButtons() {
           const boxes = Array.from(form.querySelectorAll('input[type="checkbox"].received-select-checkbox'));
           const checkedCount = boxes.filter((b) => b.checked).length;
           if (downloadBtn) {
-            downloadBtn.textContent = 'Ausgewählte herunterladen (' + checkedCount + ')';
+            downloadBtn.textContent = fillCount(bulkDownload, checkedCount);
             downloadBtn.disabled = checkedCount === 0;
           }
           if (markBtn) {
-            markBtn.textContent = 'Als in Wavelog hochgeladen markieren (' + checkedCount + ')';
+            markBtn.textContent = fillCount(bulkMark, checkedCount);
             markBtn.disabled = checkedCount === 0;
           }
           if (selectAll) {
@@ -280,7 +293,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
               body.set('wavelog_uploaded', '1');
             }
             if (status) {
-              status.textContent = 'Speichert…';
+              status.textContent = savingText;
             }
             fetch(statusUrl, {
               method: 'POST',
@@ -298,7 +311,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
                 openCountEl.textContent = String(openCount);
               }
               if (status) {
-                status.textContent = 'Gespeichert';
+                status.textContent = savedText;
               }
             }).catch(() => {
               box.checked = !nextChecked;
@@ -306,7 +319,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
                 row.classList.toggle('is-uploaded', box.checked);
               }
               if (status) {
-                status.textContent = 'Speichern fehlgeschlagen';
+                status.textContent = saveFailedText;
               }
             });
           });
@@ -314,9 +327,9 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
       })();
       </script>
       <?php elseif ($hideUploaded && $hiddenUploadedCount > 0): ?>
-      <p class="muted">Alle erhaltenen QSL-Karten sind bereits als in Wavelog hochgeladen markiert und durch den Filter ausgeblendet (<?= $hiddenUploadedCount ?> ausgeblendet).</p>
+      <p class="muted"><?= $h($tr('received.all_hidden', $hiddenUploadedCount)) ?></p>
       <?php else: ?>
-      <p class="muted">Bisher wurden bei Bestätigungen noch keine QSL-Karten hochgeladen.</p>
+      <p class="muted"><?= $h($tr('received.none')) ?></p>
       <?php endif; ?>
     </section>
   </main>

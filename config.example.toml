@@ -10,6 +10,11 @@ wavelog_token = "wl2_replace_me"
 # Bestätigungslinks verwenden diese Adresse.
 public_base_url = "https://qsl.example.org"
 
+# Sprache der Betreiberseiten, wenn der Browser keine unterstützte Sprache nennt.
+# de oder en. Fehlt der Schlüssel, bleibt Deutsch. Die Bestätigungsseite der Gegenstation
+# richtet sich weiter nach deren Sprache (Umgebungsvariable: QSLMAIL_LANGUAGE).
+language = "de"
+
 [qrz]
 username = ""
 password = ""

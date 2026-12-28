@@ -61,7 +61,7 @@ final class WavelogUserDirectory implements UserDirectory
         $this->verifiedToken = null;
         $callsign = strtoupper(trim($username));
         if (preg_match('#^[A-Z0-9][A-Z0-9/._-]{1,31}$#', $callsign) !== 1) {
-            return $this->fail('Rufzeichen ungültig');
+            return $this->fail(I18n::t('auth.bad_callsign'));
         }
         return self::looksLikeToken($secret) ? $this->authenticateToken($callsign, $secret) : $this->authenticatePassword($callsign, $secret);
     }
@@ -85,7 +85,7 @@ final class WavelogUserDirectory implements UserDirectory
     public function checkToken(string $token): array
     {
         if ($this->wavelog === null) {
-            throw new WavelogError('Wavelog ist in qsl-mail nicht konfiguriert');
+            throw new WavelogError(I18n::t('wavelog.not_configured'));
         }
         $info = $this->wavelog->tokenInfo($token, self::TIMEOUT_SECONDS);
         return ['owner' => strtoupper(trim((string) ($info['owner'] ?? ''))), 'user_id' => (int) $info['user_id']];
@@ -94,24 +94,24 @@ final class WavelogUserDirectory implements UserDirectory
     private function authenticateToken(string $callsign, string $token): ?AuthUser
     {
         if ($this->wavelog === null) {
-            return $this->fail('Wavelog ist in qsl-mail nicht konfiguriert');
+            return $this->fail(I18n::t('auth.wavelog_unconfigured'));
         }
         try {
             $info = $this->checkToken($token);
         } catch (WavelogError $exc) {
             return $this->fail($exc->reason());
         } catch (\Throwable) {
-            return $this->fail('Wavelog nicht erreichbar');
+            return $this->fail(I18n::t('auth.wavelog_unreachable'));
         }
         if ($info['owner'] === '' || !hash_equals($info['owner'], $callsign)) {
-            return $this->fail('Rufzeichen passt nicht zum Token');
+            return $this->fail(I18n::t('auth.callsign_mismatch'));
         }
         $userId = $info['user_id'];
         $appOwnerId = $this->appTokenOwnerId();
         $unlinked = $this->store->accountIdForIdentity(self::SOURCE, (string) $userId) === null;
         if ($unlinked && $appOwnerId === null && $this->appTokenConfigured && !$this->store->legacyAccountClaimed(self::SOURCE)) {
             // Without the owner of qsl-mail's token the existing data could end up with the wrong account.
-            return $this->fail('Besitzer des qsl-mail-Tokens nicht ermittelbar, bisherige Daten nicht zuordenbar');
+            return $this->fail(I18n::t('auth.owner_unknown'));
         }
         $known = $this->store->getWavelogUser($userId);
         $role = match (true) {
@@ -126,7 +126,7 @@ final class WavelogUserDirectory implements UserDirectory
     private function authenticatePassword(string $callsign, string $password): ?AuthUser
     {
         if (strlen($password) > LocalUserDirectory::MAX_PASSWORD_LENGTH) {
-            return $this->fail('Passwort zu lang');
+            return $this->fail(I18n::t('auth.password_long'));
         }
         $match = null;
         $checked = false;
@@ -145,7 +145,7 @@ final class WavelogUserDirectory implements UserDirectory
             password_verify($password, LocalUserDirectory::dummyHash());
         }
         if ($match === null) {
-            return $this->fail($checked ? 'Passwort falsch' : 'Noch kein Passwort festgelegt (erste Anmeldung mit Token)');
+            return $this->fail($checked ? I18n::t('auth.password_wrong') : I18n::t('auth.password_unset'));
         }
         if (password_needs_rehash((string) $match['password_hash'], LocalUserDirectory::algorithm())) {
             $this->store->setWavelogPassword($match['user_id'], LocalUserDirectory::hashPassword($password));

@@ -5,15 +5,18 @@ $basePath = (string) ($basePath ?? '');
 $assetBase = (string) ($assetBase ?? '');
 $stationId = (int) ($station_id ?? 0);
 $stationQuery = $stationId > 0 ? '?station_id=' . $stationId : '';
+require __DIR__ . '/_i18n.php';
 require __DIR__ . '/_help.php';
 $sections = \QslMail\Help::handbook();
+$langSwitchPath = '/handbuch';
+$langSwitchQuery = $stationId > 0 ? ['station_id' => (string) $stationId] : [];
 ?>
 <!DOCTYPE html>
-<html lang="de">
+<html lang="<?= $h($htmlLang) ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Handbuch · QSL-Mail</title>
+  <title><?= $h($tr('handbook.title')) ?></title>
 <?php require __DIR__ . '/_theme_head.php'; ?>
 </head>
 <body>
@@ -25,18 +28,19 @@ $sections = \QslMail\Help::handbook();
         </a>
         <div>
           <h1>QSL-Mail</h1>
-          <p>Abläufe von der Anmeldung bis zum Protokoll</p>
+          <p><?= $h($tr('handbook.subtitle')) ?></p>
         </div>
       </div>
+<?php require __DIR__ . '/_lang_switch.php'; ?>
 <?php $navCurrent = 'handbook'; $navStationQuery = $stationQuery; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>
   <main>
     <?php qsl_page_help('handbook', false); ?>
     <section class="panel card handbook">
-      <h2>Handbuch</h2>
-      <p class="muted">Die Abläufe in der Reihenfolge, in der man sie braucht. Kurze Hinweise zu einzelnen Feldern stehen als Fragezeichen auf der jeweiligen Seite.</p>
-      <nav class="handbook-toc" aria-label="Abschnitte">
+      <h2><?= $h($tr('handbook.heading')) ?></h2>
+      <p class="muted"><?= $h($tr('handbook.intro')) ?></p>
+      <nav class="handbook-toc" aria-label="<?= $h($tr('handbook.toc')) ?>">
         <ol>
           <?php foreach ($sections as $section): ?>
           <li><a href="#<?= $h($section['id']) ?>"><?= $h($section['title']) ?></a></li>

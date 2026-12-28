@@ -21,17 +21,17 @@ final class WavelogError extends \RuntimeException
     public function reason(): string
     {
         return match (true) {
-            $this->errorCode === 'unauthorized' => 'Wavelog hat keinen Token erhalten (Header Authorization und X-API-Key fehlen auf dem Weg zu Wavelog)',
-            $this->errorCode === 'token_expired' => 'Der Token ist in Wavelog abgelaufen',
-            $this->errorCode === 'club_access_revoked' => 'Token von Wavelog gesperrt (Club-Mitgliedschaft beendet)',
+            $this->errorCode === 'unauthorized' => I18n::t('wavelog.reason.unauthorized'),
+            $this->errorCode === 'token_expired' => I18n::t('wavelog.reason.expired'),
+            $this->errorCode === 'club_access_revoked' => I18n::t('wavelog.reason.club'),
             $this->errorCode === 'insufficient_scope' => $this->getMessage(),
-            $this->statusCode === 401 => 'Wavelog kennt den Token nicht oder er wurde widerrufen',
-            $this->statusCode === 403 => 'Token von Wavelog gesperrt (z. B. Club-Mitgliedschaft beendet)',
-            $this->statusCode === 429 => 'Wavelog drosselt Anfragen von qsl-mail nach zu vielen Fehlversuchen; bitte in einigen Minuten erneut versuchen',
-            $this->statusCode === 404 => 'API v2 unter wavelog_url nicht gefunden',
+            $this->statusCode === 401 => I18n::t('wavelog.reason.unknown'),
+            $this->statusCode === 403 => I18n::t('wavelog.reason.forbidden'),
+            $this->statusCode === 429 => I18n::t('wavelog.reason.throttled'),
+            $this->statusCode === 404 => I18n::t('wavelog.reason.api_missing'),
             $this->statusCode !== null && $this->statusCode >= 300 && $this->statusCode < 400 => $this->getMessage(),
-            $this->statusCode !== null && $this->statusCode >= 500 => 'Wavelog meldet einen Serverfehler (HTTP ' . $this->statusCode . ')',
-            default => 'Wavelog nicht erreichbar',
+            $this->statusCode !== null && $this->statusCode >= 500 => I18n::t('wavelog.reason.server', $this->statusCode),
+            default => I18n::t('wavelog.reason.unreachable'),
         };
     }
 }
@@ -126,12 +126,10 @@ final class WavelogClient implements WavelogApi
         $this->request('GET', 'status', auth: false);
         $stations ??= $this->listStations();
         if ($stations === []) {
-            throw new WavelogError(
-                'Keine Stationsprofile gefunden. Die Version kann erst mit mindestens einem Stationsprofil geprüft werden. Wavelog 3.2.6 oder neuer ist erforderlich.'
-            );
+            throw new WavelogError(I18n::t('wavelog.no_stations'));
         }
         if (!array_key_exists('qrz_upload', $stations[0])) {
-            throw new WavelogError(self::VERSION_ERROR);
+            throw new WavelogError(I18n::t('wavelog.version'));
         }
     }
 
@@ -489,7 +487,7 @@ final class WavelogClient implements WavelogApi
         $owner = isset($data['owner']) && is_string($data['owner']) && trim($data['owner']) !== '' ? trim($data['owner']) : null;
         $userId = is_numeric($data['user_id'] ?? null) ? (int) $data['user_id'] : 0;
         if ($userId < 1) {
-            throw new WavelogError('Wavelog lieferte keinen Token-Besitzer');
+            throw new WavelogError(I18n::t('wavelog.no_owner'));
         }
         $scopes = is_array($data['scopes'] ?? null)
             ? array_values(array_filter($data['scopes'], 'is_string'))
@@ -536,12 +534,12 @@ final class WavelogClient implements WavelogApi
                 continue;
             }
             if ($response->status === 404 && $this->apiPrefix === null) {
-                $lastError = new WavelogError('API v2 unter ' . $url . ' nicht gefunden', 404);
+                $lastError = new WavelogError(I18n::t('wavelog.api_missing_url', $url), 404);
                 continue;
             }
             if ($response->status >= 300 && $response->status < 400) {
                 throw new WavelogError(
-                    'Wavelog leitet auf eine andere Adresse um (HTTP ' . $response->status . '); qsl-mail schickt den Token dorthin nicht mit. Bitte wavelog_url auf die endgültige Adresse setzen.',
+                    I18n::t('wavelog.redirect', $response->status),
                     $response->status,
                 );
             }
@@ -557,9 +555,9 @@ final class WavelogClient implements WavelogApi
             return is_array($payload) ? $payload : [];
         }
         if ($lastError !== null) {
-            throw new WavelogError('Wavelog API v2 nicht erreichbar: ' . $lastError->getMessage());
+            throw new WavelogError(I18n::t('wavelog.unreachable_detail', $lastError->getMessage()));
         }
-        throw new WavelogError('Wavelog API v2 nicht erreichbar');
+        throw new WavelogError(I18n::t('wavelog.unreachable'));
     }
 
     private function candidatePrefixes(): array
@@ -577,12 +575,12 @@ final class WavelogClient implements WavelogApi
             $required = $error['details']['required_scope'] ?? null;
             if ($code === 'insufficient_scope' && is_string($required) && preg_match('/^[a-z_]+:(read|write)$/', $required) === 1) {
                 return [
-                    'Dem Wavelog-API-Token fehlt das Recht ' . $required . '. Bitte in Wavelog einen Token mit den nötigen Rechten anlegen und unter „Konto“ hinterlegen.',
+                    I18n::t('wavelog.missing_scope', $required),
                     $code,
                 ];
             }
-            return [(string) ($error['message'] ?? ('Wavelog-Fehler ' . ($code ?? ''))), $code];
+            return [(string) ($error['message'] ?? I18n::t('wavelog.api_error', (string) ($code ?? ''))), $code];
         }
-        return ['Wavelog antwortete mit HTTP ' . $response->status, null];
+        return [I18n::t('wavelog.http_status', $response->status), null];
     }
 }

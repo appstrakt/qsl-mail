@@ -71,7 +71,7 @@ final class CurlHttpClient implements HttpClient
     {
         $ch = curl_init($url);
         if ($ch === false) {
-            throw new \RuntimeException('HTTP-Client konnte nicht gestartet werden');
+            throw new \RuntimeException(I18n::t('http.start_failed'));
         }
         $headerLines = [];
         foreach ($headers as $name => $value) {
@@ -96,7 +96,7 @@ final class CurlHttpClient implements HttpClient
         $location = (string) (curl_getinfo($ch, CURLINFO_REDIRECT_URL) ?: '');
         $error = curl_error($ch);
         if ($responseBody === false) {
-            throw new \RuntimeException($error !== '' ? $error : 'HTTP-Anfrage fehlgeschlagen');
+            throw new \RuntimeException($error !== '' ? $error : I18n::t('http.request_failed'));
         }
         return [new HttpResponse($status, (string) $responseBody), $location];
     }

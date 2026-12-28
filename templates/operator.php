@@ -5,10 +5,13 @@ $sources = ['qso' => 'QSO', 'qrz' => 'QRZ', 'hamqth' => 'HamQTH'];
 $basePath = (string) ($basePath ?? '');
 $assetBase = (string) ($assetBase ?? '');
 $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'] : '';
+require __DIR__ . '/_i18n.php';
 require __DIR__ . '/_help.php';
+$langSwitchPath = '/';
+$langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $station['id']] : [];
 ?>
 <!DOCTYPE html>
-<html lang="de">
+<html lang="<?= $h($htmlLang) ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,9 +27,10 @@ require __DIR__ . '/_help.php';
         </a>
         <div>
           <h1>QSL-Mail</h1>
-          <p>Papierkarten aus Wavelog per E-Mail versenden</p>
+          <p><?= $h($tr('overview.subtitle')) ?></p>
         </div>
       </div>
+<?php require __DIR__ . '/_lang_switch.php'; ?>
 <?php $navCurrent = 'overview'; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>
@@ -38,7 +42,7 @@ require __DIR__ . '/_help.php';
     <?php if (!empty($stations)): ?>
     <section class="panel card">
       <form method="get" action="<?= $h($basePath) ?>/" class="row">
-        <label>Stationsprofil <?= qsl_help_tip('station') ?>
+        <label><?= $h($tr('overview.station')) ?> <?= qsl_help_tip('station') ?>
           <select name="station_id" class="callsign-field" onchange="this.form.submit()">
             <?php foreach ($stations as $item): ?>
             <option value="<?= $h($item['id']) ?>" <?= ($station && (int) $item['id'] === (int) $station['id']) ? 'selected' : '' ?>>
@@ -47,50 +51,48 @@ require __DIR__ . '/_help.php';
             <?php endforeach; ?>
           </select>
         </label>
-        <noscript><button type="submit">Station laden</button></noscript>
+        <noscript><button type="submit"><?= $h($tr('overview.load_station')) ?></button></noscript>
       </form>
     </section>
 
     <?php if (!empty($station)): ?>
     <section class="panel card">
-      <h2>QSO-Übersicht</h2>
+      <h2><?= $h($tr('overview.heading')) ?></h2>
       <p class="muted">
-        <?= !empty($hide_paper_sent)
-            ? 'Ausgeblendet werden Verbindungen, deren Papier-QSL in Wavelog als gesendet oder ignoriert markiert ist.'
-            : 'Angezeigt werden auch Verbindungen, die in Wavelog als gesendete Papier-QSL markiert sind (inkl. per E-Mail versendeter Karten).' ?>
+        <?= $h(!empty($hide_paper_sent) ? $tr('overview.hide_sent_on') : $tr('overview.hide_sent_off')) ?>
       </p>
       <form method="get" action="<?= $h($basePath) ?>/" class="filter-bar">
         <input type="hidden" name="station_id" value="<?= $h($station['id']) ?>">
         <input type="hidden" name="filter_submitted" value="1">
         <label class="inline-check filter-toggle">
           <input type="checkbox" name="hide_paper_sent" value="1"<?= !empty($hide_paper_sent) ? ' checked' : '' ?> onchange="this.form.submit()">
-          Als gesendet markierte Papier-QSLs ausblenden <?= qsl_help_tip('hide_paper_sent') ?>
+          <?= $h($tr('overview.hide_paper')) ?> <?= qsl_help_tip('hide_paper_sent') ?>
         </label>
         <label class="inline-check filter-toggle">
           <input type="checkbox" name="hide_electronic" value="1"<?= !empty($hide_electronic) ? ' checked' : '' ?> onchange="this.form.submit()">
-          Bereits elektronisch bestätigte QSOs ausblenden (LoTW, eQSL, Club Log, QRZ) <?= qsl_help_tip('hide_electronic') ?>
+          <?= $h($tr('overview.hide_electronic')) ?> <?= qsl_help_tip('hide_electronic') ?>
         </label>
         <?php
           $currentPerPage = (int) ($per_page ?? 20);
           $pageSizes = is_array($allowed_page_sizes ?? null) ? $allowed_page_sizes : [10, 20, 50, 100];
         ?>
         <label class="inline-select">
-          Zeilen pro Seite <?= qsl_help_tip('per_page') ?>
+          <?= $h($tr('overview.per_page')) ?> <?= qsl_help_tip('per_page') ?>
           <select name="per_page" onchange="this.form.submit()">
             <?php foreach ($pageSizes as $size): ?>
             <option value="<?= (int) $size ?>"<?= $currentPerPage === (int) $size ? ' selected' : '' ?>><?= (int) $size ?></option>
             <?php endforeach; ?>
           </select>
         </label>
-        <noscript><button type="submit" class="secondary">Filter anwenden</button></noscript>
+        <noscript><button type="submit" class="secondary"><?= $h($tr('overview.apply_filter')) ?></button></noscript>
         <?php if (!empty($hide_paper_sent)): ?>
           <span class="filter-badge">
-            <?= (int) ($hidden_paper_sent_count ?? 0) ?> als gesendet markiert ausgeblendet
+            <?= $h($tr('overview.hidden_paper', (int) ($hidden_paper_sent_count ?? 0))) ?>
           </span>
         <?php endif; ?>
         <?php if (!empty($hide_electronic)): ?>
           <span class="filter-badge">
-            <?= (int) ($hidden_electronic_count ?? 0) ?> elektronisch bestätigt ausgeblendet
+            <?= $h($tr('overview.hidden_electronic', (int) ($hidden_electronic_count ?? 0))) ?>
           </span>
         <?php endif; ?>
       </form>
@@ -103,16 +105,16 @@ require __DIR__ . '/_help.php';
             <thead>
               <tr>
                 <th></th>
-                <th>Rufzeichen</th>
-                <th>Datum / Zeit UTC</th>
-                <th>Band</th>
-                <th>Mode</th>
-                <th>RST</th>
-                <th>PSE / TNX QSL <?= qsl_help_tip('pse_tnx') ?></th>
-                <th>Kommentar <?= qsl_help_tip('comment') ?></th>
-                <th>E-Mail</th>
-                <th>Bestätigung</th>
-                <th>Upload</th>
+                <th><?= $h($tr('overview.col_call')) ?></th>
+                <th><?= $h($tr('overview.col_datetime')) ?></th>
+                <th><?= $h($tr('overview.col_band')) ?></th>
+                <th><?= $h($tr('overview.col_mode')) ?></th>
+                <th><?= $h($tr('overview.col_rst')) ?></th>
+                <th><?= $h($tr('overview.col_pse')) ?> <?= qsl_help_tip('pse_tnx') ?></th>
+                <th><?= $h($tr('overview.col_comment')) ?> <?= qsl_help_tip('comment') ?></th>
+                <th><?= $h($tr('overview.col_email')) ?></th>
+                <th><?= $h($tr('overview.col_confirm')) ?></th>
+                <th><?= $h($tr('overview.col_upload')) ?></th>
                 <th></th>
               </tr>
             </thead>
@@ -122,7 +124,7 @@ require __DIR__ . '/_help.php';
               <tr data-qso-id="<?= $h($qsoId) ?>">
                 <td>
                   <?php if (!empty($row['email'])): ?>
-                  <input type="checkbox" name="qso_id[]" value="<?= $h($qsoId) ?>" aria-label="<?= $h($row['qso']['call'] ?? '') ?> zum Versand auswählen">
+                  <input type="checkbox" name="qso_id[]" value="<?= $h($qsoId) ?>" aria-label="<?= $h($tr('overview.select_qso', (string) ($row['qso']['call'] ?? ''))) ?>">
                   <?php endif; ?>
                 </td>
                 <?php
@@ -151,26 +153,26 @@ require __DIR__ . '/_help.php';
                   <div class="card-checks">
                     <label class="inline-check">
                       <input type="checkbox" class="card-option-input" name="pse_qsl[<?= $h($qsoId) ?>]" value="1"<?= !empty($row['fields']['pse_qsl']) ? ' checked' : '' ?>>
-                      PSE QSL
+                      <?= $h($tr('overview.pse')) ?>
                     </label>
                     <label class="inline-check">
                       <input type="checkbox" class="card-option-input" name="tnx_qsl[<?= $h($qsoId) ?>]" value="1"<?= !empty($row['fields']['tnx_qsl']) ? ' checked' : '' ?>>
-                      TNX QSL
+                      <?= $h($tr('overview.tnx')) ?>
                     </label>
                   </div>
                 </td>
                 <td>
-                  <input type="text" class="card-comment card-option-input" name="comment[<?= $h($qsoId) ?>]" value="<?= $h($row['fields']['comment'] ?? '') ?>" placeholder="Kommentar neben TNX QSL" maxlength="120" aria-label="Kommentar für <?= $h($row['qso']['call'] ?? '') ?>">
+                  <input type="text" class="card-comment card-option-input" name="comment[<?= $h($qsoId) ?>]" value="<?= $h($row['fields']['comment'] ?? '') ?>" placeholder="<?= $h($tr('overview.comment_placeholder')) ?>" maxlength="120" aria-label="<?= $h($tr('overview.comment_for', (string) ($row['qso']['call'] ?? ''))) ?>">
                   <div class="save-state muted" aria-live="polite"></div>
                 </td>
                 <td>
                   <?php if (!empty($row['email'])): ?>
                     <?= $h($row['email']) ?>
-                    <div class="muted">Quelle: <?= $h($sources[$row['email_source']] ?? $row['email_source']) ?></div>
+                    <div class="muted"><?= $h($tr('overview.source', (string) ($sources[$row['email_source']] ?? $row['email_source']))) ?></div>
                   <?php elseif (!empty($row['email_pending'])): ?>
-                    <span class="missing">Adresse wird gesucht</span>
+                    <span class="missing"><?= $h($tr('overview.email_pending')) ?></span>
                   <?php else: ?>
-                    <span class="missing">keine E-Mail</span>
+                    <span class="missing"><?= $h($tr('overview.no_email')) ?></span>
                   <?php endif; ?>
                 </td>
                 <?php
@@ -183,10 +185,10 @@ require __DIR__ . '/_help.php';
                 $sendOpen = $send !== null && !$sendFailed && !$sendConfirmed;
                 ?>
                 <td>
-                  <?php if ($sendConfirmed): ?>bestätigt
-                  <?php elseif ($sendOpen): ?>offen
+                  <?php if ($sendConfirmed): ?><?= $h($tr('overview.confirmed')) ?>
+                  <?php elseif ($sendOpen): ?><?= $h($tr('overview.open')) ?>
                   <?php elseif ($sendFailed): ?>
-                    <span class="missing">Fehler</span>
+                    <span class="missing"><?= $h($tr('overview.failed')) ?></span>
                     <?php if (!empty($send['error_message'])): ?>
                     <div class="muted send-error"><?= $h($send['error_message']) ?></div>
                     <?php endif; ?>
@@ -194,11 +196,11 @@ require __DIR__ . '/_help.php';
                 </td>
                 <td>
                   <?php if (!empty($send['uploaded_at']) && !$sendFailed): ?>
-                    <a href="<?= $h($basePath) ?>/uploads/<?= $h($send['token']) ?>">Karte ansehen</a>
-                  <?php elseif ($sendOpen || $sendConfirmed): ?>noch kein Upload
+                    <a href="<?= $h($basePath) ?>/uploads/<?= $h($send['token']) ?>"><?= $h($tr('overview.view_card')) ?></a>
+                  <?php elseif ($sendOpen || $sendConfirmed): ?><?= $h($tr('overview.no_upload')) ?>
                   <?php else: ?>—<?php endif; ?>
                 </td>
-                <td><a class="preview-link" href="<?= $h($basePath) ?>/vorschau/<?= $h($qsoId) ?>?station_id=<?= $h($station['id']) ?><?= isset($preselected_design) && $preselected_design !== null ? '&amp;design=' . $h(rawurlencode((string) $preselected_design)) : '' ?>" data-base-href="<?= $h($basePath) ?>/vorschau/<?= $h($qsoId) ?>?station_id=<?= $h($station['id']) ?>">Vorschau</a></td>
+                <td><a class="preview-link" href="<?= $h($basePath) ?>/vorschau/<?= $h($qsoId) ?>?station_id=<?= $h($station['id']) ?><?= isset($preselected_design) && $preselected_design !== null ? '&amp;design=' . $h(rawurlencode((string) $preselected_design)) : '' ?>" data-base-href="<?= $h($basePath) ?>/vorschau/<?= $h($qsoId) ?>?station_id=<?= $h($station['id']) ?>"><?= $h($tr('overview.preview')) ?></a></td>
               </tr>
               <?php endforeach; ?>
             </tbody>
@@ -213,21 +215,21 @@ require __DIR__ . '/_help.php';
           $prevPageUrl = $basePath . '/?' . http_build_query(['station_id' => (int) $station['id'], 'page' => max(1, $curPage - 1)]);
           $nextPageUrl = $basePath . '/?' . http_build_query(['station_id' => (int) $station['id'], 'page' => min($curTotalPages, $curPage + 1)]);
         ?>
-        <nav class="pagination-bar" aria-label="Seitennavigation">
+        <nav class="pagination-bar" aria-label="<?= $h($tr('overview.pagination')) ?>">
           <span class="muted">
-            Zeile <?= $curPageStart ?>–<?= $curPageEnd ?> von <?= $curTotalItems ?> (Seite <?= $curPage ?> von <?= $curTotalPages ?>)
+            <?= $h($tr('overview.page_range', $curPageStart, $curPageEnd, $curTotalItems, $curPage, $curTotalPages)) ?>
           </span>
           <?php if ($curTotalPages > 1): ?>
           <div class="pagination-actions">
             <?php if ($curPage > 1): ?>
-            <a class="button secondary" href="<?= $h($prevPageUrl) ?>">← Vorherige <?= $currentPerPage ?></a>
+            <a class="button secondary" href="<?= $h($prevPageUrl) ?>"><?= $h($tr('overview.prev', $currentPerPage)) ?></a>
             <?php else: ?>
-            <span class="button secondary is-disabled" aria-disabled="true">← Vorherige <?= $currentPerPage ?></span>
+            <span class="button secondary is-disabled" aria-disabled="true"><?= $h($tr('overview.prev', $currentPerPage)) ?></span>
             <?php endif; ?>
             <?php if ($curPage < $curTotalPages): ?>
-            <a class="button secondary" href="<?= $h($nextPageUrl) ?>">Nächste <?= $currentPerPage ?> →</a>
+            <a class="button secondary" href="<?= $h($nextPageUrl) ?>"><?= $h($tr('overview.next', $currentPerPage)) ?></a>
             <?php else: ?>
-            <span class="button secondary is-disabled" aria-disabled="true">Nächste <?= $currentPerPage ?> →</span>
+            <span class="button secondary is-disabled" aria-disabled="true"><?= $h($tr('overview.next', $currentPerPage)) ?></span>
             <?php endif; ?>
           </div>
           <?php endif; ?>
@@ -241,16 +243,16 @@ require __DIR__ . '/_help.php';
                   $preselectedChoice = $choice;
               }
           }
-          $designGroups = ['own' => 'Eigene Designs', 'blank' => 'Blanko-Karten', 'standard' => 'Standard'];
+          $designGroups = ['own' => $tr('overview.group_own'), 'blank' => $tr('overview.group_blank'), 'standard' => $tr('overview.group_standard')];
         ?>
         <fieldset class="design-choice" id="send-design-choice">
-          <legend>Kartendesign für diesen Versandlauf <?= qsl_help_tip('design') ?></legend>
+          <legend><?= $h($tr('overview.design_legend')) ?> <?= qsl_help_tip('design') ?></legend>
           <div class="design-choice-body">
-            <img class="preview design-thumb card-a6" id="send-design-thumb" src="<?= $h($preselectedChoice['image_url'] ?? '') ?>" alt="Gewähltes Kartendesign"<?= $preselectedChoice === null ? ' hidden' : '' ?>>
+            <img class="preview design-thumb card-a6" id="send-design-thumb" src="<?= $h($preselectedChoice['image_url'] ?? '') ?>" alt="<?= $h($tr('overview.design_alt')) ?>"<?= $preselectedChoice === null ? ' hidden' : '' ?>>
             <div class="design-choice-fields">
-              <label class="template-select-label">Design
+              <label class="template-select-label"><?= $h($tr('overview.design')) ?>
                 <select name="design" id="send-design" required>
-                  <option value=""<?= $preselectedChoice === null ? ' selected' : '' ?>>— Design wählen —</option>
+                  <option value=""<?= $preselectedChoice === null ? ' selected' : '' ?>><?= $h($tr('overview.design_choose')) ?></option>
                   <?php foreach ($designGroups as $groupKind => $groupLabel): ?>
                   <?php $groupItems = array_filter($designChoices, static fn(array $choice): bool => $choice['kind'] === $groupKind); ?>
                   <?php if ($groupItems !== []): ?>
@@ -265,15 +267,13 @@ require __DIR__ . '/_help.php';
               </label>
               <label class="inline-check design-confirm">
                 <input type="checkbox" name="design_confirmed" value="1" id="send-design-confirmed" required>
-                <span id="send-design-confirm-text"><?= $preselectedChoice !== null
-                    ? 'Design „' . $h($preselectedChoice['name']) . '“ für alle Karten dieses Versands verwenden'
-                    : 'Erst ein Design wählen, dann für alle Karten dieses Versands bestätigen' ?></span>
+                <span id="send-design-confirm-text"><?= $h($preselectedChoice !== null
+                    ? $tr('overview.design_use', (string) $preselectedChoice['name'])
+                    : $tr('overview.design_need')) ?></span>
                 <?= qsl_help_tip('design_confirm') ?>
               </label>
-              <p class="muted design-choice-hint"><?= $preselectedChoice !== null
-                  ? 'Vorausgewählt ist das zuletzt genutzte Design. Ohne Bestätigung wird nichts versendet.'
-                  : 'Ohne gewähltes und bestätigtes Design wird nichts versendet.' ?>
-                <a href="<?= $h($basePath) ?>/kartendesign?station_id=<?= $h($station['id']) ?>">Designs verwalten</a></p>
+              <p class="muted design-choice-hint"><?= $h($preselectedChoice !== null ? $tr('overview.design_preselected') : $tr('overview.design_required')) ?>
+                <a href="<?= $h($basePath) ?>/kartendesign?station_id=<?= $h($station['id']) ?>"><?= $h($tr('overview.manage_designs')) ?></a></p>
             </div>
           </div>
         </fieldset>
@@ -281,20 +281,20 @@ require __DIR__ . '/_help.php';
           <?php $mailTemplates = is_array($mail_templates ?? null) ? $mail_templates : []; ?>
           <?php $selectedTemplateId = (int) ($selected_template_id ?? 0); ?>
           <?php if ($mailTemplates !== []): ?>
-          <label class="template-select-label">E-Mail-Vorlage für diesen Versand <?= qsl_help_tip('mail_template') ?>
+          <label class="template-select-label"><?= $h($tr('overview.template')) ?> <?= qsl_help_tip('mail_template') ?>
             <select name="template_id" id="send-template-id">
               <?php foreach ($mailTemplates as $tpl): ?>
               <option value="<?= $h($tpl['id']) ?>"<?= (int) $tpl['id'] === $selectedTemplateId ? ' selected' : '' ?>>
-                <?= $h($tpl['name']) ?><?= !empty($tpl['is_default']) ? ' (Standard)' : '' ?>
+                <?= $h($tpl['name']) ?><?= !empty($tpl['is_default']) ? $h($tr('overview.template_default')) : '' ?>
               </option>
               <?php endforeach; ?>
             </select>
           </label>
           <?php endif; ?>
           <div class="row actions">
-            <button type="submit" id="send-selected-button" disabled>Ausgewählte Karten senden (0)</button>
-            <button type="submit" class="secondary" formaction="<?= $h($basePath) ?>/kartenfelder" formnovalidate>Kartenfelder speichern</button>
-            <a class="button secondary" href="<?= $h($basePath) ?>/vorlagen<?= !empty($station['id']) ? '?station_id=' . $h($station['id']) : '' ?>">Vorlagen bearbeiten</a>
+            <button type="submit" id="send-selected-button" disabled><?= $h($tr('overview.send', 0)) ?></button>
+            <button type="submit" class="secondary" formaction="<?= $h($basePath) ?>/kartenfelder" formnovalidate><?= $h($tr('overview.save_fields')) ?></button>
+            <a class="button secondary" href="<?= $h($basePath) ?>/vorlagen<?= !empty($station['id']) ? '?station_id=' . $h($station['id']) : '' ?>"><?= $h($tr('overview.edit_templates')) ?></a>
           </div>
         </div>
       </form>
@@ -318,7 +318,7 @@ require __DIR__ . '/_help.php';
           }
           const count = form.querySelectorAll('input[type="checkbox"][name="qso_id[]"]:checked').length;
           const designReady = chosenDesign() !== null && designConfirmed && designConfirmed.checked;
-          sendButton.textContent = 'Ausgewählte Karten senden (' + count + ')';
+          sendButton.textContent = <?= json_encode($tr('overview.send'), JSON_UNESCAPED_UNICODE) ?>.replace('%d', String(count));
           sendButton.disabled = count === 0 || !designReady;
         }
         function updateDesign() {
@@ -334,8 +334,8 @@ require __DIR__ . '/_help.php';
           }
           if (designConfirmText) {
             designConfirmText.textContent = option !== null
-              ? 'Design „' + (option.dataset.name || option.textContent.trim()) + '“ für alle Karten dieses Versands verwenden'
-              : 'Erst ein Design wählen, dann für alle Karten dieses Versands bestätigen';
+              ? <?= json_encode($tr('overview.design_use', '%s'), JSON_UNESCAPED_UNICODE) ?>.replace('%s', option.dataset.name || option.textContent.trim())
+              : <?= json_encode($tr('overview.design_need'), JSON_UNESCAPED_UNICODE) ?>;
           }
           form.querySelectorAll('a.preview-link[data-base-href]').forEach((link) => {
             link.href = link.dataset.baseHref + (option !== null ? '&design=' + encodeURIComponent(option.value) : '');
@@ -400,7 +400,7 @@ require __DIR__ . '/_help.php';
           body.set('comment[' + qsoId + ']', comment ? comment.value : '');
 
           if (status) {
-            status.textContent = 'Speichert…';
+            status.textContent = <?= json_encode($tr('overview.saving'), JSON_UNESCAPED_UNICODE) ?>;
           }
           const req = fetch(saveUrl, {
             method: 'POST',
@@ -411,11 +411,11 @@ require __DIR__ . '/_help.php';
               throw new Error('HTTP ' + res.status);
             }
             if (status) {
-              status.textContent = 'Gespeichert';
+              status.textContent = <?= json_encode($tr('overview.saved'), JSON_UNESCAPED_UNICODE) ?>;
             }
           }).catch(() => {
             if (status) {
-              status.textContent = 'Speichern fehlgeschlagen';
+              status.textContent = <?= json_encode($tr('overview.save_failed'), JSON_UNESCAPED_UNICODE) ?>;
             }
           }).finally(() => {
             if (inFlight.get(qsoId) === req) {
@@ -477,13 +477,13 @@ require __DIR__ . '/_help.php';
       </script>
       <?php else: ?>
       <?php if (!empty($hide_paper_sent) && !empty($hidden_paper_sent_count) && !empty($hide_electronic) && !empty($hidden_electronic_count)): ?>
-      <p>Alle QSOs dieser Station sind durch die Filter ausgeblendet (<?= (int) $hidden_paper_sent_count ?> als gesendet markiert, <?= (int) $hidden_electronic_count ?> bereits elektronisch bestätigt).</p>
+      <p><?= $h($tr('overview.empty_both', (int) $hidden_paper_sent_count, (int) $hidden_electronic_count)) ?></p>
       <?php elseif (!empty($hide_paper_sent) && !empty($hidden_paper_sent_count)): ?>
-      <p>Alle QSOs dieser Station sind durch den Filter ausgeblendet (<?= (int) $hidden_paper_sent_count ?> als gesendet markiert).</p>
+      <p><?= $h($tr('overview.empty_paper', (int) $hidden_paper_sent_count)) ?></p>
       <?php elseif (!empty($hide_electronic) && !empty($hidden_electronic_count)): ?>
-      <p>Alle offenen QSOs dieser Station sind durch den Filter ausgeblendet (<?= (int) $hidden_electronic_count ?> bereits elektronisch bestätigt).</p>
+      <p><?= $h($tr('overview.empty_electronic', (int) $hidden_electronic_count)) ?></p>
       <?php else: ?>
-      <p>Für diese Station gibt es keine QSOs.</p>
+      <p><?= $h($tr('overview.empty')) ?></p>
       <?php endif; ?>
       <?php endif; ?>
     </section>
@@ -491,8 +491,7 @@ require __DIR__ . '/_help.php';
     <?php endif; ?>
 
     <footer class="note">
-      Wavelog wird nur über API v2 gelesen. Nach dem Versand und nach der Bestätigung setzt die App den Papier-QSL-Status.
-      QRZ-, HamQTH- und SMTP-Zugänge liegen in der lokalen Konfiguration dieser App.
+      <?= $h($tr('overview.footer')) ?>
     </footer>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>

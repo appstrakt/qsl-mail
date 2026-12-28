@@ -48,6 +48,8 @@ final class Application
     /** @var \Closure(string):(?WavelogApi) */
     private \Closure $wavelogFactory;
     private ?TokenVault $vault = null;
+    private bool $languageExplicit = false;
+    private string $languageCode = I18n::FALLBACK;
 
     public function __construct(
         public Config $config,
@@ -110,20 +112,21 @@ final class Application
         $method = strtoupper($method);
         $path = self::normalizePath($path);
         $this->session = null;
+        $this->prepareLanguage($path, $query, $acceptLanguage, $cookies);
         if ($this->auth === null) {
             $this->activateAccount(Store::LEGACY_ACCOUNT_ID, true);
-            return $this->route($method, $path, $query, $post, $files, $acceptLanguage);
+            return $this->finishLanguage($this->route($method, $path, $query, $post, $files, $acceptLanguage), $path);
         }
         $this->deactivateAccount();
         if (self::isPublicRoute($method, $path)) {
-            return $this->route($method, $path, $query, $post, $files, $acceptLanguage);
+            return $this->finishLanguage($this->route($method, $path, $query, $post, $files, $acceptLanguage), $path);
         }
         $response = $this->authGate($method, $path, $query, $post, $cookies)
             ?? $this->route($method, $path, $query, $post, $files, $acceptLanguage);
         $response->headers['Cache-Control'] = 'no-store';
         $response->headers['X-Frame-Options'] = 'DENY';
         $response->headers['Referrer-Policy'] = 'same-origin';
-        return $response;
+        return $this->finishLanguage($response, $path);
     }
 
     /** Pages for QSL recipients: reachable only with the random token from their e-mail, never behind a login. */
@@ -270,7 +273,7 @@ final class Application
                 'stations' => [],
                 'station' => null,
                 'rows' => [],
-                'error' => $exc->getMessage(),
+                'error' => self::shownWavelog($exc),
                 'notice' => null,
                 'hide_paper_sent' => false,
                 'hidden_paper_sent_count' => 0,
@@ -288,7 +291,84 @@ final class Application
             ]), 200);
         }
 
-        return Response::html('Nicht gefunden', 404);
+        return Response::html(I18n::t('error.not_found'), 404);
+    }
+
+    private static function isConfirmPath(string $path): bool
+    {
+        return $path === '/bestaetigen' || str_starts_with($path, '/bestaetigen/');
+    }
+
+    /** @param array<string, mixed> $query @param array<string, mixed> $cookies */
+    private function prepareLanguage(string $path, array $query, ?string $acceptLanguage, array $cookies): void
+    {
+        I18n::boot($this->config->language);
+        $this->languageExplicit = false;
+        $this->languageCode = I18n::installation();
+        if (self::isConfirmPath($path)) {
+            return;
+        }
+        $requested = isset($query['lang']) ? (string) $query['lang'] : null;
+        $cookie = isset($cookies[I18n::COOKIE]) && is_string($cookies[I18n::COOKIE]) ? $cookies[I18n::COOKIE] : null;
+        [$code, $explicit] = I18n::resolve($requested, $cookie, $acceptLanguage);
+        I18n::use($code);
+        $this->languageCode = $code;
+        $this->languageExplicit = $explicit;
+    }
+
+    private function finishLanguage(Response $response, string $path): Response
+    {
+        if ($this->languageExplicit && !self::isConfirmPath($path)) {
+            $response->withCookie(I18n::cookieHeader($this->languageCode, $this->cookiePath()));
+        }
+        return $response;
+    }
+
+    private function useConfirmHelpLanguage(string $lang): void
+    {
+        I18n::use(I18n::has($lang) ? $lang : I18n::FALLBACK);
+    }
+
+    /** @return list<array{token:string,label:string,group:string,description:string}> */
+    private static function translatedVariables(): array
+    {
+        $groups = [
+            'Kontakt' => 'var.group.contact',
+            'QSO' => 'var.group.qso',
+            'QSL & Station' => 'var.group.qsl',
+            'Karte & Link' => 'var.group.card',
+        ];
+        $out = [];
+        foreach (MailTemplates::variableDefinitions() as $item) {
+            $name = trim($item['token'], '{}');
+            $out[] = [
+                'token' => $item['token'],
+                'label' => I18n::t('var.' . $name),
+                'group' => I18n::t($groups[$item['group']] ?? 'var.group.qso'),
+                'description' => I18n::t('var.desc.' . $name),
+            ];
+        }
+        return $out;
+    }
+
+    /** @return array<string, string> */
+    private static function fieldLabels(): array
+    {
+        $labels = [];
+        foreach (array_keys(CardLayout::FIELDS) as $field) {
+            $labels[$field] = I18n::t('field.' . $field);
+        }
+        return $labels;
+    }
+
+    /** @return array<string, string> */
+    private static function fontLabels(): array
+    {
+        $labels = [];
+        foreach (array_keys(CardLayout::FONTS) as $font) {
+            $labels[$font] = I18n::t('font.' . $font);
+        }
+        return $labels;
     }
 
     public static function fromGlobals(): self
@@ -446,7 +526,7 @@ final class Application
                 'stations' => [],
                 'station' => null,
                 'rows' => [],
-                'error' => $exc->getMessage(),
+                'error' => self::shownWavelog($exc),
                 'notice' => $notice,
                 'hide_paper_sent' => $hidePaperSent,
                 'hidden_paper_sent_count' => 0,
@@ -507,7 +587,7 @@ final class Application
         $qsos = $client->listQsos((int) $station['id']);
         $notes = [];
         if ($client->qsoListTruncated()) {
-            $notes[] = 'Es wurden nicht alle QSOs geladen, weil das Seitenlimit oder das Zeitlimit erreicht wurde.';
+            $notes[] = I18n::t('msg.partial_qsos');
         }
         $visibleQsos = $qsos;
         $hiddenPaperSentCount = 0;
@@ -528,13 +608,13 @@ final class Application
                     $qsoUntil,
                 );
                 if ($client->confirmationListTruncated()) {
-                    $notes[] = 'Es wurden nicht alle elektronischen Bestätigungen geladen, weil das Seitenlimit oder das Zeitlimit erreicht wurde.';
+                    $notes[] = I18n::t('msg.partial_electronic');
                 }
                 $filtered = Selection::excludeElectronicallyConfirmed($visibleQsos, $confirmations);
                 $hiddenElectronicCount = count($visibleQsos) - count($filtered);
                 $visibleQsos = $filtered;
             } catch (WavelogError $exc) {
-                $errors[] = 'Elektronische Bestätigungen konnten nicht geladen werden: ' . $exc->getMessage();
+                $errors[] = I18n::t('msg.electronic_failed', self::shownWavelog($exc));
             }
         }
         $paged = self::paginateItems($visibleQsos, $requestedPage, $perPage);
@@ -557,7 +637,7 @@ final class Application
             ];
         }
         if ($pending) {
-            $notes[] = 'Fehlende Adressen holt der Hintergrundlauf. Bis dahin lässt sich das QSO nicht zum Versand auswählen.';
+            $notes[] = I18n::t('msg.address_pending');
         }
         return [
             'stations' => $stations,
@@ -615,7 +695,7 @@ final class Application
             $station = $stations !== [] ? $this->selectStation($stations, $stationId, $client) : null;
         } catch (WavelogError $exc) {
             $stations = [];
-            $loadError = $exc->getMessage();
+            $loadError = self::shownWavelog($exc);
         }
         $currentStationId = $station !== null ? (int) $station['id'] : 0;
         return Response::html($this->render('card_design', [
@@ -635,28 +715,28 @@ final class Application
         $stationId = (int) ($post['station_id'] ?? 0);
         $scope = (string) ($post['scope'] ?? '') === Store::DESIGN_BLANK ? Store::DESIGN_BLANK : Store::DESIGN_OWN;
         if ($scope === Store::DESIGN_BLANK && !$this->isAdmin()) {
-            return $this->accessDenied('Blanko-Karten für alle Benutzer können nur Administratoren hochladen.', 403);
+            return $this->accessDenied(I18n::t('msg.blank_upload_admin'), 403);
         }
         $file = $files['design'] ?? null;
         try {
             if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-                throw new \InvalidArgumentException('Bitte eine Bilddatei auswählen.');
+                throw new \InvalidArgumentException(I18n::t('msg.choose_image'));
             }
             $content = (string) file_get_contents((string) $file['tmp_name']);
             $this->validateUpload(isset($file['type']) ? (string) $file['type'] : null, $content);
             $png = Cards::normalizeDesignUpload($content);
             $name = trim((string) ($post['name'] ?? ''));
             if ($name === '') {
-                $name = pathinfo((string) ($file['name'] ?? ''), PATHINFO_FILENAME) ?: 'Kartendesign';
+                $name = pathinfo((string) ($file['name'] ?? ''), PATHINFO_FILENAME) ?: I18n::t('design.unnamed');
             }
             $designId = $this->store->addDesign($scope, $name, $png);
         } catch (\Throwable $exc) {
-            return $this->designPageRedirect($stationId, 'error', 'Kartendesign nicht gespeichert: ' . self::userFacingError($exc));
+            return $this->designPageRedirect($stationId, 'error', I18n::t('msg.design_save_failed', self::userFacingError($exc)));
         }
         $saved = (string) ($this->store->getDesign($designId)['name'] ?? $name);
         return $this->designPageRedirect($stationId, 'notice', $scope === Store::DESIGN_BLANK
-            ? 'Blanko-Karte „' . $saved . '“ steht jetzt allen Benutzern zur Verfügung.'
-            : 'Eigenes Design „' . $saved . '“ gespeichert.');
+            ? I18n::t('msg.blank_saved', $saved)
+            : I18n::t('msg.own_saved', $saved));
     }
 
     private function changeDesign(bool $remove, array $post): Response
@@ -665,17 +745,17 @@ final class Application
         $designId = (int) ($post['design_id'] ?? 0);
         $design = $this->store->visibleDesign($designId);
         if ($design === null) {
-            return $this->designPageRedirect($stationId, 'error', 'Kartendesign nicht gefunden.');
+            return $this->designPageRedirect($stationId, 'error', I18n::t('msg.not_found_design'));
         }
         if ($design['scope'] === Store::DESIGN_BLANK && !$this->isAdmin()) {
-            return $this->accessDenied('Blanko-Karten können nur Administratoren umbenennen oder entfernen.', 403);
+            return $this->accessDenied(I18n::t('msg.blank_manage_admin'), 403);
         }
         if ($remove) {
             if ($this->store->designInActiveRun($designId)) {
-                return $this->designPageRedirect($stationId, 'error', '„' . $design['name'] . '“ wird gerade von einem laufenden Versand verwendet und kann erst danach entfernt werden.');
+                return $this->designPageRedirect($stationId, 'error', I18n::t('msg.design_busy', (string) $design['name']));
             }
             $this->store->removeDesign($designId);
-            return $this->designPageRedirect($stationId, 'notice', 'Kartendesign „' . $design['name'] . '“ entfernt. Bereits versendete Karten und ihre Protokolleinträge bleiben erhalten.');
+            return $this->designPageRedirect($stationId, 'notice', I18n::t('msg.design_removed', (string) $design['name']));
         }
         try {
             $this->store->renameDesign($designId, (string) ($post['name'] ?? ''));
@@ -683,7 +763,7 @@ final class Application
             return $this->designPageRedirect($stationId, 'error', $exc->getMessage());
         }
         $renamed = (string) ($this->store->getDesign($designId)['name'] ?? '');
-        return $this->designPageRedirect($stationId, 'notice', 'Kartendesign „' . $design['name'] . '“ heißt jetzt „' . $renamed . '“.');
+        return $this->designPageRedirect($stationId, 'notice', I18n::t('msg.design_renamed', (string) $design['name'], $renamed));
     }
 
     private function designPageRedirect(int $stationId, string $key, string $message): Response
@@ -695,7 +775,21 @@ final class Application
 
     private static function userFacingError(\Throwable $exc): string
     {
-        return $exc instanceof \PDOException ? 'Speicherfehler, bitte später erneut versuchen.' : $exc->getMessage();
+        if ($exc instanceof \PDOException) {
+            return I18n::t('msg.storage');
+        }
+        if ($exc instanceof WavelogError) {
+            return self::shownWavelog($exc);
+        }
+        return $exc->getMessage();
+    }
+
+    private static function shownWavelog(WavelogError $exc): string
+    {
+        $message = $exc->getMessage();
+        return $message === AccountWavelog::REVOKED_MESSAGE || $message === I18n::t('wavelog.revoked')
+            ? I18n::t('wavelog.revoked')
+            : $message;
     }
 
     private function showDesign(int $stationId): Response
@@ -709,7 +803,7 @@ final class Application
     {
         $design = $this->resolveDesign(self::designKey($query['design'] ?? null), (int) ($query['station_id'] ?? 0));
         if ($design === null) {
-            return new Response(404, 'Kartendesign nicht gefunden', ['Content-Type' => 'text/plain; charset=UTF-8']);
+            return new Response(404, I18n::t('msg.design_missing_plain'), ['Content-Type' => 'text/plain; charset=UTF-8']);
         }
         return Response::bytes(Cards::toPng((string) file_get_contents($design['path'])), 'image/png');
     }
@@ -752,7 +846,7 @@ final class Application
             $client->ensureSupportedVersion($stations);
             $station = $stations !== [] ? $this->selectStation($stations, $stationId > 0 ? $stationId : null, $client) : null;
         } catch (WavelogError $exc) {
-            $loadError = $exc->getMessage();
+            $loadError = self::shownWavelog($exc);
         }
         $currentStationId = $station !== null ? (int) $station['id'] : $stationId;
         if ($designKey === '') {
@@ -768,11 +862,11 @@ final class Application
                 'qsos' => [],
                 'qso' => null,
                 'values' => [],
-                'fields' => CardLayout::FIELDS,
-                'fonts' => CardLayout::FONTS,
+                'fields' => self::fieldLabels(),
+                'fonts' => self::fontLabels(),
                 'has_layout' => false,
                 'notice' => null,
-                'error' => $loadError ?? 'Kartendesign nicht gefunden.',
+                'error' => $loadError ?? I18n::t('msg.not_found_design'),
             ]), $loadError !== null ? 200 : 404);
         }
         $qsos = [];
@@ -794,7 +888,7 @@ final class Application
                 $qso = $client->getQso((int) $qso['id']);
             }
         } catch (WavelogError $exc) {
-            $loadError = $exc->getMessage();
+            $loadError = self::shownWavelog($exc);
         }
         $values = [];
         if ($qso !== null && $station !== null) {
@@ -811,8 +905,8 @@ final class Application
             'qsos' => array_slice($qsos, 0, 40),
             'qso' => $qso,
             'values' => $values,
-            'fields' => CardLayout::FIELDS,
-            'fonts' => CardLayout::FONTS,
+            'fields' => self::fieldLabels(),
+            'fonts' => self::fontLabels(),
             'notice' => isset($query['notice']) ? (string) $query['notice'] : null,
             'error' => $loadError ?? (isset($query['error']) ? (string) $query['error'] : null),
         ]));
@@ -826,16 +920,16 @@ final class Application
             $station = $client->getStation($stationId);
             $design = $this->resolveDesign(self::designKey($query['design'] ?? null), $stationId, $station);
             if ($design === null) {
-                return new Response(404, 'Kartendesign nicht gefunden', ['Content-Type' => 'text/plain; charset=UTF-8']);
+                return new Response(404, I18n::t('msg.design_missing_plain'), ['Content-Type' => 'text/plain; charset=UTF-8']);
             }
             $qsoId = (int) ($query['qso_id'] ?? 0);
             $qso = $qsoId > 0 ? $client->getQso($qsoId) : null;
             if ($qso === null) {
-                return new Response(404, 'QSO nicht gefunden', ['Content-Type' => 'text/plain; charset=UTF-8']);
+                return new Response(404, I18n::t('msg.qso_missing'), ['Content-Type' => 'text/plain; charset=UTF-8']);
             }
             $png = Cards::render($design['path'], $this->cardFieldsFor($qso, $station), $this->layoutFor($design, $stationId), $qso);
         } catch (WavelogError $exc) {
-            return new Response(502, $exc->getMessage(), ['Content-Type' => 'text/plain; charset=UTF-8']);
+            return new Response(502, self::shownWavelog($exc), ['Content-Type' => 'text/plain; charset=UTF-8']);
         }
         return new Response(200, $png, ['Content-Type' => 'image/png', 'Cache-Control' => 'no-store']);
     }
@@ -847,20 +941,20 @@ final class Application
         $design = $this->resolveDesign($designKey, $stationId);
         $back = '/kartendesigner?station_id=' . $stationId . '&design=' . rawurlencode($designKey);
         if ($design === null) {
-            return Response::redirect($this->localUrl($back . '&error=' . rawurlencode('Kartendesign nicht gefunden.')));
+            return Response::redirect($this->localUrl($back . '&error=' . rawurlencode(I18n::t('msg.not_found_design'))));
         }
         try {
             $layout = CardLayout::normalize((string) ($post['layout'] ?? ''));
             if ($layout['elements'] === []) {
-                throw new \InvalidArgumentException('Mindestens ein Feld oder ein freier Text muss auf der Karte stehen.');
+                throw new \InvalidArgumentException(I18n::t('msg.layout_minimum'));
             }
             $this->store->saveLayout($this->layoutKey($design, $stationId), $layout);
         } catch (\InvalidArgumentException $exc) {
             return Response::redirect($this->localUrl($back . '&error=' . rawurlencode($exc->getMessage())));
         }
         $note = ($design['kind'] ?? '') === 'blank'
-            ? 'Layout für „' . $design['name'] . '“ gespeichert. Die Blanko-Karte selbst bleibt unverändert.'
-            : 'Layout für „' . $design['name'] . '“ gespeichert.';
+            ? I18n::t('msg.layout_saved_blank', (string) $design['name'])
+            : I18n::t('msg.layout_saved', (string) $design['name']);
         return Response::redirect($this->localUrl($back . '&notice=' . rawurlencode($note)));
     }
 
@@ -871,10 +965,10 @@ final class Application
         $design = $this->resolveDesign($designKey, $stationId);
         $back = '/kartendesigner?station_id=' . $stationId . '&design=' . rawurlencode($designKey);
         if ($design === null) {
-            return Response::redirect($this->localUrl($back . '&error=' . rawurlencode('Kartendesign nicht gefunden.')));
+            return Response::redirect($this->localUrl($back . '&error=' . rawurlencode(I18n::t('msg.not_found_design'))));
         }
         $this->store->clearLayout($this->layoutKey($design, $stationId));
-        return Response::redirect($this->localUrl($back . '&notice=' . rawurlencode('Layout entfernt. Die Karte wird wieder wie bisher beschriftet.')));
+        return Response::redirect($this->localUrl($back . '&notice=' . rawurlencode(I18n::t('msg.layout_removed'))));
     }
 
     private function showFlag(string $code): Response
@@ -928,7 +1022,7 @@ final class Application
         $station = $client->getStation($stationId);
         $design = $this->previewDesign($designKey, $stationId, $station);
         if ($design === null) {
-            return Response::html('Das gewählte Kartendesign ist nicht verfügbar.', 404);
+            return Response::html(I18n::t('msg.design_unavailable_plain'), 404);
         }
         $qso = $client->getQso($qsoId);
         $contact = $this->resolveContactNames($qso, true, null);
@@ -947,7 +1041,7 @@ final class Application
         $station = $client->getStation($stationId);
         $design = $this->previewDesign($designKey, $stationId, $station);
         if ($design === null) {
-            return new Response(404, 'Kartendesign nicht gefunden', ['Content-Type' => 'text/plain; charset=UTF-8']);
+            return new Response(404, I18n::t('msg.design_missing_plain'), ['Content-Type' => 'text/plain; charset=UTF-8']);
         }
         $qso = $client->getQso($qsoId);
         $png = Cards::render($design['path'], $this->cardFieldsFor($qso, $station), $this->layoutFor($design, $stationId), $qso);
@@ -967,7 +1061,7 @@ final class Application
                 'application/json; charset=UTF-8'
             );
         }
-        return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&notice=' . rawurlencode('Kartenfelder gespeichert')));
+        return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&notice=' . rawurlencode(I18n::t('msg.fields_saved'))));
     }
 
     private function sendCards(array $post): Response
@@ -981,14 +1075,14 @@ final class Application
         $selected = array_map('intval', $selected);
         $refuse = fn(string $message): Response => Response::redirect($this->localUrl('/?station_id=' . $stationId . '&error=' . rawurlencode($message)));
         if ($selected === []) {
-            return $refuse('Keine QSOs ausgewählt');
+            return $refuse(I18n::t('msg.no_qsos'));
         }
         $designKey = self::designKey($post['design'] ?? null);
         if ($designKey === '') {
-            return $refuse('Kein Kartendesign gewählt. Vor dem Versand genau ein Design für diesen Versandlauf auswählen und bestätigen.');
+            return $refuse(I18n::t('msg.need_design'));
         }
         if (!self::toBool($post['design_confirmed'] ?? false)) {
-            return $refuse('Das Kartendesign für diesen Versandlauf wurde nicht bestätigt. Design prüfen, Bestätigung anhaken und erneut senden.');
+            return $refuse(I18n::t('msg.design_unconfirmed'));
         }
         try {
             $client = $this->requireWavelog();
@@ -1001,7 +1095,7 @@ final class Application
         $design = $this->resolveDesign($designKey, $stationId, $station);
         $designBytes = $design !== null ? @file_get_contents($design['path']) : false;
         if ($design === null || !is_string($designBytes) || $designBytes === '') {
-            return $refuse('Das gewählte Kartendesign ist nicht verfügbar. Bitte ein anderes Design wählen.');
+            return $refuse(I18n::t('msg.design_unavailable'));
         }
         $this->store->setSetting(Store::designChoiceSetting($stationId), $design['key']);
 
@@ -1017,12 +1111,12 @@ final class Application
             $this->store->finishRun($runId);
         }
 
-        $parts = [$sent . ' Karte(n) gesendet mit Design „' . $design['name'] . '“'];
+        $parts = [I18n::t('msg.sent', $sent, (string) $design['name'])];
         if ($skipped !== []) {
-            $parts[] = 'ohne E-Mail: ' . implode(', ', $skipped);
+            $parts[] = I18n::t('msg.skipped_mail', implode(', ', $skipped));
         }
         if ($failed !== []) {
-            $parts[] = 'Fehler: ' . implode('; ', $failed);
+            $parts[] = I18n::t('msg.send_errors', implode('; ', $failed));
         }
         $key = ($failed !== [] && $sent === 0) ? 'error' : 'notice';
         return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&' . $key . '=' . rawurlencode(implode(' · ', $parts))));
@@ -1156,6 +1250,7 @@ final class Application
     private function confirmPreviewPage(array $query, array $post, bool $fromPost = false, ?string $acceptLanguage = null): Response
     {
         [$lang, $langExplicit] = $this->resolveConfirmLang($query, $post, $acceptLanguage);
+        $this->useConfirmHelpLanguage($lang);
         $messages = ConfirmI18n::messages($lang);
         $stationId = (int) ($query['station_id'] ?? ($post['station_id'] ?? 0));
         $station = $this->tryLoadStation($stationId);
@@ -1207,6 +1302,7 @@ final class Application
     private function confirmPage(string $token, array $query = [], ?string $acceptLanguage = null): Response
     {
         [$lang, $langExplicit] = $this->resolveConfirmLang($query, [], $acceptLanguage);
+        $this->useConfirmHelpLanguage($lang);
         $messages = ConfirmI18n::messages($lang);
         $routePath = '/bestaetigen/' . rawurlencode($token);
         $langContext = $this->confirmLangContext($lang, !$langExplicit, $routePath);
@@ -1244,6 +1340,7 @@ final class Application
         ?string $acceptLanguage = null,
     ): Response {
         [$lang] = $this->resolveConfirmLang($query, $post, $acceptLanguage);
+        $this->useConfirmHelpLanguage($lang);
         $messages = ConfirmI18n::messages($lang);
         $routePath = '/bestaetigen/' . rawurlencode($token);
         $langContext = $this->confirmLangContext($lang, false, $routePath);
@@ -1301,8 +1398,12 @@ final class Application
             $notice = $messages['notice_confirmed'];
         } catch (\Throwable $exc) {
             // Missing or revoked tokens are the owner's business; the visitor only learns to retry later.
-            $error = $exc instanceof WavelogError && ($this->wavelog === null || $exc->getMessage() === AccountWavelog::REVOKED_MESSAGE)
-                ? 'Die Bestätigung konnte gerade nicht in das Logbuch der Station übertragen werden. Bitte später erneut versuchen.'
+            $revoked = $exc instanceof WavelogError && (
+                $exc->getMessage() === AccountWavelog::REVOKED_MESSAGE
+                || $exc->getMessage() === I18n::t('wavelog.revoked')
+            );
+            $error = $exc instanceof WavelogError && ($this->wavelog === null || $revoked)
+                ? ($messages['err_log_later'] ?? I18n::t('msg.confirm_wavelog_failed'))
                 : $exc->getMessage();
         }
         $record = $this->store->getByToken($token);
@@ -1409,9 +1510,9 @@ final class Application
     private static function eventLogMeta(string $eventType): array
     {
         return match ($eventType) {
-            Store::EVENT_CARD_SENT => ['label' => 'Karte verschickt', 'badge_class' => 'log-badge-sent'],
-            Store::EVENT_REPLY_RECEIVED => ['label' => 'Antwort eingegangen', 'badge_class' => 'log-badge-reply'],
-            Store::EVENT_WAVELOG_CONFIRMED => ['label' => 'In Wavelog bestätigt', 'badge_class' => 'log-badge-wavelog'],
+            Store::EVENT_CARD_SENT => ['label' => I18n::t('protocol.event_sent'), 'badge_class' => 'log-badge-sent'],
+            Store::EVENT_REPLY_RECEIVED => ['label' => I18n::t('protocol.event_reply'), 'badge_class' => 'log-badge-reply'],
+            Store::EVENT_WAVELOG_CONFIRMED => ['label' => I18n::t('protocol.event_wavelog'), 'badge_class' => 'log-badge-wavelog'],
             default => ['label' => $eventType, 'badge_class' => ''],
         };
     }
@@ -1561,7 +1662,7 @@ final class Application
         }
 
         if ($tokens === []) {
-            $redirectParams['error'] = 'Keine Karten ausgewählt';
+            $redirectParams['error'] = I18n::t('msg.no_cards');
             return Response::redirect($this->localUrl('/erhaltene-karten?' . http_build_query($redirectParams)));
         }
 
@@ -1586,7 +1687,7 @@ final class Application
                 ];
             }
             if ($entries === []) {
-                $redirectParams['error'] = 'Keine herunterladbaren Karten gefunden';
+                $redirectParams['error'] = I18n::t('msg.no_download');
                 return Response::redirect($this->localUrl('/erhaltene-karten?' . http_build_query($redirectParams)));
             }
             $zipBytes = ZipBuilder::build($entries);
@@ -1605,14 +1706,14 @@ final class Application
                 }
             }
             if ($updated > 0) {
-                $redirectParams['notice'] = $updated . ' Karte(n) als in Wavelog hochgeladen markiert';
+                $redirectParams['notice'] = I18n::t('msg.marked_uploaded', $updated);
             } else {
-                $redirectParams['error'] = 'Keine gültigen Karten gefunden';
+                $redirectParams['error'] = I18n::t('msg.no_valid_cards');
             }
             return Response::redirect($this->localUrl('/erhaltene-karten?' . http_build_query($redirectParams)));
         }
 
-        $redirectParams['error'] = 'Unbekannte Sammelaktion';
+        $redirectParams['error'] = I18n::t('msg.unknown_bulk');
         return Response::redirect($this->localUrl('/erhaltene-karten?' . http_build_query($redirectParams)));
     }
 
@@ -1647,7 +1748,7 @@ final class Application
         if ($ajax) {
             if (!$updated) {
                 return Response::bytes(
-                    json_encode(['ok' => false, 'error' => 'Karte nicht gefunden'], JSON_THROW_ON_ERROR),
+                    json_encode(['ok' => false, 'error' => I18n::t('msg.card_missing')], JSON_THROW_ON_ERROR),
                     'application/json; charset=UTF-8',
                     404
                 );
@@ -1662,9 +1763,9 @@ final class Application
             $params['station_id'] = (string) $stationId;
         }
         if ($updated) {
-            $params['notice'] = 'Status gespeichert';
+            $params['notice'] = I18n::t('msg.status_saved');
         } else {
-            $params['error'] = 'Karte nicht gefunden';
+            $params['error'] = I18n::t('msg.card_missing');
         }
         return Response::redirect($this->localUrl('/erhaltene-karten?' . http_build_query($params)));
     }
@@ -1725,10 +1826,10 @@ final class Application
     {
         if ($this->wavelog === null) {
             throw new WavelogError(match ($this->tokenProblem) {
-                'missing' => 'Für dieses Konto ist noch kein Wavelog-API-Token hinterlegt. Bitte unter „Konto“ den persönlichen Token eintragen.',
-                'invalid' => AccountWavelog::REVOKED_MESSAGE,
-                'undecryptable' => 'Der hinterlegte Wavelog-API-Token lässt sich nicht mehr entschlüsseln (Schlüssel geändert?). Bitte unter „Konto“ neu hinterlegen.',
-                default => 'Wavelog ist nicht konfiguriert. Bitte URL und API-v2-Token in config.toml setzen.',
+                'missing' => I18n::t('msg.token_missing'),
+                'invalid' => I18n::t('wavelog.revoked'),
+                'undecryptable' => I18n::t('msg.token_unreadable'),
+                default => I18n::t('msg.wavelog_unconfigured'),
             });
         }
         return $this->wavelog;
@@ -1871,10 +1972,10 @@ final class Application
                 $target = $path . ($query !== [] ? '?' . http_build_query($query) : '');
                 return Response::redirect($this->basePath . '/anmelden' . ($target !== '/' ? '?weiter=' . rawurlencode($target) : ''));
             }
-            return $this->accessDenied('Die Anmeldung fehlt oder ist abgelaufen. Bitte neu anmelden und den Vorgang wiederholen.', 403);
+            return $this->accessDenied(I18n::t('msg.login_required'), 403);
         }
         if ($method === 'POST' && !hash_equals($this->session->csrfToken, (string) ($post['csrf_token'] ?? ''))) {
-            return $this->accessDenied('Das Formular ist abgelaufen oder ungültig (Sicherheitstoken fehlt). Bitte die Seite neu laden und den Vorgang wiederholen.', 403);
+            return $this->accessDenied(I18n::t('msg.csrf'), 403);
         }
         $user = $this->session->user;
         $this->activateAccount($this->accountIdFor($user));
@@ -1884,7 +1985,7 @@ final class Application
         if ($user->mustChangePassword && $path !== '/konto' && $path !== '/konto/passwort') {
             return $method === 'GET'
                 ? Response::redirect($this->basePath . '/konto')
-                : $this->accessDenied('Bitte zuerst unter „Konto“ ein eigenes Passwort festlegen.', 403);
+                : $this->accessDenied(I18n::t('msg.password_first'), 403);
         }
         if ($path === '/konto' && $method === 'GET') {
             return $this->accountPage($query);
@@ -1900,7 +2001,7 @@ final class Application
         }
         if ($path === '/benutzer' || str_starts_with($path, '/benutzer/')) {
             if (!$user->isAdmin()) {
-                return $this->accessDenied('Die Benutzerverwaltung ist nur für Administratoren.', 403);
+                return $this->accessDenied(I18n::t('msg.admin_only'), 403);
             }
             if ($path === '/benutzer' && $method === 'GET') {
                 return $this->usersPage($query);
@@ -1941,7 +2042,7 @@ final class Application
         $token = Auth::randomToken();
         $response = Response::html($this->render('login', [
             'error' => $error,
-            'notice' => isset($query['abgemeldet']) ? 'Erfolgreich abgemeldet.' : null,
+            'notice' => isset($query['abgemeldet']) ? I18n::t('msg.logged_out') : null,
             'login_csrf' => $token,
             'weiter' => self::safeReturnPath((string) ($query['weiter'] ?? '')),
             'login_available' => $directory !== null,
@@ -1967,21 +2068,21 @@ final class Application
         $query = ['weiter' => (string) ($post['weiter'] ?? '')];
         $cookieToken = $cookies[Auth::LOGIN_CSRF_COOKIE] ?? '';
         if (!is_string($cookieToken) || $cookieToken === '' || !hash_equals($cookieToken, (string) ($post['csrf_token'] ?? ''))) {
-            return $this->loginPage($query, 'Das Anmeldeformular ist abgelaufen oder ungültig. Bitte erneut anmelden.', 403, $username);
+            return $this->loginPage($query, I18n::t('msg.login_form'), 403, $username);
         }
         $directory = $auth?->directory();
         if ($auth === null || $directory === null) {
-            return $this->loginPage($query, 'Die Anmeldung ist in diesem Modus nicht verfügbar.', 503);
+            return $this->loginPage($query, I18n::t('msg.login_unavailable'), 503);
         }
         $wavelogDirectory = $directory instanceof WavelogUserDirectory ? $directory : null;
         $wrongCredentials = $wavelogDirectory !== null
-            ? 'Rufzeichen, Passwort oder Token ist falsch.'
-            : 'Benutzername oder Passwort ist falsch.';
+            ? I18n::t('msg.bad_wavelog_login')
+            : I18n::t('msg.bad_login');
         // Password and token logins are throttled separately, so a locked-out password can be reset with the token.
         $throttleKey = $wavelogDirectory !== null && WavelogUserDirectory::looksLikeToken($password) ? 'token:' . $logName : $logName;
         if ($auth->isThrottled($throttleKey)) {
             $auth->log('login_throttled', $logName);
-            return $this->loginPage($query, 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.', 429, $username);
+            return $this->loginPage($query, I18n::t('msg.throttled'), 429, $username);
         }
         $user = $username === '' ? null : $directory->authenticate($username, $password);
         if ($user === null) {
@@ -2035,7 +2136,8 @@ final class Application
             default => 'missing',
         };
         $errorCode = (string) ($query['fehler'] ?? '');
-        $notice ??= self::ACCOUNT_NOTICES[(string) ($query['hinweis'] ?? '')] ?? null;
+        $noticeCode = (string) ($query['hinweis'] ?? '');
+        $notice ??= isset(self::ACCOUNT_NOTICES[$noticeCode]) ? I18n::t('account.notice.' . $noticeCode) : null;
         $withoutScopes = array_values(array_intersect(
             explode(',', (string) ($query['ohne'] ?? '')),
             self::OPTIONAL_TOKEN_SCOPES,
@@ -2046,7 +2148,9 @@ final class Application
         return Response::html($this->render('account', [
             'station_id' => (int) ($query['station_id'] ?? 0),
             'notice' => $notice,
-            'error' => $error ?? (isset(self::ACCOUNT_ERRORS[$errorCode]) ? sprintf(self::ACCOUNT_ERRORS[$errorCode], $this->minPasswordLength()) : null),
+            'error' => $error ?? (isset(self::ACCOUNT_ERRORS[$errorCode])
+                ? ($errorCode === 'passwortregel' ? I18n::t('account.error.passwortregel', $this->minPasswordLength()) : I18n::t('account.error.' . $errorCode))
+                : null),
             'must_change' => $user !== null && $user->mustChangePassword,
             'manages_passwords' => $managesPassword,
             'require_current_password' => !($wavelogUser && $user->mustChangePassword),
@@ -2117,10 +2221,10 @@ final class Application
         }
         $reject = function (string $reason) use ($user): Response {
             $this->auth?->log('token_rejected', $user->username, $reason);
-            return $this->accountPage([], null, 'Der Token wurde nicht gespeichert: ' . $reason . '.');
+            return $this->accountPage([], null, I18n::t('msg.token_rejected', $reason));
         };
         if ($this->appWavelog === null) {
-            return $reject('Wavelog ist in qsl-mail nicht konfiguriert (wavelog_url fehlt)');
+            return $reject(I18n::t('msg.wavelog_not_configured'));
         }
         try {
             $info = $this->appWavelog->tokenInfo($token, WavelogUserDirectory::TIMEOUT_SECONDS);
@@ -2130,14 +2234,20 @@ final class Application
         $owner = strtoupper(trim((string) ($info['owner'] ?? '')));
         $wavelogUserId = (int) $info['user_id'];
         if ($user->source === WavelogUserDirectory::SOURCE && (string) $wavelogUserId !== $user->ref) {
-            return $reject('Der Token gehört zum Wavelog-Konto ' . ($owner !== '' ? $owner : 'Nr. ' . $wavelogUserId)
-                . ', angemeldet ist ' . $user->username . '. Bitte einen Token des eigenen Kontos verwenden');
+            return $reject(I18n::t(
+                'msg.token_other_account',
+                $owner !== '' ? $owner : I18n::t('msg.account_number', $wavelogUserId),
+                $user->username,
+            ));
         }
         $scopes = $info['scopes'] ?? null;
         $missing = is_array($scopes) ? array_values(array_diff(self::REQUIRED_TOKEN_SCOPES, $scopes)) : [];
         if ($missing !== []) {
-            return $reject('Dem Token fehlen Rechte, ohne die qsl-mail nicht arbeiten kann: ' . implode(', ', $missing)
-                . '. In Wavelog einen Token mit ' . implode(', ', array_merge(self::REQUIRED_TOKEN_SCOPES, self::OPTIONAL_TOKEN_SCOPES)) . ' anlegen');
+            return $reject(I18n::t(
+                'msg.token_missing_scopes',
+                implode(', ', $missing),
+                implode(', ', array_merge(self::REQUIRED_TOKEN_SCOPES, self::OPTIONAL_TOKEN_SCOPES)),
+            ));
         }
         $withoutOptional = is_array($scopes) ? array_values(array_diff(self::OPTIONAL_TOKEN_SCOPES, $scopes)) : [];
         $this->storeAccountToken((int) $account['id'], $token, $owner, $wavelogUserId);
@@ -2150,10 +2260,10 @@ final class Application
     private static function optionalScopeNote(array $scopes): string
     {
         $effects = [
-            'lookup:read' => 'ohne lookup:read keine Namenssuche über Wavelog',
-            'confirmation:read' => 'ohne confirmation:read werden elektronische Bestätigungen langsamer über die QSO-Liste ermittelt',
+            'lookup:read' => I18n::t('msg.scope_lookup'),
+            'confirmation:read' => I18n::t('msg.scope_confirmation'),
         ];
-        return 'Hinweis: ' . implode('; ', array_map(static fn(string $s): string => $effects[$s] ?? $s, $scopes)) . '.';
+        return I18n::t('msg.scope_note', implode('; ', array_map(static fn(string $s): string => $effects[$s] ?? $s, $scopes)));
     }
 
     private function checkOwnToken(array $query): Response
@@ -2162,7 +2272,7 @@ final class Application
             try {
                 $this->requireWavelog();
             } catch (WavelogError $exc) {
-                return $this->accountPage($query, null, $exc->getMessage());
+                return $this->accountPage($query, null, self::shownWavelog($exc));
             }
         }
         try {
@@ -2170,20 +2280,23 @@ final class Application
             $stations = $this->wavelog->listStations();
         } catch (WavelogError $exc) {
             $this->activateAccount($this->store->accountId());
-            return $this->accountPage($query, null, 'Verbindung fehlgeschlagen: ' . $exc->reason() . '.'
-                . ($exc->tokenRevoked() ? ' Bitte einen neuen Token hinterlegen.' : ''));
+            return $this->accountPage($query, null, I18n::t('msg.connection_failed', $exc->reason())
+                . ($exc->tokenRevoked() ? I18n::t('msg.connection_new_token') : ''));
         }
         $owner = strtoupper(trim((string) ($info['owner'] ?? '')));
         $scopes = $info['scopes'] ?? null;
         $missing = is_array($scopes) ? array_values(array_diff(self::REQUIRED_TOKEN_SCOPES, $scopes)) : [];
         $withoutOptional = is_array($scopes) ? array_values(array_diff(self::OPTIONAL_TOKEN_SCOPES, $scopes)) : [];
         if ($missing !== []) {
-            return $this->accountPage($query, null, 'Der Token ist gültig (Wavelog-Konto ' . ($owner !== '' ? $owner : 'ohne Rufzeichen')
-                . '), aber ihm fehlen Rechte: ' . implode(', ', $missing) . '. Bitte einen neuen Token hinterlegen.');
+            return $this->accountPage($query, null, I18n::t(
+                'msg.token_valid_missing',
+                $owner !== '' ? $owner : I18n::t('msg.no_callsign'),
+                implode(', ', $missing),
+            ));
         }
         return $this->accountPage(
             $query,
-            'Verbindung in Ordnung: Wavelog-Konto ' . ($owner !== '' ? $owner : 'ohne Rufzeichen') . ', ' . count($stations) . ' Stationsprofil(e).'
+            I18n::t('msg.connection_ok', $owner !== '' ? $owner : I18n::t('msg.no_callsign'), count($stations))
                 . ($withoutOptional !== [] ? ' ' . self::optionalScopeNote($withoutOptional) : ''),
         );
     }
@@ -2200,9 +2313,13 @@ final class Application
     {
         return Response::html($this->render('users', [
             'station_id' => (int) ($query['station_id'] ?? 0),
-            'notice' => self::USERS_NOTICES[(string) ($query['hinweis'] ?? '')] ?? null,
+            'notice' => isset(self::USERS_NOTICES[(string) ($query['hinweis'] ?? '')])
+                ? I18n::t('users.notice.' . (string) $query['hinweis'])
+                : null,
             'error' => isset(self::USERS_ERRORS[(string) ($query['fehler'] ?? '')])
-                ? sprintf(self::USERS_ERRORS[(string) $query['fehler']], $this->minPasswordLength())
+                ? (((string) $query['fehler']) === 'passwortregel'
+                    ? I18n::t('users.error.passwortregel', $this->minPasswordLength())
+                    : I18n::t('users.error.' . (string) $query['fehler']))
                 : null,
             'auth_mode' => $this->auth?->mode ?? Auth::MODE_OFF,
             'users' => array_map(
@@ -2324,6 +2441,10 @@ final class Application
             ? '<input type="hidden" name="csrf_token" value="' . htmlspecialchars($this->session->csrfToken, ENT_QUOTES, 'UTF-8') . '">'
             : '';
         $context['wavelogTheme'] = $this->themeResolver->resolve();
+        $context['htmlLang'] = I18n::htmlLang();
+        $context['uiLanguages'] = I18n::languages();
+        $context['uiLanguage'] = I18n::language();
+        $context['tr'] = static fn(string $key, mixed ...$args): string => I18n::t($key, ...$args);
         extract($context, EXTR_SKIP);
         ob_start();
         require QSLMAIL_ROOT . '/templates/' . $name . '.php';
@@ -2758,7 +2879,7 @@ final class Application
             'is_new' => $isNew,
             'station_id' => $effectiveStationId,
             'station' => $station,
-            'variables' => MailTemplates::variableDefinitions(),
+            'variables' => self::translatedVariables(),
             'sample_variables' => $sampleVariables,
             'sample_attachment' => $sampleAttachment,
             'preview_card_url' => $previewCardUrl,
@@ -2798,7 +2919,7 @@ final class Application
         }
         $params = [
             'id' => $saved['id'],
-            'notice' => $id === null ? 'E-Mail-Vorlage angelegt' : 'E-Mail-Vorlage gespeichert',
+            'notice' => $id === null ? I18n::t('msg.template_created') : I18n::t('msg.template_saved'),
         ];
         if ($stationId > 0) {
             $params['station_id'] = $stationId;
@@ -2820,12 +2941,12 @@ final class Application
             if ($selected === $id) {
                 $this->store->setSetting(self::SETTING_SELECTED_TEMPLATE, (string) $this->store->defaultMailTemplate()['id']);
             }
-            $params['notice'] = 'E-Mail-Vorlage gelöscht';
+            $params['notice'] = I18n::t('msg.template_deleted');
         } else {
             if ($id > 0) {
                 $params['id'] = $id;
             }
-            $params['error'] = 'Die letzte E-Mail-Vorlage kann nicht gelöscht werden.';
+            $params['error'] = I18n::t('msg.template_last');
         }
         return Response::redirect($this->localUrl('/vorlagen?' . http_build_query($params)));
     }
@@ -2937,7 +3058,7 @@ final class Application
     private static function standardDesignName(?array $station): string
     {
         $call = strtoupper(trim(Mapping::text($station['callsign'] ?? '')));
-        return $call !== '' ? 'Standardkarte ' . $call : 'Standardkarte aus dem Stationsprofil';
+        return $call !== '' ? I18n::t('design.standard_named', $call) : I18n::t('design.standard');
     }
 
     /** Standard card generated from the account's own Wavelog station profile. */

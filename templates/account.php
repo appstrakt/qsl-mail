@@ -10,15 +10,19 @@ $minLength = (int) ($min_length ?? 8);
 $mustChange = !empty($must_change);
 $requireCurrent = !empty($require_current_password);
 $tokenState = (string) ($token_state ?? 'none');
+require __DIR__ . '/_i18n.php';
 require __DIR__ . '/_help.php';
+$langSwitchPath = '/konto';
+$langSwitchQuery = $stationId > 0 ? ['station_id' => (string) $stationId] : [];
+$scopeCodes = static fn(array $scopes): string => implode(', ', array_map(static fn(string $s): string => '<code>' . $h($s) . '</code>', $scopes));
 ?>
 <!DOCTYPE html>
-<html lang="de">
+<html lang="<?= $h($htmlLang) ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>Konto · QSL-Mail</title>
+  <title><?= $h($tr('account.title')) ?></title>
 <?php require __DIR__ . '/_theme_head.php'; ?>
 </head>
 <body>
@@ -30,83 +34,84 @@ require __DIR__ . '/_help.php';
         </a>
         <div>
           <h1>QSL-Mail</h1>
-          <p>Eigenes Konto</p>
+          <p><?= $h($tr('account.subtitle')) ?></p>
         </div>
       </div>
+<?php require __DIR__ . '/_lang_switch.php'; ?>
 <?php $navCurrent = 'account'; $navStationQuery = $stationQuery; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>
   <main>
     <div class="auth-page">
-      <?php if ($mustChange): ?><div class="banner error" role="alert">Bitte jetzt ein eigenes Passwort festlegen. Erst danach sind die übrigen Seiten erreichbar.</div><?php endif; ?>
+      <?php if ($mustChange): ?><div class="banner error" role="alert"><?= $h($tr('account.must_change')) ?></div><?php endif; ?>
       <?php if (!empty($error)): ?><div class="banner error" role="alert"><?= $h($error) ?></div><?php endif; ?>
       <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
       <?php qsl_page_help('account'); ?>
       <section class="panel card">
-        <h2>Konto</h2>
+        <h2><?= $h($tr('account.heading')) ?></h2>
 <?php if ($user !== null): ?>
-        <p>Angemeldet als <strong class="username"><?= $h($user->username) ?></strong> · <?= $h(\QslMail\AuthUser::roleLabel($user->role)) ?></p>
+        <p><?= $h($tr('account.signed_in')) ?><strong class="username"><?= $h($user->username) ?></strong> · <?= $h(\QslMail\AuthUser::roleLabel($user->role)) ?></p>
 <?php endif; ?>
-        <p class="muted">QSOs, gesendete und erhaltene Karten, Kartendesigns, E-Mail-Vorlagen, Filter und Protokoll dieses Kontos sieht nur dieses Konto.</p>
+        <p class="muted"><?= $h($tr('account.private')) ?></p>
       </section>
 <?php if (!empty($manages_passwords)): ?>
       <section class="panel card">
-        <h2><?= $mustChange && !$requireCurrent ? 'Passwort festlegen' : 'Passwort ändern' ?></h2>
+        <h2><?= $h($mustChange && !$requireCurrent ? $tr('account.set_password') : $tr('account.change_password')) ?></h2>
 <?php if (!empty($wavelog_user)): ?>
-        <p class="muted">Künftig genügen Rufzeichen und dieses Passwort. Bei vergessenem Passwort oder Sperre wieder mit dem Wavelog-API-Token anmelden und hier ein neues Passwort festlegen.</p>
+        <p class="muted"><?= $h($tr('account.wavelog_password')) ?></p>
 <?php endif; ?>
         <form class="auth-form" method="post" action="<?= $h($basePath) ?>/konto/passwort">
           <?= $csrfField ?? '' ?>
           <input type="text" name="username" value="<?= $h($user?->username ?? '') ?>" autocomplete="username" hidden>
 <?php if ($requireCurrent): ?>
-          <label>Aktuelles Passwort
+          <label><?= $h($tr('account.current')) ?>
             <input type="password" name="current_password" class="text-input" autocomplete="current-password" maxlength="1024" required>
           </label>
 <?php endif; ?>
-          <label>Neues Passwort (mindestens <?= $h($minLength) ?> Zeichen)
+          <label><?= $h($tr('account.new', $minLength)) ?>
             <input type="password" name="new_password" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
           </label>
-          <label>Neues Passwort wiederholen
+          <label><?= $h($tr('account.repeat')) ?>
             <input type="password" name="new_password_repeat" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
           </label>
           <div class="row actions">
-            <button type="submit"><?= $mustChange && !$requireCurrent ? 'Passwort festlegen' : 'Passwort ändern' ?></button>
+            <button type="submit"><?= $h($mustChange && !$requireCurrent ? $tr('account.set_password') : $tr('account.change_password')) ?></button>
           </div>
         </form>
       </section>
 <?php endif; ?>
 <?php if (!$mustChange): ?>
       <section class="panel card" id="wavelog-token">
-        <h2>Wavelog-API-Token</h2>
-        <p class="muted">QSO-Abruf, Stationsprofile und Wavelog-Updates dieses Kontos laufen mit diesem persönlichen Token. qsl-mail speichert ihn verschlüsselt und zeigt ihn nie wieder an.</p>
-        <p class="muted">In Wavelog unter „API-Schlüssel“ einen API-v2-Token mit den Rechten <?= implode(', ', array_map(static fn(string $s): string => '<code>' . $h($s) . '</code>', \QslMail\Application::REQUIRED_TOKEN_SCOPES)) ?> anlegen, empfohlen zusätzlich <?= implode(', ', array_map(static fn(string $s): string => '<code>' . $h($s) . '</code>', \QslMail\Application::OPTIONAL_TOKEN_SCOPES)) ?>.</p>
-        <p class="token-status">Status:
+        <h2><?= $h($tr('account.token')) ?></h2>
+        <p class="muted"><?= $h($tr('account.token_help')) ?></p>
+        <p class="muted"><?= sprintf($h($tr('account.token_scopes')), $scopeCodes(\QslMail\Application::REQUIRED_TOKEN_SCOPES), $scopeCodes(\QslMail\Application::OPTIONAL_TOKEN_SCOPES)) ?></p>
+        <p class="token-status"><?= $h($tr('account.status')) ?>
 <?php if ($tokenState === 'stored'): ?>
-          <strong>hinterlegt</strong> (endet auf <code>…<?= $h($token_hint ?? '') ?></code><?= ($token_owner ?? '') !== '' ? ', Wavelog-Konto ' . $h($token_owner) : '' ?><?= ($token_saved_utc ?? '') !== '' ? ', gespeichert ' . $h($token_saved_utc) : '' ?>)
+          <strong><?= $h($tr('account.stored')) ?></strong><?= $h($tr('account.stored_hint', (string) ($token_hint ?? ''), ($token_owner ?? '') !== '' ? $tr('account.owner', (string) $token_owner) : '', ($token_saved_utc ?? '') !== '' ? $tr('account.saved_at', (string) $token_saved_utc) : '')) ?>
 <?php elseif ($tokenState === 'config'): ?>
-          <strong>Token aus config.toml</strong> (bisheriger Betrieb). Ein eigener Token ersetzt ihn für dieses Konto.
+          <strong><?= $h($tr('account.config')) ?></strong><?= $h($tr('account.config_help')) ?>
 <?php elseif ($tokenState === 'invalid'): ?>
-          <strong>von Wavelog abgelehnt</strong> (widerrufen oder abgelaufen). Bitte einen neuen Token hinterlegen; bis dahin ruft qsl-mail nichts ab.
+          <strong><?= $h($tr('account.invalid')) ?></strong><?= $h($tr('account.invalid_help')) ?>
 <?php elseif ($tokenState === 'undecryptable'): ?>
-          <strong>nicht lesbar</strong> (Schlüssel geändert). Bitte den Token neu hinterlegen.
+          <strong><?= $h($tr('account.unreadable')) ?></strong><?= $h($tr('account.unreadable_help')) ?>
 <?php else: ?>
-          <strong>nicht hinterlegt</strong>. Ohne Token zeigt qsl-mail für dieses Konto keine QSOs.
+          <strong><?= $h($tr('account.missing')) ?></strong><?= $h($tr('account.missing_help')) ?>
 <?php endif; ?>
         </p>
         <form class="auth-form" method="post" action="<?= $h($basePath) ?>/konto/token">
           <?= $csrfField ?? '' ?>
-          <label><?= in_array($tokenState, ['stored', 'config'], true) ? 'Neuen Token hinterlegen' : 'Token hinterlegen' ?> <?= qsl_help_tip('token') ?>
+          <label><?= $h(in_array($tokenState, ['stored', 'config'], true) ? $tr('account.replace_token') : $tr('account.save_token')) ?> <?= qsl_help_tip('token') ?>
             <input type="password" name="wavelog_token" class="text-input" autocomplete="off" spellcheck="false" maxlength="210" placeholder="wl2_…" required>
           </label>
           <div class="row actions">
-            <button type="submit">Token prüfen und speichern</button>
+            <button type="submit"><?= $h($tr('account.check_save')) ?></button>
           </div>
         </form>
 <?php if (in_array($tokenState, ['stored', 'config'], true)): ?>
         <form method="post" action="<?= $h($basePath) ?>/konto/token/pruefen<?= $h($stationQuery) ?>">
           <?= $csrfField ?? '' ?>
           <div class="row actions">
-            <button type="submit" class="secondary">Verbindung prüfen</button>
+            <button type="submit" class="secondary"><?= $h($tr('account.check')) ?></button>
           </div>
         </form>
 <?php endif; ?>
@@ -114,7 +119,7 @@ require __DIR__ . '/_help.php';
 <?php endif; ?>
 <?php if (empty($manages_passwords)): ?>
       <section class="panel card">
-        <p class="muted">Das Passwort dieses Kontos wird nicht in qsl-mail verwaltet.</p>
+        <p class="muted"><?= $h($tr('account.password_external')) ?></p>
       </section>
 <?php endif; ?>
     </div>

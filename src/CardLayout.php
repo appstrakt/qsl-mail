@@ -55,19 +55,19 @@ final class CardLayout
             $raw = json_decode($raw, true);
         }
         if (!is_array($raw)) {
-            throw new \InvalidArgumentException('Das Layout ist ungültig.');
+            throw new \InvalidArgumentException(I18n::t('layout.invalid'));
         }
         $items = $raw['elements'] ?? null;
         if (!is_array($items)) {
-            throw new \InvalidArgumentException('Das Layout enthält keine Elemente.');
+            throw new \InvalidArgumentException(I18n::t('layout.no_elements'));
         }
         if (count($items) > self::MAX_ELEMENTS) {
-            throw new \InvalidArgumentException('Ein Layout darf höchstens ' . self::MAX_ELEMENTS . ' Elemente haben.');
+            throw new \InvalidArgumentException(I18n::t('layout.too_many', self::MAX_ELEMENTS));
         }
         $elements = [];
         foreach (array_values($items) as $index => $item) {
             if (!is_array($item)) {
-                throw new \InvalidArgumentException('Ein Layout-Element ist ungültig.');
+                throw new \InvalidArgumentException(I18n::t('layout.bad_element'));
             }
             $elements[] = self::element($item, $index);
         }
@@ -152,19 +152,19 @@ final class CardLayout
     {
         $type = (string) ($item['type'] ?? '');
         if ($type !== 'field' && $type !== 'text') {
-            throw new \InvalidArgumentException('Jedes Element ist ein Feld oder ein freier Text.');
+            throw new \InvalidArgumentException(I18n::t('layout.bad_type'));
         }
         $field = (string) ($item['field'] ?? '');
         $text = trim((string) ($item['text'] ?? ''));
         if ($type === 'field' && !isset(self::FIELDS[$field])) {
-            throw new \InvalidArgumentException('Unbekanntes Kartenfeld.');
+            throw new \InvalidArgumentException(I18n::t('layout.unknown_field'));
         }
         if ($type === 'text') {
             if ($text === '') {
-                throw new \InvalidArgumentException('Freier Text darf nicht leer sein.');
+                throw new \InvalidArgumentException(I18n::t('layout.empty_text'));
             }
             if (function_exists('mb_strlen') ? mb_strlen($text) > self::MAX_TEXT : strlen($text) > self::MAX_TEXT) {
-                throw new \InvalidArgumentException('Freier Text ist höchstens ' . self::MAX_TEXT . ' Zeichen lang.');
+                throw new \InvalidArgumentException(I18n::t('layout.text_long', self::MAX_TEXT));
             }
             $field = '';
         } else {
@@ -172,15 +172,15 @@ final class CardLayout
         }
         $font = (string) ($item['font'] ?? 'sans');
         if (!isset(self::FONTS[$font])) {
-            throw new \InvalidArgumentException('Unbekannte Schriftart.');
+            throw new \InvalidArgumentException(I18n::t('layout.bad_font'));
         }
         $align = (string) ($item['align'] ?? 'left');
         if (!in_array($align, self::ALIGNS, true)) {
-            throw new \InvalidArgumentException('Unbekannte Ausrichtung.');
+            throw new \InvalidArgumentException(I18n::t('layout.bad_align'));
         }
         $color = strtolower(trim((string) ($item['color'] ?? '#0c1c5c')));
         if (preg_match('/^#[0-9a-f]{6}$/', $color) !== 1) {
-            throw new \InvalidArgumentException('Die Farbe muss als #rrggbb angegeben sein.');
+            throw new \InvalidArgumentException(I18n::t('layout.bad_color'));
         }
         $id = trim((string) ($item['id'] ?? ''));
         if ($id === '' || preg_match('/^[A-Za-z0-9_-]{1,40}$/', $id) !== 1) {
@@ -205,11 +205,11 @@ final class CardLayout
     private static function fraction(mixed $value, string $name): float
     {
         if (!is_numeric($value)) {
-            throw new \InvalidArgumentException('Position ' . $name . ' ist ungültig.');
+            throw new \InvalidArgumentException(I18n::t('layout.bad_pos', $name));
         }
         $number = (float) $value;
         if ($number < 0 || $number > 1) {
-            throw new \InvalidArgumentException('Position ' . $name . ' muss auf der Karte liegen.');
+            throw new \InvalidArgumentException(I18n::t('layout.pos_range', $name));
         }
         return round($number, 4);
     }
@@ -217,11 +217,11 @@ final class CardLayout
     private static function width(mixed $value): float
     {
         if (!is_numeric($value)) {
-            throw new \InvalidArgumentException('Die Breite ist ungültig.');
+            throw new \InvalidArgumentException(I18n::t('layout.bad_width'));
         }
         $number = (float) $value;
         if ($number < 0.05 || $number > 1) {
-            throw new \InvalidArgumentException('Die Breite muss zwischen 5 % und 100 % der Karte liegen.');
+            throw new \InvalidArgumentException(I18n::t('layout.width_range'));
         }
         return round($number, 4);
     }
@@ -229,11 +229,11 @@ final class CardLayout
     private static function size(mixed $value): int
     {
         if (!is_numeric($value)) {
-            throw new \InvalidArgumentException('Die Schriftgröße ist ungültig.');
+            throw new \InvalidArgumentException(I18n::t('layout.bad_size'));
         }
         $size = (int) round((float) $value);
         if ($size < self::MIN_SIZE || $size > self::MAX_SIZE) {
-            throw new \InvalidArgumentException('Die Schriftgröße muss zwischen ' . self::MIN_SIZE . ' und ' . self::MAX_SIZE . ' Punkt liegen.');
+            throw new \InvalidArgumentException(I18n::t('layout.size_range', self::MIN_SIZE, self::MAX_SIZE));
         }
         return $size;
     }

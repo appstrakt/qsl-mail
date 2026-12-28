@@ -10,23 +10,26 @@ $preselected = isset($preselected_design) ? (string) $preselected_design : '';
 $isAdmin = !empty($is_admin);
 $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'] : '';
 $stationIdValue = !empty($station['id']) ? (int) $station['id'] : 0;
+require __DIR__ . '/_i18n.php';
 require __DIR__ . '/_help.php';
 $kindLabels = [
-    'own' => 'Eigenes Design',
-    'blank' => 'Blanko-Karte (für alle Benutzer)',
-    'standard' => 'Standardkarte aus dem Wavelog-Stationsprofil',
+    'own' => $tr('design.kind_own'),
+    'blank' => $tr('design.kind_blank'),
+    'standard' => $tr('design.kind_standard'),
 ];
+$langSwitchPath = '/kartendesign';
+$langSwitchQuery = $stationIdValue > 0 ? ['station_id' => (string) $stationIdValue] : [];
 $stationCalls = [];
 foreach ($stations as $item) {
     $stationCalls[(int) $item['id']] = (string) ($item['callsign'] ?? '');
 }
 ?>
 <!DOCTYPE html>
-<html lang="de">
+<html lang="<?= $h($htmlLang) ?>">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Kartendesign · QSL-Mail</title>
+  <title><?= $h($tr('design.title')) ?></title>
 <?php require __DIR__ . '/_theme_head.php'; ?>
 </head>
 <body>
@@ -38,9 +41,10 @@ foreach ($stations as $item) {
         </a>
         <div>
           <h1>QSL-Mail</h1>
-          <p>Kartendesigns verwalten und vor dem Versand auswählen</p>
+          <p><?= $h($tr('design.subtitle')) ?></p>
         </div>
       </div>
+<?php require __DIR__ . '/_lang_switch.php'; ?>
 <?php $navCurrent = 'design'; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>
@@ -52,7 +56,7 @@ foreach ($stations as $item) {
     <?php if (!empty($stations)): ?>
     <section class="panel card">
       <form method="get" action="<?= $h($basePath) ?>/kartendesign" class="row">
-        <label>Stationsprofil <?= qsl_help_tip('station') ?>
+        <label><?= $h($tr('overview.station')) ?> <?= qsl_help_tip('station') ?>
           <select name="station_id" class="callsign-field" onchange="this.form.submit()">
             <?php foreach ($stations as $item): ?>
             <option value="<?= $h($item['id']) ?>" <?= ($station && (int) $item['id'] === (int) $station['id']) ? 'selected' : '' ?>>
@@ -61,26 +65,22 @@ foreach ($stations as $item) {
             <?php endforeach; ?>
           </select>
         </label>
-        <noscript><button type="submit">Station laden</button></noscript>
+        <noscript><button type="submit"><?= $h($tr('overview.load_station')) ?></button></noscript>
       </form>
     </section>
     <?php elseif (!empty($token_missing)): ?>
     <section class="panel card">
-      <h2>Stationsprofile</h2>
-      <p class="muted">Keine Stationsprofile aus Wavelog geladen.</p>
-      <p>Stationsprofile und die Standardkarte je Station lädt qsl-mail mit dem eigenen Wavelog-API-Token. Erst unter <a href="<?= $h($basePath) ?>/konto">Konto</a> den Token hinterlegen, dann erscheinen hier die eigenen Stationen mit ihrer Karte.</p>
+      <h2><?= $h($tr('design.stations')) ?></h2>
+      <p class="muted"><?= $h($tr('design.no_stations')) ?></p>
+      <p><?= $h($tr('design.token_before')) ?> <a href="<?= $h($basePath) ?>/konto"><?= $h($tr('nav.account')) ?></a> <?= $h($tr('design.token_after')) ?></p>
     </section>
     <?php endif; ?>
 
     <section class="panel card">
-      <h2>Verfügbare Kartendesigns<?= $station ? ' für <span class="callsign">' . $h($station['callsign'] ?? '') . '</span>' : '' ?></h2>
-      <p class="muted">
-        Vor jedem Versandlauf wird auf der Übersicht genau eines dieser Designs gewählt und bestätigt; es gilt für alle Karten des Laufs.
-        Format: DIN A6, 148 × 105 mm quer (105 × 148 mm hoch möglich). Uploads werden auf das A6-Seitenverhältnis geprüft und auf 150 dpi skaliert.
-        Ohne eigenes Layout werden Rückseite und Textfelder wie bisher eingedruckt. Unter „Layout bearbeiten“ lassen sich QSO-Daten, freie Texte und das eigene Rufzeichen auf der Karte platzieren.
-      </p>
+      <h2><?= $h($tr('design.available')) ?><?= $station ? $h($tr('design.available_for')) . '<span class="callsign">' . $h($station['callsign'] ?? '') . '</span>' : '' ?></h2>
+      <p class="muted"><?= $h($tr('design.intro')) ?></p>
       <?php if ($designs === []): ?>
-      <p>Noch keine Kartendesigns verfügbar. Unten ein eigenes Design hochladen<?= $isAdmin ? ' oder eine Blanko-Karte für alle Benutzer bereitstellen' : '' ?>.</p>
+      <p><?= $h($tr('design.none')) ?><?= $isAdmin ? $h($tr('design.none_admin')) : '' ?>.</p>
       <?php else: ?>
       <div class="design-grid">
         <?php foreach ($designs as $design): ?>
@@ -91,13 +91,13 @@ foreach ($stations as $item) {
           $designStationCall = $design['station_id'] !== null && $kind === 'own' ? ($stationCalls[(int) $design['station_id']] ?? '') : '';
         ?>
         <article class="design-item design-<?= $h($kind) ?><?= $isPreselected ? ' is-preselected' : '' ?>" data-design-key="<?= $h($design['key']) ?>">
-          <img class="preview design card-a6<?= !empty($design['portrait']) ? ' card-a6-portrait' : '' ?>" src="<?= $h($design['image_url']) ?>" alt="Kartendesign <?= $h($design['name']) ?>" loading="lazy">
+          <img class="preview design card-a6<?= !empty($design['portrait']) ? ' card-a6-portrait' : '' ?>" src="<?= $h($design['image_url']) ?>" alt="<?= $h($tr('design.alt', (string) $design['name'])) ?>" loading="lazy">
           <div class="design-meta">
             <strong class="design-name"><?= $h($design['name']) ?></strong>
             <span class="design-kind"><?= $h($kindLabels[$kind] ?? $kind) ?></span>
-            <?php if ($designStationCall !== ''): ?><span class="muted">bisher für <?= $h($designStationCall) ?></span><?php endif; ?>
-            <?php if ($isPreselected): ?><span class="filter-badge">Zuletzt für <?= $h($station['callsign'] ?? 'diese Station') ?> genutzt</span><?php endif; ?>
-            <a class="design-layout-link" href="<?= $h($basePath) ?>/kartendesigner?design=<?= $h(rawurlencode((string) $design['key'])) ?><?= $stationIdValue > 0 ? '&amp;station_id=' . $h($stationIdValue) : '' ?>">Layout bearbeiten</a>
+            <?php if ($designStationCall !== ''): ?><span class="muted"><?= $h($tr('design.used_for', $designStationCall)) ?></span><?php endif; ?>
+            <?php if ($isPreselected): ?><span class="filter-badge"><?= $h($tr('design.last_used', (string) ($station['callsign'] ?? $tr('design.this_station')))) ?></span><?php endif; ?>
+            <a class="design-layout-link" href="<?= $h($basePath) ?>/kartendesigner?design=<?= $h(rawurlencode((string) $design['key'])) ?><?= $stationIdValue > 0 ? '&amp;station_id=' . $h($stationIdValue) : '' ?>"><?= $h($tr('design.edit_layout')) ?></a>
           </div>
           <?php if ($canManage && $design['design_id'] !== null): ?>
           <div class="design-actions">
@@ -105,14 +105,14 @@ foreach ($stations as $item) {
               <?= $csrfField ?? '' ?>
               <input type="hidden" name="station_id" value="<?= $h($stationIdValue) ?>">
               <input type="hidden" name="design_id" value="<?= $h($design['design_id']) ?>">
-              <input type="text" class="text-input" name="name" value="<?= $h($design['name']) ?>" maxlength="80" required aria-label="Neuer Name für <?= $h($design['name']) ?>">
-              <button type="submit" class="secondary">Umbenennen</button>
+              <input type="text" class="text-input" name="name" value="<?= $h($design['name']) ?>" maxlength="80" required aria-label="<?= $h($tr('design.rename_label', (string) $design['name'])) ?>">
+              <button type="submit" class="secondary"><?= $h($tr('design.rename')) ?></button>
             </form>
-            <form method="post" action="<?= $h($basePath) ?>/kartendesign/entfernen" onsubmit="return confirm(<?= $h(json_encode('Kartendesign „' . $design['name'] . '“ entfernen? Bereits versendete Karten bleiben im Protokoll nachvollziehbar.', JSON_UNESCAPED_UNICODE)) ?>)">
+            <form method="post" action="<?= $h($basePath) ?>/kartendesign/entfernen" onsubmit="return confirm(<?= $h(json_encode($tr('design.remove_confirm', (string) $design['name']), JSON_UNESCAPED_UNICODE)) ?>)">
               <?= $csrfField ?? '' ?>
               <input type="hidden" name="station_id" value="<?= $h($stationIdValue) ?>">
               <input type="hidden" name="design_id" value="<?= $h($design['design_id']) ?>">
-              <button type="submit" class="danger">Entfernen</button>
+              <button type="submit" class="danger"><?= $h($tr('design.remove')) ?></button>
             </form>
           </div>
           <?php endif; ?>
@@ -123,37 +123,37 @@ foreach ($stations as $item) {
     </section>
 
     <section class="panel card">
-      <h2>Eigenes Design hochladen</h2>
-      <p class="muted">Eigene Designs sieht nur dieses Konto. Vorhandene Designs bleiben erhalten; jeder Upload kommt als weiteres Design dazu.</p>
+      <h2><?= $h($tr('design.upload_own')) ?></h2>
+      <p class="muted"><?= $h($tr('design.upload_own_help')) ?></p>
       <form method="post" action="<?= $h($basePath) ?>/kartendesign/hochladen" enctype="multipart/form-data" class="row design-upload">
         <?= $csrfField ?? '' ?>
         <input type="hidden" name="scope" value="own">
         <input type="hidden" name="station_id" value="<?= $h($stationIdValue) ?>">
-        <label>Name
-          <input type="text" class="text-input" name="name" maxlength="80" placeholder="z. B. Sommer-Contest">
+        <label><?= $h($tr('design.name')) ?>
+          <input type="text" class="text-input" name="name" maxlength="80" placeholder="<?= $h($tr('design.name_placeholder')) ?>">
         </label>
-        <label>Bilddatei (DIN A6) <?= qsl_help_tip('design_upload') ?>
+        <label><?= $h($tr('design.file')) ?> <?= qsl_help_tip('design_upload') ?>
           <input type="file" name="design" accept="image/png,image/jpeg,image/webp" required>
         </label>
-        <button type="submit">Eigenes Design hochladen</button>
+        <button type="submit"><?= $h($tr('design.upload_own')) ?></button>
       </form>
     </section>
 
     <?php if ($isAdmin): ?>
     <section class="panel card">
-      <h2>Blanko-Karte für alle Benutzer bereitstellen</h2>
-      <p class="muted">Nur für Administratoren. Blanko-Karten stehen allen Benutzern zur Auswahl; Umbenennen und Entfernen geht oben an der jeweiligen Karte. Entfernen ist nur möglich, solange kein laufender Versand die Karte nutzt.</p>
+      <h2><?= $h($tr('design.blank_heading')) ?></h2>
+      <p class="muted"><?= $h($tr('design.blank_help')) ?></p>
       <form method="post" action="<?= $h($basePath) ?>/kartendesign/hochladen" enctype="multipart/form-data" class="row design-upload">
         <?= $csrfField ?? '' ?>
         <input type="hidden" name="scope" value="blank">
         <input type="hidden" name="station_id" value="<?= $h($stationIdValue) ?>">
-        <label>Name
-          <input type="text" class="text-input" name="name" maxlength="80" placeholder="z. B. Blanko Leuchtturm">
+        <label><?= $h($tr('design.name')) ?>
+          <input type="text" class="text-input" name="name" maxlength="80" placeholder="<?= $h($tr('design.blank_placeholder')) ?>">
         </label>
-        <label>Bilddatei (DIN A6) <?= qsl_help_tip('blank_upload') ?>
+        <label><?= $h($tr('design.file')) ?> <?= qsl_help_tip('blank_upload') ?>
           <input type="file" name="design" accept="image/png,image/jpeg,image/webp" required>
         </label>
-        <button type="submit">Blanko-Karte hochladen</button>
+        <button type="submit"><?= $h($tr('design.blank_upload')) ?></button>
       </form>
     </section>
     <?php endif; ?>
