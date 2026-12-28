@@ -1,37 +1,66 @@
 <?php
 declare(strict_types=1);
 $navItems = [
-    'overview' => ['label' => 'Übersicht', 'path' => '/'],
-    'received' => ['label' => 'Erhaltene Karten', 'path' => '/erhaltene-karten'],
-    'templates' => ['label' => 'E-Mail-Vorlagen', 'path' => '/vorlagen'],
-    'design' => ['label' => 'Kartendesign', 'path' => '/kartendesign'],
-    'protocol' => ['label' => 'Protokoll', 'path' => '/protokoll'],
+    'overview' => [
+        'label' => 'Übersicht',
+        'path' => '/',
+        'icon' => '<path d="M8 1.2.6 7.6l.9 1L2.5 7.8V14.5h4.25v-4h2.5v4h4.25V7.8l1 .8.9-1z"/>',
+    ],
+    'received' => [
+        'label' => 'Erhaltene Karten',
+        'path' => '/erhaltene-karten',
+        'icon' => '<path fill-rule="evenodd" d="M1.25 2.5h13.5c.7 0 1.25.55 1.25 1.25v8.5c0 .7-.55 1.25-1.25 1.25H1.25C.55 13.5 0 12.95 0 12.25v-8.5c0-.7.55-1.25 1.25-1.25M4.75 5a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2M2 11.5h5.5c0-1.35-1.2-2.4-2.75-2.4S2 10.15 2 11.5m7.5-6h4.5v1.25H9.5zm0 2.5h4.5v1.25H9.5z"/>',
+    ],
+    'templates' => [
+        'label' => 'E-Mail-Vorlagen',
+        'path' => '/vorlagen',
+        'icon' => '<path d="M1.5 2.5h13c.55 0 1 .45 1 1v.4L8 9 .5 3.9v-.4c0-.55.45-1 1-1M.5 5.4 8 10.5l7.5-5.1v6.6c0 .8-.7 1.5-1.5 1.5H2c-.8 0-1.5-.7-1.5-1.5z"/>',
+    ],
+    'design' => [
+        'label' => 'Kartendesign',
+        'path' => '/kartendesign',
+        'icon' => '<path fill-rule="evenodd" d="M1.5 2h13c.83 0 1.5.67 1.5 1.5v9c0 .83-.67 1.5-1.5 1.5h-13C.67 14 0 13.33 0 12.5v-9C0 2.67.67 2 1.5 2M2 4v8h12V4zm9 .75a1.25 1.25 0 1 1 0 2.5 1.25 1.25 0 0 1 0-2.5M2.75 11.25 6 7.25l2.5 3 1.75-1.75 3 2.75z"/>',
+    ],
+    'protocol' => [
+        'label' => 'Protokoll',
+        'path' => '/protokoll',
+        'icon' => '<path d="M.5 2.5h2.5V5H.5zm4 .5h11v1.5h-11zM.5 6.75h2.5v2.5H.5zm4 .5h11v1.5h-11zM.5 11h2.5v2.5H.5zm4 .5h11V13h-11z"/>',
+    ],
 ];
 $navCurrent = (string) ($navCurrent ?? '');
 $navCurrent = isset($navItems[$navCurrent]) ? $navCurrent : 'overview';
 $navQuery = (string) ($navStationQuery ?? '');
+$navLast = array_key_last($navItems);
 ?>
       <nav class="top-nav" aria-label="Hauptnavigation">
-        <details class="nav-menu" data-nav-menu>
-          <summary class="nav-menu-toggle">
-            <span class="nav-menu-icon" aria-hidden="true"></span>
-            <span class="nav-sr-only">Menü, aktuelle Seite: </span>
-            <span class="nav-menu-current"><?= $h($navItems[$navCurrent]['label']) ?></span>
-            <span class="nav-menu-caret" aria-hidden="true"></span>
-          </summary>
-          <div class="nav-menu-list">
+        <ul class="navbar-nav">
+          <li class="nav-item">
+            <details class="dropdown" data-nav-menu>
+              <summary class="nav-link dropdown-toggle"><span class="nav-sr-only">Menü, aktuelle Seite: </span><span class="nav-menu-current"><?= $h($navItems[$navCurrent]['label']) ?></span></summary>
+              <ul class="dropdown-menu dropdown-menu-end header-dropdown">
 <?php foreach ($navItems as $navKey => $navItem): ?>
-            <a href="<?= $h($basePath . $navItem['path'] . $navQuery) ?>"<?= $navKey === $navCurrent ? ' class="active" aria-current="page"' : '' ?>><?= $h($navItem['label']) ?></a>
+                <li><a class="dropdown-item<?= $navKey === $navCurrent ? ' active' : '' ?>" href="<?= $h($basePath . $navItem['path'] . $navQuery) ?>"<?= $navKey === $navCurrent ? ' aria-current="page"' : '' ?>><svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><?= $navItem['icon'] ?></svg> <?= $h($navItem['label']) ?></a></li>
+<?php if ($navKey !== $navLast): ?>
+                <li><hr class="dropdown-divider"></li>
+<?php endif; ?>
 <?php endforeach; ?>
-          </div>
-        </details>
+              </ul>
+            </details>
+          </li>
+        </ul>
       </nav>
       <script>
       (() => {
+        const hoverQuery = window.matchMedia('(min-width: 992px) and (hover: hover)');
         document.querySelectorAll('details[data-nav-menu]').forEach((menu) => {
           const toggle = menu.querySelector('summary');
-          const links = () => Array.from(menu.querySelectorAll('.nav-menu-list a'));
+          const panel = menu.querySelector('.dropdown-menu');
+          const links = () => Array.from(menu.querySelectorAll('.dropdown-item'));
+          let openedByHover = false;
+          let hoverSuppressed = false;
+          let leaveTimer = null;
           const close = (restoreFocus) => {
+            openedByHover = false;
             if (!menu.open) {
               return;
             }
@@ -48,7 +77,50 @@ $navQuery = (string) ($navStationQuery ?? '');
             items[(index + items.length) % items.length].focus();
           };
 
+          menu.addEventListener('toggle', () => {
+            if (toggle) {
+              toggle.classList.toggle('show', menu.open);
+            }
+            if (panel) {
+              panel.classList.toggle('show', menu.open);
+            }
+            if (!menu.open) {
+              openedByHover = false;
+            }
+          });
+
+          menu.addEventListener('pointerenter', (event) => {
+            if (event.pointerType !== 'mouse' || !hoverQuery.matches) {
+              return;
+            }
+            clearTimeout(leaveTimer);
+            if (!menu.open && !hoverSuppressed) {
+              openedByHover = true;
+              menu.open = true;
+            }
+          });
+
+          menu.addEventListener('pointerleave', (event) => {
+            if (event.pointerType !== 'mouse') {
+              return;
+            }
+            hoverSuppressed = false;
+            clearTimeout(leaveTimer);
+            leaveTimer = setTimeout(() => {
+              if (openedByHover) {
+                close(false);
+              }
+            }, 200);
+          });
+
           if (toggle) {
+            toggle.addEventListener('click', (event) => {
+              if (openedByHover && menu.open) {
+                event.preventDefault();
+                openedByHover = false;
+              }
+            });
+
             toggle.addEventListener('keydown', (event) => {
               if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
                 return;
@@ -89,6 +161,7 @@ $navQuery = (string) ($navStationQuery ?? '');
           document.addEventListener('keydown', (event) => {
             if (event.key === 'Escape' && menu.open) {
               event.preventDefault();
+              hoverSuppressed = menu.matches(':hover');
               close(true);
             }
           });

@@ -2390,12 +2390,12 @@ $designPage = $pageReloadedApp->handle('GET', '/kartendesign', ['station_id' => 
 $templatesNavPage = $pageReloadedApp->handle('GET', '/vorlagen', ['station_id' => '1']);
 check(
     $designPage->status === 200
-    && str_contains($designPage->body, 'href="/kartendesign?station_id=1" class="active" aria-current="page">Kartendesign</a>')
+    && str_contains($designPage->body, '<a class="dropdown-item active" href="/kartendesign?station_id=1" aria-current="page">')
     && str_contains($designPage->body, 'src="/design/1"')
     && str_contains($designPage->body, 'name="return_to" value="kartendesign"')
-    && str_contains($opStill50->body, 'href="/kartendesign?station_id=1">Kartendesign</a>')
-    && str_contains($rcAfterFilterClamp->body, 'href="/kartendesign?station_id=1">Kartendesign</a>')
-    && str_contains($templatesNavPage->body, 'href="/kartendesign?station_id=1">Kartendesign</a>'),
+    && str_contains($opStill50->body, '<a class="dropdown-item" href="/kartendesign?station_id=1">')
+    && str_contains($rcAfterFilterClamp->body, '<a class="dropdown-item" href="/kartendesign?station_id=1">')
+    && str_contains($templatesNavPage->body, '<a class="dropdown-item" href="/kartendesign?station_id=1">'),
     'Eigene Kartendesign-Seite /kartendesign funktioniert und ist in allen Kopfzeilen verlinkt'
 );
 
@@ -2410,7 +2410,7 @@ $expectedNavOrder = ['Übersicht', 'Erhaltene Karten', 'E-Mail-Vorlagen', 'Karte
 $protocolNavPage = $pageReloadedApp->handle('GET', '/protokoll', ['station_id' => '1']);
 check(
     $protocolNavPage->status === 200
-    && str_contains($protocolNavPage->body, 'href="/protokoll?station_id=1" class="active" aria-current="page">Protokoll</a>')
+    && str_contains($protocolNavPage->body, '<a class="dropdown-item active" href="/protokoll?station_id=1" aria-current="page">')
     && $extractTopNav($opStill50->body) === $expectedNavOrder
     && $extractTopNav($rcAfterFilterClamp->body) === $expectedNavOrder
     && $extractTopNav($templatesNavPage->body) === $expectedNavOrder
@@ -2426,22 +2426,28 @@ $navDropdownState = static function (string $html): ?array {
     $nav = $navMatch[1];
     if (
         substr_count($html, '<nav class="top-nav"') !== 1
-        || !preg_match('/<details class="nav-menu" data-nav-menu>\s*<summary class="nav-menu-toggle">(.*?)<\/summary>/s', $nav, $summaryMatch)
-        || str_contains($summaryMatch[1], '<a')
-        || !preg_match('/<span class="nav-menu-current">(.*?)<\/span>/s', $summaryMatch[1], $currentMatch)
+        || !preg_match('/^\s*<ul class="navbar-nav">\s*<li class="nav-item">\s*<details class="dropdown" data-nav-menu>\s*<summary class="nav-link dropdown-toggle">(.*?)<\/summary>\s*<ul class="dropdown-menu[^"]*\bheader-dropdown\b[^"]*">(.*?)<\/ul>\s*<\/details>/s', $nav, $menuMatch)
+        || str_contains($menuMatch[1], '<a')
+        || !preg_match('/<span class="nav-menu-current">(.*?)<\/span>/s', $menuMatch[1], $currentMatch)
     ) {
         return null;
     }
-    preg_match_all('/<a href="([^"]*)"([^>]*)>(.*?)<\/a>/s', $nav, $links, PREG_SET_ORDER);
+    preg_match_all('/<li><a class="dropdown-item( active)?" href="([^"]*)"([^>]*)>(.*?)<\/a><\/li>/s', $menuMatch[2], $links, PREG_SET_ORDER);
     $active = [];
     $hrefs = [];
     foreach ($links as $link) {
-        $hrefs[] = html_entity_decode($link[1], ENT_QUOTES, 'UTF-8');
-        if (str_contains($link[2], 'aria-current="page"') && str_contains($link[2], 'class="active"')) {
-            $active[] = trim(strip_tags($link[3]));
+        $hrefs[] = html_entity_decode($link[2], ENT_QUOTES, 'UTF-8');
+        if ($link[1] === ' active' && str_contains($link[3], 'aria-current="page"')) {
+            $active[] = trim(strip_tags($link[4]));
         }
     }
-    return ['current' => trim($currentMatch[1]), 'active' => $active, 'hrefs' => $hrefs];
+    return [
+        'current' => trim($currentMatch[1]),
+        'active' => $active,
+        'hrefs' => $hrefs,
+        'dividers' => substr_count($menuMatch[2], '<li><hr class="dropdown-divider"></li>'),
+        'aria_current' => substr_count($menuMatch[2], 'aria-current="page"'),
+    ];
 };
 $navPagesByLabel = [
     'Übersicht' => $opStill50,
@@ -2465,6 +2471,8 @@ foreach ($navPagesByLabel as $navLabel => $navPage) {
         || $state['current'] !== $navLabel
         || $state['active'] !== [$navLabel]
         || $state['hrefs'] !== $expectedNavHrefs
+        || $state['dividers'] !== 4
+        || $state['aria_current'] !== 1
         || !str_contains($navPage->body, "querySelectorAll('details[data-nav-menu]')")
     ) {
         $navDropdownOk = false;
@@ -2472,7 +2480,7 @@ foreach ($navPagesByLabel as $navLabel => $navPage) {
 }
 check(
     $navDropdownOk,
-    'Hauptnavigation ist auf allen fünf Betreiberseiten ein Dropdown, dessen Schalter die aktuelle Seite zeigt und genau diese markiert'
+    'Hauptnavigation ist auf allen fünf Betreiberseiten ein Wavelog-Navbar-Dropdown, dessen Schalter die aktuelle Seite zeigt und genau diese markiert'
 );
 check(
     !str_contains($previewPageResp->body, 'class="top-nav"')
