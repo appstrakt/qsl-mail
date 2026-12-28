@@ -5493,7 +5493,8 @@ $browserEnDesigner = $langBrowserEn->handle('GET', '/kartendesigner', ['station_
 check(
     str_contains($browserEnLogin->body, 'lang="en"') && str_contains($browserEnLogin->body, '>Sign in<')
     && str_contains($browserEnOverview->body, 'QSO overview')
-    && str_contains($browserEnHandbook->body, 'Handbook')
+    && str_contains($browserEnHandbook->body, 'Manual')
+    && !str_contains($browserEnHandbook->body, 'Handbook')
     && str_contains($browserEnDesigner->body, 'Card designer')
     && !str_contains($browserEnLogin->body, '>Anmelden<')
     && str_contains($browserEnOverview->body, 'DL1ABC'),
@@ -5693,6 +5694,31 @@ check(
     && str_contains($filePickEn->body, 'name="design"')
     && str_contains($filePickEn->body, 'enctype="multipart/form-data"'),
     'Datei-Schaltflächen auf /kartendesign folgen der Seitensprache, der Upload bleibt gleich'
+);
+
+$manualEn = $langMake('en');
+$manualEnPage = $manualEn->handle('GET', '/handbuch', ['station_id' => '1']);
+$manualEnOverview = $manualEn->handle('GET', '/', ['station_id' => '1']);
+$manualDe = $langMake('de');
+$manualDePage = $manualDe->handle('GET', '/handbuch', ['station_id' => '1']);
+check(
+    $manualEnPage->status === 200
+    && str_contains($manualEnPage->body, '<title>Manual · QSL-Mail</title>')
+    && str_contains($manualEnPage->body, '<h2>Manual</h2>')
+    && str_contains($manualEnPage->body, 'Manual</a>')
+    && str_contains($manualEnPage->body, 'The manual summarises the procedures.')
+    && str_contains($manualEnPage->body, 'href="/handbuch')
+    && !str_contains($manualEnPage->body, 'Handbook')
+    && !str_contains($manualEnPage->body, 'handbook summarises')
+    && $manualEnOverview->status === 200
+    && str_contains($manualEnOverview->body, 'Manual with all procedures')
+    && !str_contains($manualEnOverview->body, 'Handbook')
+    && $manualDePage->status === 200
+    && str_contains($manualDePage->body, '<title>Handbuch · QSL-Mail</title>')
+    && str_contains($manualDePage->body, '<h2>Handbuch</h2>')
+    && str_contains($manualDePage->body, 'Handbuch</a>')
+    && !str_contains($manualDePage->body, 'Manual'),
+    'Englische Oberfläche nennt das Handbuch Manual, die deutsche bleibt Handbuch'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

@@ -12,7 +12,7 @@ return array (
     'nav.templates' => 'Email templates',
     'nav.design' => 'Card design',
     'nav.protocol' => 'Log',
-    'nav.handbook' => 'Handbook',
+    'nav.handbook' => 'Manual',
     'nav.users' => 'Users',
     'nav.account' => 'Account',
     'nav.menu' => 'Menu, current page: ',
@@ -20,7 +20,7 @@ return array (
     'nav.logout' => 'Sign out',
     'help.page' => 'Help for this page',
     'help.tip' => 'Hint',
-    'help.handbook' => 'Handbook with all procedures',
+    'help.handbook' => 'Manual with all procedures',
     'error.not_found' => 'Not found',
     'error.denied' => 'Access denied',
     'error.denied_title' => 'Access denied · QSL-Mail',
@@ -386,9 +386,9 @@ return array (
     'event.user_deleted' => 'User deleted',
     'event.cli_admin_created' => 'Administrator created from the command line',
     'event.cli_password_set' => 'Password set from the command line',
-    'handbook.title' => 'Handbook · QSL-Mail',
+    'handbook.title' => 'Manual · QSL-Mail',
     'handbook.subtitle' => 'Procedures from sign-in to the log',
-    'handbook.heading' => 'Handbook',
+    'handbook.heading' => 'Manual',
     'handbook.intro' => 'The procedures in the order they are needed. Short hints for individual fields are the question marks on each page.',
     'handbook.toc' => 'Sections',
     'msg.not_found_design' => 'Card design not found.',
@@ -791,9 +791,9 @@ return array (
     ),
     'handbook' => 
     array (
-      'title' => 'Handbook',
+      'title' => 'Manual',
       'short' => false,
-      'intro' => 'The handbook summarises the procedures. The help on each page describes the controls of that page.',
+      'intro' => 'The manual summarises the procedures. The help on each page describes the controls of that page.',
       'items' => 
       array (
         0 => 'The sections follow setup, the token, sending, confirmation, and the other pages.',
