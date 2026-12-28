@@ -5118,5 +5118,16 @@ check(
     'Hilfe, Handbuch und README nennen die Flagge'
 );
 
+$helpCss = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css');
+check(
+    preg_match('/\.page-help \{[^}]*background: var\(--bs-body-bg, #222222\);[^}]*color: var\(--bs-body-color, #ffffff\);/', $helpCss) === 1
+    && preg_match('/\.help-tip-text \{[^}]*background: var\(--bs-body-bg, #222222\);[^}]*color: var\(--bs-body-color, #ffffff\);/', $helpCss) === 1
+    && preg_match('/\.help-tip-btn:hover,\s*\.help-tip-btn:focus-visible \{[^}]*color: var\(--bs-body-color, #ffffff\);/', $helpCss) === 1
+    && preg_match('/\.page-help a,[\s\S]*?color: var\(--bs-body-color, #ffffff\);/', $helpCss) === 1
+    && !preg_match('/\.page-help \{[^}]*background: var\(--qsl-surface\);/', $helpCss)
+    && !preg_match('/\.help-tip-text \{[^}]*background: var\(--qsl-surface\);/', $helpCss),
+    'Seitenhilfe und Kontexthilfe nutzen Hintergrund und Textfarbe des aktiven Themes'
+);
+
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

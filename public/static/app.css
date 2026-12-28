@@ -1111,18 +1111,25 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
   .designer-nudge button, .designer-field { min-height: 2.4rem; }
 }
 
+/* --bs-card-bg gilt nur auf .card, nicht auf :root. Die Hilfe hängt deshalb
+   an den Body-Farben des Themes, sonst bleibt der dunkle Ersatzwert stehen. */
 .page-help {
   margin: 0 0 1rem;
   border: 1px solid var(--qsl-border);
   border-radius: 0.4rem;
-  background: var(--qsl-surface);
-  color: var(--qsl-text);
+  background: var(--bs-body-bg, #222222);
+  color: var(--bs-body-color, #ffffff);
 }
 .page-help summary {
   cursor: pointer;
   padding: 0.65rem 0.9rem;
   font-weight: 600;
-  color: var(--qsl-text);
+  color: var(--bs-body-color, #ffffff);
+}
+.page-help-body,
+.page-help-body p,
+.page-help-body li {
+  color: var(--bs-body-color, #ffffff);
 }
 .page-help summary:focus-visible {
   outline: 2px solid var(--qsl-accent);
@@ -1137,6 +1144,15 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
 }
 .page-help-body li { margin: 0.25rem 0; }
 .page-help-more { margin: 0.4rem 0 0; }
+.page-help a,
+.page-help a:hover,
+.page-help a:focus,
+.help-tip-text a,
+.help-tip-text a:hover,
+.help-tip-text a:focus {
+  color: var(--bs-body-color, #ffffff);
+  text-decoration: underline;
+}
 .page-help-short .page-help-body { font-size: 0.92rem; }
 
 .help-tip {
@@ -1152,12 +1168,17 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
   padding: 0;
   border-radius: 50%;
   border: 1px solid var(--qsl-border-strong);
-  background: var(--qsl-surface-hover);
-  color: var(--qsl-text);
+  background: var(--bs-body-bg, #222222);
+  color: var(--bs-body-color, #ffffff);
   font-size: 0.78rem;
   font-weight: 700;
   line-height: 1;
   cursor: help;
+}
+.help-tip-btn:hover,
+.help-tip-btn:focus-visible {
+  background: var(--bs-body-bg, #222222);
+  color: var(--bs-body-color, #ffffff);
 }
 .help-tip-btn:focus-visible {
   outline: 2px solid var(--qsl-accent);
@@ -1173,8 +1194,8 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
   padding: 0.5rem 0.65rem;
   border: 1px solid var(--qsl-border-strong);
   border-radius: 0.35rem;
-  background: var(--qsl-surface);
-  color: var(--qsl-text);
+  background: var(--bs-body-bg, #222222);
+  color: var(--bs-body-color, #ffffff);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
   font-size: 0.86rem;
   font-weight: 400;
