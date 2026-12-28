@@ -70,19 +70,19 @@ Unter **Erhaltene Karten** liegen die Bilder, die Gegenstationen hochgeladen hab
 
 „In Wavelog hochgeladen“ merkt den eigenen Arbeitsstand. Der Filter „Bereits in Wavelog hochgeladene Karten ausblenden“ ist standardmäßig an.
 
-## Designs und Blanko-Karten
+## Designs und Standardkarten
 
-**Kartendesign** zeigt eigene Designs, Blanko-Karten und die Standardkarte der gewählten Station. Die Standardkarte entsteht aus dem eigenen Wavelog-Stationsprofil, sobald ein Token da ist.
+**Kartendesign** zeigt eigene Designs, die Standardkarten aus `assets/karten/` und die Standardkarte der gewählten Station. Die Stationskarte entsteht aus dem eigenen Wavelog-Stationsprofil, sobald ein Token da ist.
 
-Eigene Designs kann jedes Konto hochladen, umbenennen und entfernen. Sie sieht nur dieses Konto. Blanko-Karten stellt ein Administrator für alle bereit. Entfernen geht nur, solange kein laufender Versand die Karte nutzt.
+Eigene Designs kann jedes Konto hochladen, umbenennen und entfernen. Sie sieht nur dieses Konto. Standardkarten stellt ein Administrator für alle bereit, auch indem er eine passende Bilddatei in `assets/karten/` ablegt. Entfernen geht nur, solange kein laufender Versand die Karte nutzt. Normale Benutzer wählen die Karte und speichern nur ihr eigenes Layout.
 
-Uploads sind PNG, JPEG oder WebP und müssen ungefähr DIN A6 sein, quer 148 × 105 mm oder hoch 105 × 148 mm. Sie werden auf 150 dpi skaliert.
+Uploads und Dateien in `assets/karten/` sind PNG, JPEG oder WebP und müssen ungefähr DIN A6 sein, quer 148 × 105 mm oder hoch 105 × 148 mm. Die Orientierung folgt dem Bild. Sie werden auf 150 dpi skaliert. Eingedruckte Feldrahmen erzeugen kein automatisches Layout.
 
 ## Kartendesigner
 
 Auf der Kartendesign-Seite öffnet **Layout bearbeiten** den Designer. Felder und freie Texte setzt man auf die Karte. Schrift, Größe, Farbe, Fett, Ausrichtung und Breite gelten für das gewählte Element. Zu den Feldern gehören PSE QSL, TNX QSL und der Kommentar aus der Übersicht. PSE QSL und TNX QSL drucken nur ein Kreuz, wenn das jeweilige Häkchen gesetzt ist. Das Feld ist ein Zeichen breit und hoch, passend zur Schriftgröße. Schon platzierte Felder übernehmen Kreuz und Zeichengröße, ohne neu gesetzt zu werden. Ist das Häkchen aus, bleibt die Stelle leer. Ein leerer Kommentar bleibt leer. Ein schon gespeichertes Layout ohne diese Felder bleibt unverändert, bis man sie platziert.
 
-Ein echtes QSO der Station dient als Vorschau. Speichern gilt für dieses Design. Bei einer Blanko-Karte speichert jedes Konto sein eigenes Layout; die Blanko-Datei bleibt unverändert. Ohne gespeichertes Layout bleibt die bisherige Beschriftung. **Bisherige Beschriftung wiederherstellen** löscht das Layout.
+Ein echtes QSO der Station dient als Vorschau. Speichern gilt für dieses Design. Bei einer Standardkarte speichert jedes Konto sein eigenes Layout; die Kartendatei bleibt unverändert. Ohne gespeichertes Layout bleibt die bisherige Beschriftung. **Bisherige Beschriftung wiederherstellen** löscht das Layout.
 
 ## E-Mail-Vorlagen
 

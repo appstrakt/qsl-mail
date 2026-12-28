@@ -31,6 +31,8 @@ final class Store
     public const DESIGN_OWN = 'own';
     public const DESIGN_ORIGIN_UPLOAD = 'upload';
     public const DESIGN_ORIGIN_MIGRATION = 'migration';
+    /** Shared card file read from the repository folder, including cards an administrator placed there. */
+    public const DESIGN_ORIGIN_FOLDER = 'folder';
     /** Global setting set once the per-station designs were moved into the design library. */
     public const DESIGN_LIBRARY_FLAG = 'design_library_migrated_at';
     /** Account setting: design preselected for stations without an own last choice (legacy DO4XY card). */
@@ -44,8 +46,11 @@ final class Store
     public string $uploadDir;
     public string $cardDir;
 
-    public function __construct(public string $dataDir)
+    public function __construct(public string $dataDir, public string $cardsDir = '')
     {
+        if ($this->cardsDir === '') {
+            $this->cardsDir = QSLMAIL_ROOT . '/assets/karten';
+        }
         foreach ([$dataDir, $dataDir . '/designs', $dataDir . '/uploads', $dataDir . '/cards'] as $dir) {
             if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
                 throw new \RuntimeException('Datenverzeichnis konnte nicht angelegt werden');
@@ -769,7 +774,14 @@ final class Store
         }
         $stmt = $this->pdo->prepare('UPDATE card_designs SET removed_at = ?, updated_at = ? WHERE id = ?');
         $stmt->execute([gmdate('c'), gmdate('c'), $designId]);
-        @unlink($this->designFilePath($design));
+        $path = $this->designFilePath($design);
+        @unlink($path);
+        if (($design['scope'] ?? '') === self::DESIGN_BLANK) {
+            $legacy = $this->designDir . '/blanko/' . basename((string) $design['file_name']);
+            if ($legacy !== $path) {
+                @unlink($legacy);
+            }
+        }
     }
 
     /** Layout of the active account for one design key, or null when the card still uses the previous lettering. */
@@ -798,10 +810,57 @@ final class Store
 
     public function designFilePath(array $design): string
     {
-        $dir = $design['scope'] === self::DESIGN_BLANK
-            ? $this->designDir . '/blanko'
-            : $this->accountDesignDir((int) $design['account_id']) . '/eigene';
-        return $dir . '/' . basename((string) $design['file_name']);
+        $file = basename((string) $design['file_name']);
+        if (($design['scope'] ?? '') === self::DESIGN_BLANK) {
+            $shared = $this->cardsDir . '/' . $file;
+            if (is_file($shared)) {
+                return $shared;
+            }
+            $legacy = $this->designDir . '/blanko/' . $file;
+            if (is_file($legacy) || !$this->cardsDirWritable()) {
+                return $legacy;
+            }
+            return $shared;
+        }
+        return $this->accountDesignDir((int) $design['account_id']) . '/eigene/' . $file;
+    }
+
+    /**
+     * Copies existing blank cards into the shared folder when that folder is writable,
+     * then registers every suitable image in the folder as a card for every account.
+     * A file that is already registered, or that belongs to a removed card, is left unchanged.
+     */
+    public function syncSharedCards(): void
+    {
+        $this->ensureCardsDir();
+        $this->adoptLegacyBlankCards();
+        if (!is_dir($this->cardsDir)) {
+            return;
+        }
+        $known = $this->sharedCardFiles();
+        foreach (scandir($this->cardsDir) ?: [] as $entry) {
+            if ($entry === '.' || $entry === '..' || isset($known[strtolower($entry)])) {
+                continue;
+            }
+            if (!$this->isSharedCardFile($entry)) {
+                continue;
+            }
+            $path = $this->cardsDir . '/' . $entry;
+            if (!$this->sharedCardIsUsable($path)) {
+                continue;
+            }
+            $name = pathinfo($entry, PATHINFO_FILENAME);
+            $this->insertSharedCard($name !== '' ? $name : $entry, $entry);
+        }
+    }
+
+    public function cardsDirWritable(): bool
+    {
+        if (is_dir($this->cardsDir)) {
+            return is_writable($this->cardsDir);
+        }
+        $parent = dirname($this->cardsDir);
+        return is_dir($parent) && is_writable($parent);
     }
 
     /** True while a send run that started recently and has not finished uses the design. */
@@ -841,6 +900,9 @@ final class Store
     {
         $fileName = bin2hex(random_bytes(12)) . '.png';
         $now = gmdate('c');
+        if ($scope === self::DESIGN_BLANK) {
+            $this->ensureCardsDir();
+        }
         $stmt = $this->pdo->prepare(
             'INSERT INTO card_designs (scope, account_id, name, file_name, origin, station_id, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
@@ -1515,5 +1577,88 @@ final class Store
             $user['password_hash'] = (string) $row['password_hash'];
         }
         return $user;
+    }
+
+    private function ensureCardsDir(): void
+    {
+        if (is_dir($this->cardsDir) || !$this->cardsDirWritable()) {
+            return;
+        }
+        @mkdir($this->cardsDir, 0775, true);
+    }
+
+    private function adoptLegacyBlankCards(): void
+    {
+        if (!$this->cardsDirWritable() || !is_dir($this->cardsDir)) {
+            return;
+        }
+        $stmt = $this->pdo->query(
+            "SELECT file_name FROM card_designs WHERE scope = 'blank' AND removed_at IS NULL"
+        );
+        foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $fileName) {
+            $file = basename((string) $fileName);
+            $shared = $this->cardsDir . '/' . $file;
+            $legacy = $this->designDir . '/blanko/' . $file;
+            if ($file === '' || is_file($shared) || !is_file($legacy)) {
+                continue;
+            }
+            @copy($legacy, $shared);
+        }
+    }
+
+    /** @return array<string, true> */
+    private function sharedCardFiles(): array
+    {
+        $known = [];
+        $stmt = $this->pdo->query("SELECT file_name FROM card_designs WHERE scope = 'blank'");
+        foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $fileName) {
+            $known[strtolower(basename((string) $fileName))] = true;
+        }
+        return $known;
+    }
+
+    private function isSharedCardFile(string $entry): bool
+    {
+        if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(png|jpe?g|webp)$/i', $entry) !== 1) {
+            return false;
+        }
+        return is_file($this->cardsDir . '/' . $entry);
+    }
+
+    private function sharedCardIsUsable(string $path): bool
+    {
+        $bytes = @file_get_contents($path);
+        if (!is_string($bytes) || $bytes === '') {
+            return false;
+        }
+        try {
+            Cards::normalizeDesignUpload($bytes);
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private function insertSharedCard(string $name, string $fileName): void
+    {
+        try {
+            $label = self::designName($name);
+        } catch (\InvalidArgumentException) {
+            return;
+        }
+        $now = gmdate('c');
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO card_designs (scope, account_id, name, file_name, origin, station_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, NULL, ?, ?)'
+        );
+        $stmt->execute([
+            self::DESIGN_BLANK,
+            self::GLOBAL_ACCOUNT_ID,
+            $label,
+            $fileName,
+            self::DESIGN_ORIGIN_FOLDER,
+            $now,
+            $now,
+        ]);
     }
 }

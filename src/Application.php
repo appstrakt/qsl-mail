@@ -62,8 +62,9 @@ final class Application
         ?WavelogTheme $themeResolver = null,
         ?callable $wavelogFactory = null,
     ) {
-        $this->store = $store ?? new Store($config->dataDir);
+        $this->store = $store ?? new Store($config->dataDir, $config->cardsDir);
         $this->store->migrateDesignLibrary($config->defaultDesign);
+        $this->store->syncSharedCards();
         $this->themeResolver = $themeResolver ?? new WavelogTheme($this->store, $config->wavelogUrl);
         $this->appTokenConfigured = $wavelog !== null || $config->wavelogConfigured();
         if ($wavelog === null && $config->wavelogUrl !== '') {

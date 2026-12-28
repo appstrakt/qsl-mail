@@ -4707,8 +4707,9 @@ $cardConfig = new Config(
     dataDir: $cardData,
     defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
     authMode: 'local',
+    cardsDir: $cardData . '/karten',
 );
-$cardStore = new Store($cardData);
+$cardStore = new Store($cardData, $cardData . '/karten');
 $cardApp = new Application(
     $cardConfig,
     new WavelogClient($cardConfig->wavelogUrl, $cardAppToken, $cardHttp),
@@ -4860,16 +4861,23 @@ $zweiHome = $cardGet('zwei', '/', ['station_id' => '16']);
 $zweiBlankImage = $cardGet('zwei', '/kartendesign/bild', ['design' => (string) $blankId, 'station_id' => '16']);
 $zweiForeignImage = $cardGet('zwei', '/kartendesign/bild', ['design' => (string) $neuOwnId, 'station_id' => '16']);
 $neuOwnImage = $cardGet('neu', '/kartendesign/bild', ['design' => (string) $neuOwnId, 'station_id' => '15']);
+$blankStored = $cardStore->getDesign($blankId);
+check(
+    is_array($blankStored)
+    && str_starts_with($cardStore->designFilePath($blankStored), $cardData . '/karten/')
+    && is_file($cardStore->designFilePath($blankStored)),
+    'Admin-Upload einer Standardkarte landet im gemeinsamen Kartenordner'
+);
 check(
     $adminBlankUpload->status === 303 && $blankId > 0 && str_contains(urldecode((string) ($adminBlankUpload->headers['Location'] ?? '')), 'steht jetzt allen Benutzern zur Verfügung')
     && str_contains($neuDesignPage->body, '<strong class="design-name">Blanko Leuchtturm</strong>')
     && str_contains($zweiDesignPage->body, '<strong class="design-name">Blanko Leuchtturm</strong>')
-    && str_contains($zweiDesignPage->body, 'Blanko-Karte (für alle Benutzer)')
-    && str_contains($zweiHome->body, '<optgroup label="Blanko-Karten">')
+    && str_contains($zweiDesignPage->body, 'Standardkarte (vom Administrator bereitgestellt)')
+    && str_contains($zweiHome->body, '<optgroup label="Standardkarten">')
     && str_contains($zweiHome->body, '<option value="' . $blankId . '" data-image-url="/kartendesign/bild?design=' . $blankId . '&amp;station_id=16" data-name="Blanko Leuchtturm">Blanko Leuchtturm</option>')
     && $zweiBlankImage->status === 200 && cardArtHash($zweiBlankImage->body) === $blankExpectedArt
     && !str_contains($zweiDesignPage->body, 'action="/kartendesign/umbenennen"')
-    && !str_contains($zweiDesignPage->body, 'Blanko-Karte für alle Benutzer bereitstellen'),
+    && !str_contains($zweiDesignPage->body, 'Standardkarte für alle Benutzer bereitstellen'),
     'Admin-Upload einer Blanko-Karte ist für alle Benutzer sichtbar und wählbar; Betreiber dürfen sie nicht verwalten'
 );
 check(
@@ -5156,8 +5164,8 @@ $zweiBlankPreview = $cardGet('zwei', '/vorschau/601/karte', ['station_id' => '16
 $plainBlank = $cardGet('neu', '/kartendesign/bild', ['design' => (string) $blankDesignerId, 'station_id' => '15']);
 check(
     $blankUpload2->status === 303 && $blankDesignerId > 0
-    && str_contains($zweiBlankDesigner->body, 'Blanko-Karte: das Layout gilt nur für dieses Konto')
-    && str_contains(urldecode((string) ($zweiBlankSave->headers['Location'] ?? '')), 'Die Blanko-Karte selbst bleibt unverändert')
+    && str_contains($zweiBlankDesigner->body, 'Standardkarte: das Layout gilt nur für dieses Konto')
+    && str_contains(urldecode((string) ($zweiBlankSave->headers['Location'] ?? '')), 'Die Standardkarte selbst bleibt unverändert')
     && $zweiBlankPreview->status === 200 && $neuBlankPreview->status === 200
     && $zweiBlankPreview->body !== $neuBlankPreview->body
     && $blankHashBefore !== '' && hash_file('sha256', $blankFile) === $blankHashBefore
@@ -5242,7 +5250,7 @@ $handbookNeedles = [
     'Versand',
     'Bestätigung',
     'Erhaltene Karten',
-    'Designs und Blanko-Karten',
+    'Designs und Standardkarten',
     'Kartendesigner',
     'E-Mail-Vorlagen',
     'Protokoll',
@@ -5521,6 +5529,90 @@ check(
     str_contains($confirmGermanPartner->body, 'Empfang bestätigen')
     && str_contains($confirmGermanPartner->body, 'lang="de"'),
     'Bestätigungsseite bleibt bei deutscher Partnersprache, auch wenn die Installation Englisch ist'
+);
+
+$folderPng = static function (int $w, int $h, int $r, int $g, int $b): string {
+    $image = imagecreatetruecolor($w, $h);
+    imagefilledrectangle($image, 0, 0, $w - 1, $h - 1, imagecolorallocate($image, $r, $g, $b));
+    ob_start();
+    imagepng($image);
+    return (string) ob_get_clean();
+};
+$folderData = tempDir();
+$folderCards = $folderData . '/karten';
+mkdir($folderCards, 0775, true);
+file_put_contents($folderCards . '/Leuchtturm.png', $folderPng(592, 420, 20, 90, 40));
+file_put_contents($folderCards . '/Hoch.png', $folderPng(420, 592, 40, 20, 90));
+file_put_contents($folderCards . '/quadrat.png', $folderPng(400, 400, 10, 10, 10));
+file_put_contents($folderCards . '/notiz.txt', 'keine Karte');
+$folderStore = new Store($folderData, $folderCards);
+$folderStore->syncSharedCards();
+$folderNames = array_column($folderStore->listDesigns(), 'name');
+$folderPortrait = null;
+$folderLand = null;
+foreach ($folderStore->listDesigns() as $design) {
+    if ($design['name'] === 'Hoch') {
+        $folderPortrait = $design;
+    }
+    if ($design['name'] === 'Leuchtturm') {
+        $folderLand = $design;
+    }
+}
+check(
+    is_file(QSLMAIL_ROOT . '/assets/karten/README.md')
+    && in_array('Leuchtturm', $folderNames, true)
+    && in_array('Hoch', $folderNames, true)
+    && !in_array('quadrat', $folderNames, true)
+    && !in_array('notiz', $folderNames, true)
+    && is_array($folderLand) && !Cards::isPortrait($folderStore->designFilePath($folderLand))
+    && is_array($folderPortrait) && Cards::isPortrait($folderStore->designFilePath($folderPortrait))
+    && ($folderLand['scope'] ?? '') === Store::DESIGN_BLANK
+    && ($folderLand['origin'] ?? '') === Store::DESIGN_ORIGIN_FOLDER,
+    'Eine passende Bilddatei im Kartenordner erscheint ohne eigenen Datenbankeintrag; unpassende Dateien nicht'
+);
+
+$legacyData = tempDir();
+$legacyCards = $legacyData . '/karten';
+$legacyStore = new Store($legacyData, $legacyCards);
+$legacyPng = Cards::normalizeDesignUpload($folderPng(592, 420, 80, 30, 30));
+$legacyId = $legacyStore->addDesign(Store::DESIGN_BLANK, 'Alte Blanko', $legacyPng);
+$legacyDesign = $legacyStore->getDesign($legacyId);
+$legacyPath = $legacyStore->designFilePath($legacyDesign ?? []);
+$legacyMoved = $legacyCards . '/' . basename($legacyPath);
+if (is_file($legacyPath) && !is_dir($legacyData . '/designs/blanko')) {
+    mkdir($legacyData . '/designs/blanko', 0775, true);
+}
+if (is_file($legacyPath)) {
+    rename($legacyPath, $legacyData . '/designs/blanko/' . basename($legacyPath));
+}
+$legacyStore->syncSharedCards();
+$legacyAgain = $legacyStore->getDesign($legacyId);
+check(
+    is_array($legacyAgain)
+    && is_file($legacyData . '/designs/blanko/' . basename($legacyPath))
+    && is_file($legacyMoved)
+    && $legacyStore->designFilePath($legacyAgain) === $legacyMoved
+    && hash_file('sha256', $legacyMoved) === hash_file('sha256', $legacyData . '/designs/blanko/' . basename($legacyPath)),
+    'Bisherige Blanko-Karte wird in den gemeinsamen Ordner übernommen und bleibt erhalten'
+);
+
+$lockedData = tempDir();
+$lockedCards = $lockedData . '/karten';
+mkdir($lockedCards, 0775, true);
+file_put_contents($lockedCards . '/Mitgeliefert.png', $folderPng(592, 420, 15, 60, 110));
+chmod($lockedCards, 0555);
+$lockedStore = new Store($lockedData, $lockedCards);
+$lockedStore->syncSharedCards();
+$lockedUploadId = $lockedStore->addDesign(Store::DESIGN_BLANK, 'Nur Daten', Cards::normalizeDesignUpload($folderPng(592, 420, 90, 90, 20)));
+$lockedUpload = $lockedStore->getDesign($lockedUploadId);
+$lockedNames = array_column($lockedStore->listDesigns(), 'name');
+chmod($lockedCards, 0755);
+check(
+    in_array('Mitgeliefert', $lockedNames, true)
+    && is_array($lockedUpload)
+    && str_contains($lockedStore->designFilePath($lockedUpload), '/designs/blanko/')
+    && is_file($lockedStore->designFilePath($lockedUpload)),
+    'Ist der Kartenordner nicht beschreibbar, bleiben neue Uploads unter data und mitgelieferte Dateien lesbar'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

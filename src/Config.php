@@ -31,6 +31,7 @@ final class Config
         public int $minPasswordLength = self::DEFAULT_MIN_PASSWORD_LENGTH,
         public string $secretKey = '',
         public string $language = 'de',
+        public string $cardsDir = '',
     ) {
         $this->authMode = self::normalizeAuthMode($this->authMode);
         $this->minPasswordLength = self::normalizeMinPasswordLength($this->minPasswordLength);
@@ -41,6 +42,9 @@ final class Config
         }
         if ($this->defaultDesign === '') {
             $this->defaultDesign = QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png';
+        }
+        if ($this->cardsDir === '') {
+            $this->cardsDir = QSLMAIL_ROOT . '/assets/karten';
         }
     }
 
