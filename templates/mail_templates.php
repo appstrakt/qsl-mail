@@ -32,7 +32,7 @@ foreach ($variables as $item) {
     <div class="header-bar">
       <div class="header-brand">
         <a class="brand-logo-link" href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">
-          <img class="brand-logo" src="<?= $h($basePath) ?>/logo" alt="AppStrakt">
+          <img class="brand-logo" src="<?= $h($basePath) ?>/app-logo" alt="QSL-Mail">
         </a>
         <div>
           <h1>QSL-Mail</h1>
@@ -167,6 +167,7 @@ foreach ($variables as $item) {
       </div>
     </div>
   </main>
+<?php require __DIR__ . '/_footer.php'; ?>
   <script>
   (() => {
     const subjectEl = document.getElementById('tpl-subject');

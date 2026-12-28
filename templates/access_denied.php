@@ -19,7 +19,7 @@ $signedIn = isset($authUser) && $authUser instanceof \QslMail\AuthUser;
     <div class="header-bar">
       <div class="header-brand">
         <a class="brand-logo-link" href="<?= $h($basePath) ?>/">
-          <img class="brand-logo" src="<?= $h($basePath) ?>/logo" alt="AppStrakt">
+          <img class="brand-logo" src="<?= $h($basePath) ?>/app-logo" alt="QSL-Mail">
         </a>
         <div>
           <h1>QSL-Mail</h1>
@@ -43,5 +43,6 @@ $signedIn = isset($authUser) && $authUser instanceof \QslMail\AuthUser;
       </div>
     </div>
   </main>
+<?php require __DIR__ . '/_footer.php'; ?>
 </body>
 </html>

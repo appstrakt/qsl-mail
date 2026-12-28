@@ -54,7 +54,7 @@ Danach Station wählen, offene QSOs prüfen und Karten senden. Das Kartendesign 
 
 ## Anmeldung
 
-Ohne Einstellung (`[auth] mode = "off"`) sind die Betreiberseiten wie bisher ohne Anmeldung erreichbar. Mit `mode = "local"` oder `mode = "wavelog"` sind alle Seiten geschützt, außer den Seiten für QSL-Empfänger: Bestätigungsseite mit Token, Kartenbild, hochgeladene Karte, Logo und Stylesheet. Die Vorschau der Bestätigungsseite gehört zum Betreiberbereich.
+Ohne Einstellung (`[auth] mode = "off"`) sind die Betreiberseiten wie bisher ohne Anmeldung erreichbar. Mit `mode = "local"` oder `mode = "wavelog"` sind alle Seiten geschützt, außer den Seiten für QSL-Empfänger: Bestätigungsseite mit Token, Kartenbild, hochgeladene Karte, die Logos (`/app-logo` für QSL-Mail im Header, `/logo` für AppStrakt im Footer) und Stylesheet. Die Vorschau der Bestätigungsseite gehört zum Betreiberbereich.
 
 Für beide Modi gilt:
 

@@ -21,7 +21,7 @@ $cardUrl = $basePath . '/vorschau/' . (int) ($qso['id'] ?? 0) . '/karte?station_
     <div class="header-bar">
       <div class="header-brand">
         <a class="brand-logo-link" href="<?= $h($basePath) ?>/?station_id=<?= $h($station['id'] ?? 0) ?>">
-          <img class="brand-logo" src="<?= $h($basePath) ?>/logo" alt="AppStrakt">
+          <img class="brand-logo" src="<?= $h($basePath) ?>/app-logo" alt="QSL-Mail">
         </a>
         <div>
           <h1>QSL-Vorschau</h1>
@@ -52,5 +52,6 @@ $cardUrl = $basePath . '/vorschau/' . (int) ($qso['id'] ?? 0) . '/karte?station_
       </p>
     </section>
   </main>
+<?php require __DIR__ . '/_footer.php'; ?>
 </body>
 </html>

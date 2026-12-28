@@ -599,13 +599,13 @@ $sub->app->assetBase = '/qsl-mail/public';
 $subPage = $sub->app->handle('GET', Application::stripBase('/qsl-mail/public/index.php', '/qsl-mail/public'));
 check($subPage->status === 200 && str_contains($subPage->body, 'DL1ABC'), 'Startseite im Unterordner wird ausgeliefert');
 check(str_contains($subPage->body, 'href="/qsl-mail/public/static/app.css?v=' . Application::assetVersion() . '"'), 'CSS nutzt den Unterpfad');
-check(str_contains($subPage->body, 'src="/qsl-mail/public/logo"'), 'Logo nutzt den Unterpfad');
+check(str_contains($subPage->body, 'src="/qsl-mail/public/app-logo"') && str_contains($subPage->body, 'src="/qsl-mail/public/logo"'), 'Header-Logo und Footer-Logo nutzen den Unterpfad');
 check(str_contains($subPage->body, 'action="/qsl-mail/public/"'), 'Stationswahl nutzt den Unterpfad');
 $subDesignPage = $sub->app->handle('GET', Application::stripBase('/qsl-mail/public/kartendesign', '/qsl-mail/public'));
 check(
     $subDesignPage->status === 200
     && str_contains($subDesignPage->body, 'src="/qsl-mail/public/design/')
-    && str_contains($subDesignPage->body, 'src="/qsl-mail/public/logo"'),
+    && str_contains($subDesignPage->body, 'src="/qsl-mail/public/app-logo"'),
     'Kartendesign-Seite nutzt den Unterpfad'
 );
 check(str_contains($subPage->body, 'href="/qsl-mail/public/vorschau/'), 'Vorschau nutzt den Unterpfad');
@@ -2587,7 +2587,7 @@ check(
     'Route /logo liefert assets/Appstrakt-Logo-trans.png als gültiges PNG'
 );
 
-$logoTag = '<img class="brand-logo" src="/logo" alt="AppStrakt">';
+$logoTag = '<img class="brand-logo" src="/app-logo" alt="QSL-Mail">';
 $confirmErrorPage = $app->handle('GET', '/bestaetigen/ungueltig-xyz');
 $confirmPreviewPageLogo = $app->handle('GET', '/bestaetigen/vorschau');
 $brokenLogoEnv = new Harness(sampleQso(), supported: false);
@@ -2608,7 +2608,7 @@ check(
     && str_contains($confirmErrorPage->body, $logoTag)
     && str_contains($operatorErrorPage->body, $logoTag)
     && str_contains($designErrorPage->body, $logoTag),
-    'Alle Seiten (inkl. Bestätigungsseite, Vorschau und Fehlermeldungen) zeigen das Firmenlogo im Header'
+    'Alle Seiten (inkl. Bestätigungsseite, Vorschau und Fehlermeldungen) zeigen das QSL-Mail-Logo im Header'
 );
 
 $subRoot = new Harness(sampleQso());
@@ -2619,7 +2619,7 @@ $subRootOverview = $subRoot->app->handle('GET', Application::stripBase('/qsl-mai
 $subRootDesign = $subRoot->app->handle('GET', Application::stripBase('/qsl-mail/kartendesign', '/qsl-mail'));
 $subRootPreview = $subRoot->app->handle('GET', Application::stripBase('/qsl-mail/vorschau/42', '/qsl-mail'), ['station_id' => '1']);
 $subRootConfirmErr = $subRoot->app->handle('GET', Application::stripBase('/qsl-mail/bestaetigen/ungueltig', '/qsl-mail'));
-$subRootLogoTag = '<img class="brand-logo" src="/qsl-mail/logo" alt="AppStrakt">';
+$subRootLogoTag = '<img class="brand-logo" src="/qsl-mail/app-logo" alt="QSL-Mail">';
 check(
     $subRootLogo->status === 200
     && ($subRootLogo->headers['Content-Type'] ?? '') === 'image/png'
@@ -2628,6 +2628,34 @@ check(
     && str_contains($subRootPreview->body, $subRootLogoTag)
     && str_contains($subRootConfirmErr->body, $subRootLogoTag),
     'Logo-Route und Header-Pfade funktionieren unter dem Unterverzeichnis /qsl-mail/'
+);
+
+$appLogoResp = $app->handle('GET', '/app-logo');
+$appLogoInfo = @getimagesizefromstring($appLogoResp->body);
+$sourceLogoInfo = @getimagesize(QSLMAIL_ROOT . '/assets/QSL-Mail.png');
+$subRootAppLogo = $subRoot->app->handle('GET', Application::stripBase('/qsl-mail/app-logo', '/qsl-mail'));
+check(
+    $appLogoResp->status === 200 && ($appLogoResp->headers['Content-Type'] ?? '') === 'image/png'
+    && $appLogoResp->body === file_get_contents(QSLMAIL_ROOT . '/assets/QSL-Mail.png')
+    && is_array($appLogoInfo) && is_array($sourceLogoInfo) && $appLogoInfo[0] === $appLogoInfo[1]
+    && $subRootAppLogo->status === 200 && $subRootAppLogo->body === $appLogoResp->body
+    && $logoResp->body === file_get_contents(QSLMAIL_ROOT . '/assets/Appstrakt-Logo-trans.png'),
+    'Route /app-logo liefert assets/QSL-Mail.png (auch unter /qsl-mail/); /logo liefert weiter das AppStrakt-Logo'
+);
+
+$footerLogoTag = '<img class="footer-logo" src="/logo" alt="AppStrakt">';
+$footerPages = [$page, $designOverviewPage, $rcAfterFilterClamp, $templatesNavPage, $previewPageResp, $confirm, $confirmPreviewPageLogo, $confirmErrorPage, $operatorErrorPage, $designErrorPage];
+$footerOk = true;
+foreach ($footerPages as $footerPage) {
+    $footerAt = strpos($footerPage->body, '<footer class="qsl-footer navbar-light bg-light">');
+    $footerOk = $footerOk && $footerAt !== false && $footerAt > strpos($footerPage->body, '</main>')
+        && str_contains($footerPage->body, $footerLogoTag) && str_contains($footerPage->body, '© 2026 Appstrakt')
+        && substr_count($footerPage->body, 'alt="AppStrakt"') === 1;
+}
+check(
+    $footerOk && str_contains($subRootOverview->body, '<img class="footer-logo" src="/qsl-mail/logo" alt="AppStrakt">')
+    && str_contains($subRootConfirmErr->body, '<img class="footer-logo" src="/qsl-mail/logo" alt="AppStrakt">'),
+    'Footer mit AppStrakt-Logo und „© 2026 Appstrakt“ unter dem Inhalt aller Seiten, AppStrakt-Logo nicht mehr im Header'
 );
 
 $subRootNavPages = [
@@ -2930,7 +2958,7 @@ check(
     && $posWavelog < $posReply && $posReply < $posSent
     && str_contains($protoPage->body, 'DL7LOG')
     && str_contains($protoPage->body, 'QSO #701')
-    && str_contains($protoPage->body, '<img class="brand-logo" src="/logo" alt="AppStrakt">')
+    && str_contains($protoPage->body, '<img class="brand-logo" src="/app-logo" alt="QSL-Mail">')
     && !str_contains($protoPage->body, $logToken1)
     && !str_contains($protoPage->body, '/bestaetigen/')
     && !str_contains($protoPage->body, 'secret-mail-701@example.org')
@@ -3059,6 +3087,7 @@ check(
 $pubConfirm = $authApp->handle('GET', '/bestaetigen/' . $authToken);
 $pubCard = $authApp->handle('GET', '/bestaetigen/' . $authToken . '/karte');
 $pubLogo = $authApp->handle('GET', '/logo');
+$pubAppLogo = $authApp->handle('GET', '/app-logo');
 $pubCss = $authApp->handle('GET', '/static/app.css');
 $pubUploadPath = tempnam(sys_get_temp_dir(), 'qsl');
 file_put_contents($pubUploadPath, pngBytes());
@@ -3070,7 +3099,7 @@ check(
     $authToken !== ''
     && $pubConfirm->status === 200 && str_contains($pubConfirm->body, 'Empfang bestätigen')
     && $pubCard->status === 200 && ($pubCard->headers['Content-Type'] ?? '') === 'image/png'
-    && $pubLogo->status === 200 && $pubCss->status === 200
+    && $pubLogo->status === 200 && $pubAppLogo->status === 200 && $pubCss->status === 200
     && $pubConfirmPost->status === 200 && str_contains($pubConfirmPost->body, 'Empfang bestätigt')
     && $pubUpload->status === 200 && ($pubUpload->headers['Content-Type'] ?? '') === 'image/png',
     'Öffentlich ohne Anmeldung: Bestätigungsseite mit Token (GET und POST), Kartenbild, Upload, Logo und Stylesheet'
@@ -4488,6 +4517,22 @@ check(
     $cardNeuMoved->body === $cardExpected('DL5NEU', 'Lübeck', 'JO53AN') && count($cardNeuFilesAfter) === 1 && $cardNeuFilesAfter !== $cardNeuFiles,
     'Ändert sich das Stationsprofil in Wavelog, erzeugt qsl-mail die Standardkarte neu und räumt die alte weg'
 );
+
+$brandPages = [
+    $cardApp->handle('GET', '/anmelden'),
+    $cardGet('thomas', '/konto'),
+    $cardGet('thomas', '/benutzer'),
+    $cardGet('thomas', '/protokoll'),
+    $cardGet('thomas', '/bestaetigen/vorschau'),
+];
+$brandOk = true;
+foreach ($brandPages as $brandPage) {
+    $brandOk = $brandOk && $brandPage->status === 200
+        && str_contains($brandPage->body, '<img class="brand-logo" src="/app-logo" alt="QSL-Mail">')
+        && str_contains($brandPage->body, '<img class="footer-logo" src="/logo" alt="AppStrakt">')
+        && str_contains($brandPage->body, '© 2026 Appstrakt');
+}
+check($brandOk, 'Anmeldung, Konto, Benutzer, Protokoll und Bestätigungsvorschau zeigen QSL-Mail-Logo im Header und AppStrakt im Footer');
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

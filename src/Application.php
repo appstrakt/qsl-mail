@@ -135,7 +135,7 @@ final class Application
         if ($method !== 'GET') {
             return false;
         }
-        return preg_match('#^/uploads/[^/]+$#', $path) === 1 || $path === '/logo' || $path === '/static/app.css';
+        return preg_match('#^/uploads/[^/]+$#', $path) === 1 || $path === '/logo' || $path === '/app-logo' || $path === '/static/app.css';
     }
 
     private function route(
@@ -216,7 +216,10 @@ final class Application
                 return $this->showUpload($match[1], self::toBool($query['download'] ?? false));
             }
             if ($method === 'GET' && $path === '/logo') {
-                return $this->showLogo();
+                return $this->showLogo('Appstrakt-Logo-trans.png');
+            }
+            if ($method === 'GET' && $path === '/app-logo') {
+                return $this->showLogo('QSL-Mail.png');
             }
             if ($method === 'GET' && $path === '/static/app.css') {
                 $css = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css');
@@ -622,9 +625,9 @@ final class Application
         return Response::bytes(Cards::toPng((string) file_get_contents($path)), 'image/png');
     }
 
-    private function showLogo(): Response
+    private function showLogo(string $file): Response
     {
-        $path = QSLMAIL_ROOT . '/assets/Appstrakt-Logo-trans.png';
+        $path = QSLMAIL_ROOT . '/assets/' . $file;
         if (!is_file($path)) {
             return new Response(404, '');
         }

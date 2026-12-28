@@ -17,7 +17,7 @@ $assetBase = (string) ($assetBase ?? '');
   <header class="navbar navbar-light bg-light qsl-header">
     <div class="header-bar">
       <div class="header-brand">
-        <img class="brand-logo" src="<?= $h($basePath) ?>/logo" alt="AppStrakt">
+        <img class="brand-logo" src="<?= $h($basePath) ?>/app-logo" alt="QSL-Mail">
         <div>
           <h1>QSL-Mail</h1>
           <p>Anmeldung für den Betreiberbereich</p>
@@ -59,5 +59,6 @@ $assetBase = (string) ($assetBase ?? '');
       </section>
     </div>
   </main>
+<?php require __DIR__ . '/_footer.php'; ?>
 </body>
 </html>

@@ -45,7 +45,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventF
     <div class="header-bar">
       <div class="header-brand">
         <a class="brand-logo-link" href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>">
-          <img class="brand-logo" src="<?= $h($basePath) ?>/logo" alt="AppStrakt">
+          <img class="brand-logo" src="<?= $h($basePath) ?>/app-logo" alt="QSL-Mail">
         </a>
         <div>
           <h1>QSL-Mail</h1>
@@ -154,5 +154,6 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventF
       <?php endif; ?>
     </section>
   </main>
+<?php require __DIR__ . '/_footer.php'; ?>
 </body>
 </html>
