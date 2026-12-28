@@ -168,7 +168,80 @@ final class WavelogClient implements WavelogApi
             }
             $page++;
         }
+        return $this->withQsoCountries($rows, $stationId, $started);
+    }
+
+    /**
+     * Die JSON-Liste von Wavelog API v2 enthält weder DXCC noch Land.
+     * Dieselbe QSO-Menge als ADIF-Export liefert beides. Schlägt der Export fehl,
+     * bleiben die Zeilen ohne Land; die Übersicht zeigt dann keine Flagge.
+     *
+     * @param list<mixed> $rows
+     * @return list<mixed>
+     */
+    private function withQsoCountries(array $rows, int $stationId, float $started): array
+    {
+        $missing = false;
+        foreach ($rows as $row) {
+            if (is_array($row) && !OriginCountry::hasCountry($row)) {
+                $missing = true;
+                break;
+            }
+        }
+        if (!$missing) {
+            return $rows;
+        }
+        try {
+            $records = $this->fetchAdifCountries($stationId, $started);
+        } catch (\Throwable) {
+            return $rows;
+        }
+        if ($records === []) {
+            return $rows;
+        }
+        foreach ($rows as $index => $row) {
+            if (is_array($row)) {
+                $rows[$index] = OriginCountry::attachAdif($row, $records);
+            }
+        }
         return $rows;
+    }
+
+    /**
+     * @return list<array{call:string,date:string,time:string,band:string,dxcc:string,country:string}>
+     */
+    private function fetchAdifCountries(int $stationId, float $started): array
+    {
+        $records = [];
+        $page = 1;
+        while (true) {
+            if ($page > $this->maxQsoPages) {
+                break;
+            }
+            $remaining = $this->qsoListSeconds - (($this->clock)() - $started);
+            if ($remaining < 0.5) {
+                break;
+            }
+            $payload = $this->request('GET', 'qso', [
+                'station_id' => $stationId,
+                'page' => $page,
+                'per_page' => 500,
+                'format' => 'adif',
+            ], timeout: min(20.0, $remaining));
+            $data = $payload['data'] ?? [];
+            $adif = is_array($data) ? (string) ($data['adif'] ?? '') : '';
+            if ($adif !== '') {
+                foreach (OriginCountry::adifCountries($adif) as $record) {
+                    $records[] = $record;
+                }
+            }
+            $meta = $payload['meta'] ?? [];
+            if (empty($meta['has_more'])) {
+                break;
+            }
+            $page++;
+        }
+        return $records;
     }
 
     /**
@@ -373,7 +446,34 @@ final class WavelogClient implements WavelogApi
     public function getQso(int $qsoId): array
     {
         $payload = $this->request('GET', 'qso/' . $qsoId);
-        return is_array($payload['data'] ?? null) ? $payload['data'] : $payload;
+        $qso = is_array($payload['data'] ?? null) ? $payload['data'] : $payload;
+        if (!is_array($qso) || OriginCountry::hasCountry($qso)) {
+            return is_array($qso) ? $qso : [];
+        }
+        $call = strtoupper(trim((string) ($qso['call'] ?? '')));
+        if ($call === '') {
+            return $qso;
+        }
+        try {
+            $params = [
+                'format' => 'adif',
+                'callsign' => $call,
+                'per_page' => 500,
+            ];
+            $stationId = (int) ($qso['station_id'] ?? 0);
+            if ($stationId > 0) {
+                $params['station_id'] = $stationId;
+            }
+            $export = $this->request('GET', 'qso', $params);
+            $data = $export['data'] ?? [];
+            $adif = is_array($data) ? (string) ($data['adif'] ?? '') : '';
+            if ($adif !== '') {
+                $qso = OriginCountry::attachAdif($qso, OriginCountry::adifCountries($adif));
+            }
+        } catch (\Throwable) {
+            // Ohne Land bleibt die Flagge weg; der QSO-Abruf selbst ist gelungen.
+        }
+        return $qso;
     }
 
     public function patchQso(int $qsoId, array $fields): array

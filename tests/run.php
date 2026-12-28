@@ -373,7 +373,7 @@ final class EndlessQsoHttp implements HttpClient
 $pageHttp = new EndlessQsoHttp();
 $pageClient = new WavelogClient('https://wavelog.test', 'wl2_test', $pageHttp, 3, 30.0);
 $pageRows = $pageClient->listQsos(1);
-check(count($pageRows) === 3 && $pageHttp->qsoCalls === 3 && $pageClient->qsoListTruncated(), 'QSO-Liste bricht am Seitenlimit ab');
+check(count($pageRows) === 3 && $pageHttp->qsoCalls >= 3 && $pageClient->qsoListTruncated(), 'QSO-Liste bricht am Seitenlimit ab');
 
 $timeHttp = new EndlessQsoHttp();
 $timeHttp->step = 4.0;
@@ -5050,6 +5050,73 @@ $handbookOk = $handbookOk
     && str_contains($helpOverview, 'Standardmäßig an')
     && !preg_match('/wl2_[A-Za-z0-9]{8,}/', $handbookMd . $handbookPage->body . $helpOverview);
 check($handbookOk, 'Handbuch ist im Menü erreichbar und beschreibt die Abläufe ohne Token oder Passwörter');
+
+$flagless = $app->handle('GET', '/');
+check(
+    $flagless->status === 200
+    && str_contains($flagless->body, '<strong class="callsign">DL1ABC</strong>')
+    && !str_contains($flagless->body, 'class="origin-flag"')
+    && !str_contains($flagless->body, '/static/flags/'),
+    'Ohne Land im QSO zeigt die Übersicht keine Flagge'
+);
+
+$known = sampleQso();
+$known['id'] = 77;
+$known['call'] = 'DL7FLG';
+$known['dxcc_id'] = 230;
+$known['country'] = 'FEDERAL REPUBLIC OF GERMANY';
+$knownEnv = new Harness($known);
+$knownPage = $knownEnv->app->handle('GET', '/');
+check(
+    $knownPage->status === 200
+    && str_contains($knownPage->body, '<strong class="callsign">DL7FLG</strong>')
+    && str_contains($knownPage->body, 'class="origin-flag"')
+    && str_contains($knownPage->body, '/static/flags/de.svg')
+    && str_contains($knownPage->body, 'Deutschland')
+    && str_contains($knownPage->body, 'aria-label="Deutschland"'),
+    'Bekanntes Land zeigt Flagge und deutschen Landesnamen'
+);
+
+$byName = sampleQso();
+$byName['id'] = 78;
+$byName['call'] = 'OE1FLG';
+$byName['country'] = 'AUSTRIA';
+$nameEnv = new Harness($byName);
+$nameFlagPage = $nameEnv->app->handle('GET', '/');
+check(
+    str_contains($nameFlagPage->body, '/static/flags/at.svg')
+    && str_contains($nameFlagPage->body, 'Österreich'),
+    'Landesname ohne DXCC-Nummer zeigt die passende Flagge'
+);
+
+$unknown = sampleQso();
+$unknown['id'] = 79;
+$unknown['call'] = 'XX1UNK';
+$unknown['country'] = 'NOT A REAL DXCC ENTITY';
+$unknown['dxcc_id'] = 9999;
+$unknownEnv = new Harness($unknown);
+$unknownPage = $unknownEnv->app->handle('GET', '/');
+check(
+    $unknownPage->status === 200
+    && str_contains($unknownPage->body, 'XX1UNK')
+    && !str_contains($unknownPage->body, 'class="origin-flag"'),
+    'Unbekanntes Land zeigt keine Flagge und keinen Fehler'
+);
+
+$flagFile = $app->handle('GET', '/static/flags/de.svg');
+check(
+    $flagFile->status === 200
+    && ($flagFile->headers['Content-Type'] ?? '') === 'image/svg+xml'
+    && str_contains($flagFile->body, '<svg'),
+    'Flagge wird lokal als SVG ausgeliefert'
+);
+check(is_file(QSLMAIL_ROOT . '/public/static/flags/LICENSE.txt'), 'Flaggenlizenz liegt im Repository');
+check(
+    str_contains((string) file_get_contents(QSLMAIL_ROOT . '/README.md'), 'MIT')
+    && str_contains($handbookMd, 'Flagge des Herkunftslands')
+    && str_contains($helpOverview, 'Flagge hinter dem Rufzeichen'),
+    'Hilfe, Handbuch und README nennen die Flagge'
+);
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

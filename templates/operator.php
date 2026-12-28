@@ -131,7 +131,7 @@ require __DIR__ . '/_help.php';
                 $fullName = (string) ($row['fields']['full_name'] ?? '');
                 ?>
                 <td>
-                  <strong class="callsign"><?= $h($row['qso']['call'] ?? '') ?></strong>
+                  <span class="callsign-line"><strong class="callsign"><?= $h($row['qso']['call'] ?? '') ?></strong><?= qsl_origin_flag($row['qso'] ?? [], $assetBase) ?></span>
                   <?php if ($firstName !== '' || $lastName !== ''): ?>
                   <div class="muted contact-name">
                     <?php if ($firstName !== ''): ?><span class="first-name"><?= $h($firstName) ?></span><?php endif; ?>

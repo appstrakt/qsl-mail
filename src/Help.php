@@ -88,7 +88,7 @@ final class Help
                 'id' => 'versand',
                 'title' => 'Versand',
                 'paragraphs' => [
-                    'Auf der Übersicht das Stationsprofil wählen. Die Liste zeigt die QSOs dieser Station. Eine Adresse kommt aus dem QSO, sonst von QRZ und danach von HamQTH. Nur Zeilen mit E-Mail lassen sich zum Versand auswählen.',
+                    'Auf der Übersicht das Stationsprofil wählen. Die Liste zeigt die QSOs dieser Station. Hinter dem Rufzeichen steht die Flagge des Herkunftslands, wenn Wavelog DXCC oder Land zum QSO liefert. Darüberfahren, Fokussieren oder Antippen zeigt den deutschen Landesnamen. Fehlt das Land, bleibt die Stelle leer. Eine Adresse kommt aus dem QSO, sonst von QRZ und danach von HamQTH. Nur Zeilen mit E-Mail lassen sich zum Versand auswählen.',
                     'PSE QSL, TNX QSL und der Kommentar werden beim Ändern gespeichert und auf die Karte gedruckt. Die Vorschau zeigt die Karte des einzelnen QSOs.',
                     'Vor dem Senden genau ein Kartendesign wählen und die Bestätigung anhaken. Ohne beides wird nichts versendet. Die Wahl gilt für alle Karten dieses Laufs. Optional eine E-Mail-Vorlage wählen.',
                     'Nach erfolgreichem Versand setzt qsl-mail in Wavelog den Papier-QSL-Status. Bei nur PSE QSL ohne TNX QSL wird qsl_sent auf R gesetzt, sonst auf Y mit Versandweg E-Mail und dem heutigen Datum.',
@@ -165,6 +165,7 @@ final class Help
                     'PSE QSL, TNX QSL und Kommentar: werden beim Ändern gespeichert und auf die Karte gedruckt.',
                     'Bestätigung und Upload: zeigen, ob die Gegenstation den Empfang bestätigt und eine eigene Karte hochgeladen hat.',
                     'Vorschau: öffnet die Karte dieses QSOs mit dem gerade gewählten Design.',
+                    'Flagge hinter dem Rufzeichen: zeigt das Herkunftsland aus den QSO-Daten von Wavelog. Darüberfahren, Fokussieren oder Antippen nennt den deutschen Landesnamen. Fehlt das Land, erscheint keine Flagge.',
                     'Kartendesign für diesen Versandlauf: genau ein Design wählen und die Bestätigung setzen. Ohne beides bleibt der Versand gesperrt. Das zuletzt genutzte Design ist vorausgewählt.',
                     'E-Mail-Vorlage: gilt für diesen Versandlauf. Vorlagen bearbeiten führt zur Vorlagenseite.',
                     'Ausgewählte Karten senden: verschickt die angekreuzten QSOs. Kartenfelder speichern sichert Häkchen und Kommentare, ohne zu senden.',
@@ -176,6 +177,7 @@ final class Help
                 'intro' => 'Hier liegen die Kartenbilder, die Gegenstationen auf der Bestätigungsseite hochgeladen haben.',
                 'items' => [
                     'Bereits in Wavelog hochgeladene Karten ausblenden: standardmäßig an. Die Wahl bleibt gespeichert.',
+                    'Flagge hinter dem Rufzeichen: erscheint, wenn die gespeicherten QSO-Daten ein bekanntes Herkunftsland enthalten. Der deutsche Landesname steht beim Darüberfahren, Fokussieren oder Antippen.',
                     'Ansehen und Herunterladen: öffnet oder speichert das Bild, damit es von Hand in Wavelog eingefügt werden kann. qsl-mail überträgt die Datei nicht selbst nach Wavelog.',
                     'In Wavelog hochgeladen: merkt, dass diese Karte schon übernommen wurde. Die Änderung wird sofort gespeichert.',
                     'Ausgewählte herunterladen: lädt die angekreuzten Karten dieser Seite.',
@@ -235,6 +237,7 @@ final class Help
                     'Zeilen pro Seite: die Zahl bleibt für diese Seite gespeichert.',
                     'Die Liste zeigt die neuesten Einträge zuerst. Alle Zeiten sind UTC.',
                     'Details eines Versands nennen unter anderem das verwendete Design und den Versandlauf.',
+                    'Flagge hinter dem Rufzeichen: erscheint, wenn zum QSO ein gespeichertes Herkunftsland vorliegt. Der deutsche Landesname steht beim Darüberfahren, Fokussieren oder Antippen.',
                     'Jeder Eintrag gehört zum eigenen Konto. Andere Konten sehen ihn nicht.',
                 ],
             ],
@@ -286,6 +289,7 @@ final class Help
                 'intro' => 'Hier sieht man die QSL-Karte eines QSOs, bevor sie verschickt wird.',
                 'items' => [
                     'Die Karte zeigt das Design, das in der Adresse steht, sonst das für die Vorschau gewählte Design, mit den Daten dieses QSOs.',
+                    'Flagge hinter dem Rufzeichen: zeigt das Herkunftsland, wenn die QSO-Daten es enthalten. Der deutsche Landesname steht beim Darüberfahren, Fokussieren oder Antippen.',
                     'Format, Datum, Uhrzeit, Band und Mode stehen über der Karte, ebenso das Kartendesign, wenn eines gewählt ist.',
                     'PNG herunterladen speichert genau dieses Kartenbild.',
                     'Zurück zur Übersicht führt zur QSO-Liste derselben Station.',

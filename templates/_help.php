@@ -15,6 +15,32 @@ if (!function_exists('qsl_help_tip')) {
     }
 }
 
+if (!function_exists('qsl_origin_flag')) {
+    /** Flagge hinter dem Rufzeichen. Ohne bekanntes Land bleibt die Stelle leer. */
+    function qsl_origin_flag(mixed $qso, string $assetBase): string
+    {
+        if (!is_array($qso)) {
+            return '';
+        }
+        $origin = \QslMail\OriginCountry::fromQso($qso);
+        if ($origin === null) {
+            return '';
+        }
+        static $n = 0;
+        $n++;
+        $tipId = 'herkunftsland-' . $n;
+        $name = htmlspecialchars($origin['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $src = htmlspecialchars(rtrim($assetBase, '/') . '/static/flags/' . $origin['flag'] . '.svg', ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        return '<span class="origin-flag">'
+            . '<button type="button" class="origin-flag-btn" aria-label="' . $name . '" aria-expanded="false" aria-controls="' . $tipId . '">'
+            . '<img src="' . $src . '" alt="" width="20" height="15">'
+            . '<span class="visually-hidden">' . $name . '</span>'
+            . '</button>'
+            . '<span class="origin-flag-name" id="' . $tipId . '" role="tooltip">' . $name . '</span>'
+            . '</span>';
+    }
+}
+
 if (!function_exists('qsl_page_help')) {
     function qsl_page_help(string $id, bool $handbookLink = true): void
     {

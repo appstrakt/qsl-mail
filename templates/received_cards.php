@@ -137,7 +137,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
                   <?php endif; ?>
                 </td>
                 <td>
-                  <strong class="callsign"><?= $h($card['callsign'] ?? '') ?></strong>
+                  <span class="callsign-line"><strong class="callsign"><?= $h($card['callsign'] ?? '') ?></strong><?= qsl_origin_flag($card['qso'] ?? [], $assetBase) ?></span>
                   <?php if ($firstName !== '' || $lastName !== ''): ?>
                   <div class="muted contact-name"><?= $h(trim($firstName . ' ' . $lastName)) ?></div>
                   <?php endif; ?>

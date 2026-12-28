@@ -69,3 +69,41 @@ $footerBase = htmlspecialchars((string) ($basePath ?? ''), ENT_QUOTES | ENT_SUBS
       });
     })();
   </script>
+  <script>
+    (function () {
+      function closeFlags(except) {
+        document.querySelectorAll('.origin-flag.is-open').forEach(function (flag) {
+          if (flag === except) {
+            return;
+          }
+          flag.classList.remove('is-open');
+          var btn = flag.querySelector('.origin-flag-btn');
+          if (btn) {
+            btn.setAttribute('aria-expanded', 'false');
+          }
+        });
+      }
+      document.querySelectorAll('.origin-flag-btn').forEach(function (btn) {
+        btn.addEventListener('click', function (event) {
+          event.preventDefault();
+          event.stopPropagation();
+          var flag = btn.closest('.origin-flag');
+          if (!flag) {
+            return;
+          }
+          var open = !flag.classList.contains('is-open');
+          closeFlags(flag);
+          flag.classList.toggle('is-open', open);
+          btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+      });
+      document.addEventListener('click', function () {
+        closeFlags(null);
+      });
+      document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') {
+          closeFlags(null);
+        }
+      });
+    })();
+  </script>

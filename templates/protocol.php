@@ -116,7 +116,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventF
                 <span class="log-badge <?= $h($entry['badge_class'] ?? '') ?>"><?= $h($entry['event_label'] ?? '') ?></span>
               </td>
               <td class="nowrap">
-                <strong class="callsign"><?= $h($entry['callsign'] ?? '') ?></strong>
+                <span class="callsign-line"><strong class="callsign"><?= $h($entry['callsign'] ?? '') ?></strong><?= qsl_origin_flag($entry['qso'] ?? [], $assetBase) ?></span>
               </td>
               <td>
                 <div class="nowrap">QSO #<?= (int) ($entry['qso_id'] ?? 0) ?></div>

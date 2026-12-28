@@ -36,7 +36,7 @@ $cardUrl = $basePath . '/vorschau/' . (int) ($qso['id'] ?? 0) . '/karte?station_
   <main class="preview-page">
     <?php qsl_page_help('preview'); ?>
     <section class="panel card">
-      <h2>Karte für <?= $h($fields['to_radio'] ?? '') ?></h2>
+      <h2>Karte für <?= $h($fields['to_radio'] ?? '') ?><?= qsl_origin_flag($qso ?? [], $assetBase) ?></h2>
       <?php if (($fields['first_name'] ?? '') !== '' || ($fields['last_name'] ?? '') !== ''): ?>
       <p class="muted">
         <?php if (($fields['first_name'] ?? '') !== ''): ?>Vorname: <?= $h($fields['first_name']) ?><?php endif; ?>

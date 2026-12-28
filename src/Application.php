@@ -138,7 +138,11 @@ final class Application
         if ($method !== 'GET') {
             return false;
         }
-        return preg_match('#^/uploads/[^/]+$#', $path) === 1 || $path === '/logo' || $path === '/app-logo' || $path === '/static/app.css';
+        return preg_match('#^/uploads/[^/]+$#', $path) === 1
+            || $path === '/logo'
+            || $path === '/app-logo'
+            || $path === '/static/app.css'
+            || preg_match('#^/static/flags/[a-z0-9-]{2,8}\.svg$#', $path) === 1;
     }
 
     private function route(
@@ -248,6 +252,9 @@ final class Application
             if ($method === 'GET' && $path === '/static/app.css') {
                 $css = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css');
                 return Response::bytes($css, 'text/css; charset=UTF-8');
+            }
+            if ($method === 'GET' && preg_match('#^/static/flags/([a-z0-9-]{2,8})\.svg$#', $path, $match)) {
+                return $this->showFlag($match[1]);
             }
             if ($method === 'GET' && $path === '/static/kartendesigner.js') {
                 $js = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/kartendesigner.js');
@@ -873,6 +880,32 @@ final class Application
         return Response::redirect($this->localUrl($back . '&notice=' . rawurlencode('Layout entfernt. Die Karte wird wieder wie bisher beschriftet.')));
     }
 
+    private function showFlag(string $code): Response
+    {
+        $path = OriginCountry::flagFile($code);
+        if (!is_file($path)) {
+            return new Response(404, '');
+        }
+        return new Response(200, (string) file_get_contents($path), [
+            'Content-Type' => 'image/svg+xml',
+            'Cache-Control' => 'public, max-age=86400',
+        ]);
+    }
+
+    /** @return array<string, mixed> */
+    private function storedQsoFor(int $qsoId): array
+    {
+        if ($qsoId < 1) {
+            return [];
+        }
+        $send = $this->store->latestByQso($qsoId);
+        if ($send === null) {
+            return [];
+        }
+        $qso = json_decode((string) ($send['qso_json'] ?? ''), true);
+        return is_array($qso) ? $qso : [];
+    }
+
     private function showLogo(string $file): Response
     {
         $path = QSLMAIL_ROOT . '/assets/' . $file;
@@ -1352,6 +1385,7 @@ final class Application
                 'qso_id' => (int) ($record['qso_id'] ?? 0),
                 'station_id' => (int) ($record['station_id'] ?? 0),
                 'callsign' => (string) ($record['callsign'] ?? ''),
+                'qso' => $this->storedQsoFor((int) ($record['qso_id'] ?? 0)),
                 'qso_summary' => (string) ($record['qso_summary'] ?? ''),
                 'detail' => (string) ($record['detail'] ?? ''),
                 'created_at' => (string) ($record['created_at'] ?? ''),
@@ -1458,6 +1492,7 @@ final class Application
                 'qso_id' => (int) ($record['qso_id'] ?? 0),
                 'station_id' => (int) ($record['station_id'] ?? 0),
                 'callsign' => (string) ($record['callsign'] ?? ''),
+                'qso' => $qso,
                 'first_name' => (string) ($record['first_name'] ?? ''),
                 'last_name' => (string) ($record['last_name'] ?? ''),
                 'qso_date' => $qsoDate,
