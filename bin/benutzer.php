@@ -40,12 +40,12 @@ function readSecret(string $prompt): string
     fwrite(STDOUT, $prompt);
     $interactive = function_exists('stream_isatty') && stream_isatty(STDIN);
     if ($interactive) {
-        shell_exec('stty -echo 2>/dev/null');
-        register_shutdown_function(static fn() => shell_exec('stty echo 2>/dev/null'));
+        shell_exec('stty -echo');
+        register_shutdown_function(static fn() => shell_exec('stty echo'));
     }
     $line = fgets(STDIN);
     if ($interactive) {
-        shell_exec('stty echo 2>/dev/null');
+        shell_exec('stty echo');
         fwrite(STDOUT, "\n");
     }
     if ($line === false) {

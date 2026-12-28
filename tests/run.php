@@ -4514,7 +4514,11 @@ $redirectPort = 0;
 $redirectServer = null;
 for ($try = 0; $try < 5 && $redirectServer === null; $try++) {
     $redirectPort = random_int(20000, 60000);
-    $candidate = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $redirectPort, $redirectDir . '/router.php'], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $redirectPipes);
+    $candidate = proc_open(
+        [PHP_BINARY, '-S', '127.0.0.1:' . $redirectPort, $redirectDir . '/router.php'],
+        [1 => ['file', $redirectDir . '/server-out.log', 'w'], 2 => ['file', $redirectDir . '/server-err.log', 'w']],
+        $redirectPipes
+    );
     for ($wait = 0; $wait < 40; $wait++) {
         $probe = @fsockopen('127.0.0.1', $redirectPort, $errno, $errstr, 0.1);
         if ($probe !== false) {
@@ -5204,6 +5208,15 @@ check(
     && str_contains($handbookPage->body, 'php bin/adressen.php')
     && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/README.md'), 'php bin/adressen.php'),
     'Adresslauf lässt sich starten, sperrt einen zweiten Lauf und ist in Hilfe und Handbuch beschrieben'
+);
+
+$openBasedirSources = (string) file_get_contents(QSLMAIL_ROOT . '/tests/run.php')
+    . (string) file_get_contents(QSLMAIL_ROOT . '/bin/adressen.php')
+    . (string) file_get_contents(QSLMAIL_ROOT . '/bin/benutzer.php');
+$nullDevice = '/' . 'dev/null';
+check(
+    !str_contains($openBasedirSources, $nullDevice),
+    'Tests und Hilfsprogramme öffnen kein Nullgerät außerhalb von Vhost und /tmp'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
