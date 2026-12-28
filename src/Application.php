@@ -2529,7 +2529,7 @@ final class Application
             $this->store->setSetting(self::SETTING_HIDE_ELECTRONIC, $enabled ? '1' : '0');
             return $enabled;
         }
-        return self::toBool($this->store->getSetting(self::SETTING_HIDE_ELECTRONIC, '0'));
+        return self::toBool($this->store->getSetting(self::SETTING_HIDE_ELECTRONIC, '1'));
     }
 
     private function resolveHideWavelogUploadedFilter(array $query): bool

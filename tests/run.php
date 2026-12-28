@@ -1071,13 +1071,15 @@ $filterApp = new Application(
 $filterOffPage = $filterApp->handle('GET', '/');
 check(
     str_contains($filterOffPage->body, 'DL1OPEN')
-    && str_contains($filterOffPage->body, 'DL2LOTW')
-    && str_contains($filterOffPage->body, 'DL3EQSL')
-    && str_contains($filterOffPage->body, 'DL4CLUB')
-    && str_contains($filterOffPage->body, 'DL5QRZ')
     && str_contains($filterOffPage->body, 'DL6PAPER')
-    && $filterFake->confirmationCalls === 0,
-    'Ohne Filter zeigt die Übersicht alle offenen QSOs ohne Zusatzabfrage'
+    && !str_contains($filterOffPage->body, 'DL2LOTW')
+    && !str_contains($filterOffPage->body, 'DL3EQSL')
+    && !str_contains($filterOffPage->body, 'DL4CLUB')
+    && !str_contains($filterOffPage->body, 'DL5QRZ')
+    && str_contains($filterOffPage->body, 'name="hide_electronic" value="1" checked')
+    && str_contains($filterOffPage->body, '4 elektronisch bestätigt ausgeblendet')
+    && $filterFake->confirmationCalls > 0,
+    'Ohne gespeicherte Wahl blendet die Übersicht elektronisch bestätigte QSOs standardmäßig aus'
 );
 
 $filterApp->store->saveCardOptions(202, true, true, 'Bleibt gespeichert');
@@ -1128,6 +1130,21 @@ check(
     && str_contains($filterDisablePage->body, 'name="comment[202]" value="Bleibt gespeichert"')
     && str_contains($filterDisablePage->body, 'name="hide_electronic" value="1" onchange='),
     'Abschalten des Filters blendet alle QSOs mitsamt gespeicherter Kartenfelder wieder ein'
+);
+
+$filterSavedOffApp = new Application(
+    $filterConfig,
+    $filterFake,
+    new SmtpMailer($filterConfig, static function (array $message): void {
+    }),
+);
+$filterSavedOffPage = $filterSavedOffApp->handle('GET', '/');
+check(
+    str_contains($filterSavedOffPage->body, 'DL2LOTW')
+    && str_contains($filterSavedOffPage->body, 'DL5QRZ')
+    && str_contains($filterSavedOffPage->body, 'name="hide_electronic" value="1" onchange=')
+    && !str_contains($filterSavedOffPage->body, 'name="hide_electronic" value="1" checked'),
+    'Eine schon gespeicherte Abschaltung des Elektronikfilters bleibt beim Neuladen erhalten'
 );
 
 $allConfirmedFake = new FakeWavelog(
@@ -5027,6 +5044,10 @@ foreach ($handbookNeedles as $needle) {
 }
 $handbookOk = $handbookOk
     && str_contains($handbookMd, 'standardmäßig aus')
+    && str_contains($handbookMd, 'standardmäßig an')
+    && str_contains($handbookMd, 'Wer ihn noch nie umgestellt hat, sieht ihn an')
+    && str_contains($handbookPage->body, 'Wer ihn noch nie umgestellt hat, sieht ihn an')
+    && str_contains($helpOverview, 'Standardmäßig an')
     && !preg_match('/wl2_[A-Za-z0-9]{8,}/', $handbookMd . $handbookPage->body . $helpOverview);
 check($handbookOk, 'Handbuch ist im Menü erreichbar und beschreibt die Abläufe ohne Token oder Passwörter');
 

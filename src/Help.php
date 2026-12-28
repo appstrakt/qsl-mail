@@ -92,7 +92,7 @@ final class Help
                     'PSE QSL, TNX QSL und der Kommentar werden beim Ändern gespeichert und auf die Karte gedruckt. Die Vorschau zeigt die Karte des einzelnen QSOs.',
                     'Vor dem Senden genau ein Kartendesign wählen und die Bestätigung anhaken. Ohne beides wird nichts versendet. Die Wahl gilt für alle Karten dieses Laufs. Optional eine E-Mail-Vorlage wählen.',
                     'Nach erfolgreichem Versand setzt qsl-mail in Wavelog den Papier-QSL-Status. Bei nur PSE QSL ohne TNX QSL wird qsl_sent auf R gesetzt, sonst auf Y mit Versandweg E-Mail und dem heutigen Datum.',
-                    'Der Filter „Als gesendet markierte Papier-QSLs ausblenden“ ist standardmäßig aus. Der Filter für elektronisch bestätigte QSOs ist ebenfalls standardmäßig aus. Beide Einstellungen merkt sich das Konto.',
+                    'Der Filter „Als gesendet markierte Papier-QSLs ausblenden“ ist standardmäßig aus. Der Filter „Bereits elektronisch bestätigte QSOs ausblenden (LoTW, eQSL, Club Log, QRZ)“ ist standardmäßig an. Wer ihn noch nie umgestellt hat, sieht ihn an. Eine schon gespeicherte Einstellung bleibt erhalten.',
                 ],
             ],
             [
@@ -159,7 +159,7 @@ final class Help
                 'items' => [
                     'Stationsprofil: wechselt die Station, deren QSOs und Standardkarte geladen werden.',
                     'Als gesendet markierte Papier-QSLs ausblenden: blendet Verbindungen aus, deren Papier-QSL in Wavelog als gesendet oder ignoriert steht. Standardmäßig aus. Die Wahl bleibt gespeichert.',
-                    'Bereits elektronisch bestätigte QSOs ausblenden: blendet QSOs aus, die in Wavelog bei LoTW, eQSL, Club Log oder QRZ als bestätigt gelten. Standardmäßig aus. Die Wahl bleibt gespeichert.',
+                    'Bereits elektronisch bestätigte QSOs ausblenden: blendet QSOs aus, die in Wavelog bei LoTW, eQSL, Club Log oder QRZ als bestätigt gelten. Standardmäßig an. Wer den Filter noch nie umgestellt hat, sieht ihn an. Eine schon gespeicherte Wahl bleibt erhalten.',
                     'Zeilen pro Seite: 10, 20, 50 oder 100. Die Zahl bleibt gespeichert.',
                     'Auswahlhäkchen: nur QSOs mit gefundener E-Mail lassen sich für den Versand ankreuzen. Die Adresse kommt aus dem QSO, sonst von QRZ und danach von HamQTH.',
                     'PSE QSL, TNX QSL und Kommentar: werden beim Ändern gespeichert und auf die Karte gedruckt.',
@@ -322,7 +322,7 @@ final class Help
         return [
             'station' => 'Wählt das Wavelog-Stationsprofil, dessen QSOs und Standardkarte geladen werden.',
             'hide_paper_sent' => 'Blendet QSOs aus, deren Papier-QSL in Wavelog als gesendet oder ignoriert markiert ist. Standardmäßig aus. Die Wahl bleibt gespeichert.',
-            'hide_electronic' => 'Blendet QSOs aus, die in Wavelog schon bei LoTW, eQSL, Club Log oder QRZ bestätigt sind. Standardmäßig aus. Die Wahl bleibt gespeichert.',
+            'hide_electronic' => 'Blendet QSOs aus, die in Wavelog schon bei LoTW, eQSL, Club Log oder QRZ bestätigt sind. Standardmäßig an. Eine schon gespeicherte Wahl bleibt erhalten.',
             'per_page' => 'Wie viele Zeilen eine Seite zeigt: 10, 20, 50 oder 100. Die Zahl bleibt gespeichert.',
             'pse_tnx' => 'PSE QSL bittet um die Karte, TNX QSL dankt für eine erhaltene Karte. Beides wird auf die Karte gedruckt und beim Ändern gespeichert.',
             'comment' => 'Kurzer Text neben TNX QSL, höchstens 120 Zeichen. Er wird beim Verlassen des Feldes gespeichert.',

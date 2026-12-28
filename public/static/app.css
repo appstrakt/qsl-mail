@@ -1121,6 +1121,11 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
 .help-tip.is-open .help-tip-text {
   display: block;
 }
+.filter-bar .help-tip-text,
+.inline-select .help-tip-text {
+  left: auto;
+  right: 0;
+}
 .handbook-toc { margin: 0.6rem 0 1rem; }
 .handbook-section { margin-top: 1.1rem; }
 .handbook-section h3 { margin: 0 0 0.4rem; font-size: 1.05rem; }

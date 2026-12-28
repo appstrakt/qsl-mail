@@ -52,7 +52,7 @@ Vor dem Senden genau ein Kartendesign wählen und die Bestätigung anhaken. Ohne
 
 Nach erfolgreichem Versand setzt qsl-mail in Wavelog den Papier-QSL-Status. Bei nur PSE QSL ohne TNX QSL wird der Status auf angefordert gesetzt, sonst als per E-Mail gesendet mit dem heutigen Datum.
 
-Der Filter „Als gesendet markierte Papier-QSLs ausblenden“ ist standardmäßig aus. Der Filter für elektronisch bestätigte QSOs (LoTW, eQSL, Club Log, QRZ) ist ebenfalls standardmäßig aus. Beide Einstellungen merkt sich das Konto.
+Der Filter „Als gesendet markierte Papier-QSLs ausblenden“ ist standardmäßig aus. Der Filter „Bereits elektronisch bestätigte QSOs ausblenden (LoTW, eQSL, Club Log, QRZ)“ ist standardmäßig an. Wer ihn noch nie umgestellt hat, sieht ihn an. Eine schon gespeicherte Einstellung bleibt erhalten.
 
 ## Bestätigung
 
