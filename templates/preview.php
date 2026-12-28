@@ -6,7 +6,9 @@ $assetBase = (string) ($assetBase ?? '');
 $isPortrait = !empty($design_portrait);
 $cardClass = 'preview card-a6' . ($isPortrait ? ' card-a6-portrait' : '');
 $formatLabel = $isPortrait ? 'DIN A6 Hochformat (105 × 148 mm)' : 'DIN A6 Querformat (148 × 105 mm)';
-$cardUrl = $basePath . '/vorschau/' . (int) ($qso['id'] ?? 0) . '/karte?station_id=' . (int) ($station['id'] ?? 0);
+$design = is_array($design ?? null) ? $design : null;
+$cardUrl = $basePath . '/vorschau/' . (int) ($qso['id'] ?? 0) . '/karte?station_id=' . (int) ($station['id'] ?? 0)
+    . ($design !== null ? '&design=' . rawurlencode((string) $design['key']) : '');
 ?>
 <!DOCTYPE html>
 <html lang="de">
@@ -45,6 +47,9 @@ $cardUrl = $basePath . '/vorschau/' . (int) ($qso['id'] ?? 0) . '/karte?station_
         <?php if (!empty($fields['band_mhz'])): ?> &middot; <?= $h($fields['band_mhz']) ?> MHz<?php endif; ?>
         <?php if (!empty($fields['mode'])): ?> &middot; <?= $h($fields['mode']) ?><?php endif; ?>
       </p>
+      <?php if ($design !== null): ?>
+      <p class="preview-design">Kartendesign: <strong><?= $h($design['name']) ?></strong></p>
+      <?php endif; ?>
       <img class="<?= $h($cardClass) ?>" src="<?= $h($cardUrl) ?>" alt="QSL-Kartenvorschau für <?= $h($fields['to_radio'] ?? '') ?>">
       <p class="row" style="margin-top:1rem">
         <a class="button" href="<?= $h($basePath) ?>/?station_id=<?= $h($station['id'] ?? 0) ?>">Zurück zur Übersicht</a>

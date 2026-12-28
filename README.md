@@ -48,7 +48,25 @@ Startseite, jeweils mit und ohne `index.php`:
 | Document-Root ist das Repo | `https://…/` oder `https://…/index.php`, außerdem `https://…/public/` |
 | App liegt unter `/qsl-mail` | `https://…/qsl-mail/` oder `https://…/qsl-mail/index.php`, außerdem `https://…/qsl-mail/public/` und `https://…/qsl-mail/public/index.php` |
 
-Danach Station wählen, offene QSOs prüfen und Karten senden. Das Kartendesign gilt pro Wavelog-Stationsprofil und kann in der Oberfläche ersetzt werden. Ohne hochgeladenes Design nutzt das bisherige Konto (Konto 1, Modus `off` oder erster Benutzer) die DO4XY-Karte. Jedes weitere Konto bekommt eine Standardkarte mit Rufzeichen, QTH, Land und Locator aus dem eigenen Wavelog-Stationsprofil; sie entsteht erst, wenn der eigene Token unter **Konto** hinterlegt ist, und wird neu erzeugt, wenn sich das Profil in Wavelog ändert. Ein Kartenbild aus Wavelog übernimmt qsl-mail nicht, weil die Wavelog-API v2 keines bereitstellt; das eigene Motiv unter **Kartendesign** hochladen.
+Danach Station wählen, offene QSOs prüfen, ein Kartendesign für den Versandlauf wählen und bestätigen, Karten senden. Ein Kartenbild aus Wavelog übernimmt qsl-mail nicht, weil die Wavelog-API v2 keines bereitstellt; eigene Motive unter **Kartendesign** hochladen.
+
+## Kartendesigns
+
+- **Kartendesign** zeigt alle Designs, die das Konto nutzen kann: eigene Designs, Blanko-Karten und die Standardkarte der gewählten Station (Rufzeichen, QTH, Land und Locator aus dem eigenen Wavelog-Stationsprofil; sie entsteht, sobald der eigene Token unter **Konto** hinterlegt ist, und wird neu erzeugt, wenn sich das Profil in Wavelog ändert).
+- **Eigene Designs:** Jedes Konto kann beliebig viele hochladen, umbenennen und entfernen. Sie sieht nur dieses Konto, auch Administratoren nicht.
+- **Blanko-Karten:** Administratoren laden sie hoch, benennen sie um und entfernen sie; sie stehen allen Benutzern zur Auswahl. Entfernen geht nur, solange kein laufender Versand die Karte nutzt.
+- **Format:** DIN A6, 148 × 105 mm quer (105 × 148 mm hoch geht auch). Uploads (PNG, JPEG, WebP) müssen ungefähr dieses Seitenverhältnis haben (±12 %) und werden auf 874 × 620 Pixel (150 dpi) skaliert. Rückseite und Textfelder werden wie bisher eingedruckt.
+- **Versand:** Vor jedem Versandlauf auf der Übersicht genau ein Design wählen und bestätigen. Ohne Wahl und Bestätigung wird nichts versendet. Die Wahl gilt für alle Karten des Laufs und steht im **Protokoll** („Design: … · Versandlauf …“). Das zuletzt für die Station genutzte Design ist vorausgewählt, die Bestätigung muss trotzdem gesetzt werden. Die **Vorschau** zeigt das gewählte Design.
+- **Bestätigungslinks** zeigen die Karte, wie sie versendet wurde. Spätere Umbenennungen oder entfernte Designs ändern daran nichts.
+
+### Umstellung auf mehrere Designs
+
+Läuft beim ersten Aufruf nach dem Update automatisch und nur einmal (Merker `design_library_migrated_at`):
+
+1. Jedes bisherige Stationsdesign `data/designs/<konto>/<station>.png` wird ein eigenes Design dieses Kontos namens „Bisheriges Design Stationsprofil <station>“ und ist für diese Station vorausgewählt.
+2. Das bisherige Konto (Konto 1) bekommt die DO4XY-Karte (`default_design`) als eigenes Design „DO4XY-Karte (bisherige Vorgabe)“; sie ist für Stationen ohne eigenes Design vorausgewählt.
+3. Generierte Standardkarten werden nicht übernommen, sie bleiben als Auswahl „Standardkarte <Rufzeichen>“.
+4. Die alten Dateien bleiben liegen. Neue Designs liegen in `data/designs/<konto>/eigene/` und `data/designs/blanko/`. Zurück auf die alte Version geht ohne weitere Schritte; die neuen Tabellen `card_designs` und `send_runs` und die neuen Spalten in `sends` ignoriert sie. Nach dem Update hochgeladene Designs kennt sie nicht.
 
 `config.toml` bleibt im Repository-Root und wird nicht nach `public/` kopiert.
 
@@ -96,7 +114,7 @@ Jeder Benutzer der Wavelog-Instanz aus `wavelog_url` kann sich mit dem **Rufzeic
 
 ## Getrennte Konten
 
-Mit Anmeldung (`local` oder `wavelog`) hat jeder Benutzer ein eigenes Konto. Es sieht und bearbeitet nur seine eigenen QSOs, gesendeten Karten, erhaltenen Gegenkarten, Kartendesigns, E-Mail-Vorlagen, Kartenfelder, Filter und Seiteneinstellungen, das Protokoll und die Zahlen dazu. Das gilt auch für Administratoren; sie verwalten nur die Benutzer.
+Mit Anmeldung (`local` oder `wavelog`) hat jeder Benutzer ein eigenes Konto. Es sieht und bearbeitet nur seine eigenen QSOs, gesendeten Karten, erhaltenen Gegenkarten, Kartendesigns, E-Mail-Vorlagen, Kartenfelder, Filter und Seiteneinstellungen, das Protokoll und die Zahlen dazu. Das gilt auch für Administratoren; sie verwalten zusätzlich die Benutzer und die Blanko-Karten für alle (siehe [Kartendesigns](#kartendesigns)).
 
 - **Eigener Wavelog-Token:** unter **Konto** hinterlegen, ersetzen und mit **Verbindung prüfen** testen. qsl-mail prüft den Token vor dem Speichern bei Wavelog (im Modus `wavelog` muss er zum angemeldeten Wavelog-Konto gehören). QSO-Abruf, Stationsprofile und Wavelog-Updates des Kontos laufen nur mit diesem Token. Ohne Token zeigt qsl-mail dem Konto keine QSOs.
 - Der Token wird nie wieder angezeigt, nur seine letzten vier Zeichen. Er liegt verschlüsselt in `data/qslmail.db` (libsodium secretbox, sonst AES-256-GCM) und wird nicht protokolliert.

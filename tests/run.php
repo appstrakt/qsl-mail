@@ -129,6 +129,23 @@ function tempDir(): string
     return $dir;
 }
 
+/**
+ * Send form as the overview submits it: exactly one design chosen and confirmed for the run.
+ * Design 1 is the DO4XY card the design library migration gives the legacy account.
+ */
+function withDesign(array $post, string $design = '1'): array
+{
+    return $post + ['design' => $design, 'design_confirmed' => '1'];
+}
+
+/** @return array{name:string,type:string,tmp_name:string,error:int,size:int} */
+function uploadFile(string $bytes, string $name = 'karte.png'): array
+{
+    $tmp = tempnam(sys_get_temp_dir(), 'qsl-upload');
+    file_put_contents($tmp, $bytes);
+    return ['name' => $name, 'type' => 'image/png', 'tmp_name' => $tmp, 'error' => UPLOAD_ERR_OK, 'size' => strlen($bytes)];
+}
+
 $station = [
     'callsign' => 'DO4XY',
     'city' => 'Kelkheim',
@@ -491,9 +508,9 @@ check($designResp->status === 200 && ($designResp->headers['Content-Type'] ?? ''
 checkA6Png($designResp->body, true, 'Design-Vorschau');
 check(
     !str_contains($page->body, 'Design ersetzen')
-    && !str_contains($page->body, '/design/1')
-    && !str_contains($page->body, 'card-a6'),
-    'Übersicht enthält den Kartendesign-Block nicht mehr'
+    && !str_contains($page->body, 'src="/design/1"')
+    && str_contains($page->body, '<select name="design" id="send-design" required>'),
+    'Übersicht zeigt statt des alten Kartendesign-Blocks nur die Design-Auswahl für den Versandlauf'
 );
 $designOverviewPage = $app->handle('GET', '/kartendesign', ['station_id' => '1']);
 check(
@@ -516,7 +533,7 @@ $previewResp = $app->handle('GET', '/vorschau/42/karte', ['station_id' => '1']);
 check($previewResp->status === 200 && ($previewResp->headers['Content-Type'] ?? '') === 'image/png', 'Karten-Vorschau-Bild liefert PNG');
 checkA6Png($previewResp->body, true, 'Karten-Vorschau-Bild');
 
-$send = $app->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42']]);
+$send = $app->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['42']]));
 check($send->status === 303 && $sent !== [], 'Versand legt Mail an');
 checkA6Png((string) ($sent[0]['attachment'] ?? ''), true, 'E-Mail-Anhang');
 check(($sent[0]['to'] ?? '') === 'dl1abc@qrz.test', 'Mail geht an gefundene Adresse');
@@ -533,16 +550,9 @@ check($confirmCardResp->status === 200 && ($confirmCardResp->headers['Content-Ty
 checkA6Png($confirmCardResp->body, true, 'Bestätigungskarte');
 
 $portraitEnv = new Harness(sampleQso());
-$portraitUpload = tempnam(sys_get_temp_dir(), 'qsl-design-p');
-file_put_contents($portraitUpload, pngBytes(200, 300));
-$portraitSave = $portraitEnv->app->handle('POST', '/design', [], ['station_id' => '1'], [
-    'design' => [
-        'name' => 'hochformat.png',
-        'type' => 'image/png',
-        'tmp_name' => $portraitUpload,
-        'error' => UPLOAD_ERR_OK,
-        'size' => filesize($portraitUpload),
-    ],
+$portraitUpload = uploadFile(pngBytes(200, 300), 'hochformat.png');
+$portraitSave = $portraitEnv->app->handle('POST', '/kartendesign/hochladen', [], ['station_id' => '1', 'scope' => 'own', 'name' => 'Hochformat'], [
+    'design' => $portraitUpload,
 ]);
 check($portraitSave->status === 303, 'Hochformat-Design wird gespeichert');
 check(
@@ -550,14 +560,22 @@ check(
     'Design-Upload springt standardmäßig auf /kartendesign zurück'
 );
 $portraitDesignPage = $portraitEnv->app->handle('GET', '/kartendesign', ['station_id' => '1']);
-check(str_contains($portraitDesignPage->body, 'card-a6-portrait'), 'Kartendesign-Seite markiert Hochformat-Design');
-$portraitDesignResp = $portraitEnv->app->handle('GET', '/design/1');
+check(
+    str_contains($portraitDesignPage->body, 'card-a6-portrait')
+    && str_contains($portraitDesignPage->body, 'src="/kartendesign/bild?design=2&amp;station_id=1"'),
+    'Kartendesign-Seite markiert Hochformat-Design'
+);
+$portraitDesignResp = $portraitEnv->app->handle('GET', '/kartendesign/bild', ['design' => '2', 'station_id' => '1']);
 checkA6Png($portraitDesignResp->body, false, 'Gespeichertes Hochformat-Design');
-$portraitPreviewPage = $portraitEnv->app->handle('GET', '/vorschau/42', ['station_id' => '1']);
-check($portraitPreviewPage->status === 200 && str_contains($portraitPreviewPage->body, 'card-a6-portrait'), 'Hochformat-Vorschauseite nutzt Hochformat-A6-Klasse');
-$portraitPreviewResp = $portraitEnv->app->handle('GET', '/vorschau/42/karte', ['station_id' => '1']);
+$portraitPreviewPage = $portraitEnv->app->handle('GET', '/vorschau/42', ['station_id' => '1', 'design' => '2']);
+check(
+    $portraitPreviewPage->status === 200 && str_contains($portraitPreviewPage->body, 'card-a6-portrait')
+    && str_contains($portraitPreviewPage->body, 'Kartendesign: <strong>Hochformat</strong>'),
+    'Hochformat-Vorschauseite nutzt Hochformat-A6-Klasse und nennt das gewählte Design'
+);
+$portraitPreviewResp = $portraitEnv->app->handle('GET', '/vorschau/42/karte', ['station_id' => '1', 'design' => '2']);
 checkA6Png($portraitPreviewResp->body, false, 'Hochformat-Vorschau-Bild');
-@unlink($portraitUpload);
+@unlink($portraitUpload['tmp_name']);
 $confirmViaIndex = $app->handle('GET', '/index.php/bestaetigen/' . $token);
 check($confirmViaIndex->status === 200 && str_contains($confirmViaIndex->body, 'Empfang bestätigen'), 'Bestätigungsseite über index.php');
 $publicHtaccess = (string) file_get_contents(QSLMAIL_ROOT . '/public/.htaccess');
@@ -604,7 +622,8 @@ check(str_contains($subPage->body, 'action="/qsl-mail/public/"'), 'Stationswahl 
 $subDesignPage = $sub->app->handle('GET', Application::stripBase('/qsl-mail/public/kartendesign', '/qsl-mail/public'));
 check(
     $subDesignPage->status === 200
-    && str_contains($subDesignPage->body, 'src="/qsl-mail/public/design/')
+    && str_contains($subDesignPage->body, 'src="/qsl-mail/public/kartendesign/bild?design=1&amp;station_id=1"')
+    && str_contains($subDesignPage->body, 'action="/qsl-mail/public/kartendesign/hochladen"')
     && str_contains($subDesignPage->body, 'src="/qsl-mail/public/app-logo"'),
     'Kartendesign-Seite nutzt den Unterpfad'
 );
@@ -620,11 +639,11 @@ check(str_starts_with($subSaveFields->headers['Location'] ?? '', '/qsl-mail/publ
 $subPreview = $sub->app->handle('GET', Application::stripBase('/qsl-mail/public/vorschau/42', '/qsl-mail/public'), ['station_id' => '1']);
 check(
     $subPreview->status === 200
-    && str_contains($subPreview->body, 'src="/qsl-mail/public/vorschau/42/karte?station_id=1"')
+    && str_contains($subPreview->body, 'src="/qsl-mail/public/vorschau/42/karte?station_id=1&amp;design=1"')
     && str_contains($subPreview->body, 'href="/qsl-mail/public/?station_id=1"'),
     'Vorschauseite im Unterordner nutzt den Unterpfad'
 );
-$subSend = $sub->app->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42']]);
+$subSend = $sub->app->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['42']]));
 check(str_starts_with($subSend->headers['Location'] ?? '', '/qsl-mail/public/?'), 'Weiterleitung bleibt im Unterpfad');
 check(str_contains($sub->sent[0]['text'] ?? '', '/bestaetigen/'), 'Bestätigungslink bleibt über public_base_url');
 
@@ -657,7 +676,7 @@ $noMailQso['email'] = '';
 $noMail = new Harness($noMailQso, true, fn(string $call) => null, fn(string $call) => null);
 $page = $noMail->app->handle('GET', '/');
 check(str_contains($page->body, 'keine E-Mail'), 'fehlende E-Mail wird angezeigt');
-$skip = $noMail->app->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42']]);
+$skip = $noMail->app->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['42']]));
 check(str_contains($skip->headers['Location'] ?? '', 'ohne'), 'ohne E-Mail wird nicht gesendet');
 check($noMail->sent === [] && $noMail->fake->patches === [], 'kein SMTP und kein PATCH ohne E-Mail');
 
@@ -860,13 +879,13 @@ check(
     'Vorschaukarte rendert gespeicherte Häkchen und Kommentar'
 );
 
-$optSendResp = $optReloadedApp->handle('POST', '/senden', [], [
+$optSendResp = $optReloadedApp->handle('POST', '/senden', [], withDesign([
     'station_id' => '1',
     'qso_id' => ['101'],
     'card_present' => ['101' => '1'],
     'tnx_qsl' => ['101' => '1'],
     'comment' => ['101' => 'Direkt beim Versand geändert'],
-]);
+]));
 check($optSendResp->status === 303 && count($optSent) === 1, 'Versand mit geänderten Kartenfeldern sendet E-Mail');
 check(
     count($optFake->patches) === 1
@@ -1291,7 +1310,7 @@ check(
     'Vorschauseite zeigt Vor- und Nachname getrennt'
 );
 
-$nameSend = $nameReloaded->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['401', '402']]);
+$nameSend = $nameReloaded->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['401', '402']]));
 check($nameSend->status === 303 && count($nameSent) === 2, 'Versand mit Vor- und Nachnamen sendet beide Mails');
 check(
     ($nameSent[0]['first_name'] ?? '') === 'Thomas'
@@ -1458,11 +1477,11 @@ $tplApp->handle('POST', '/kartenfelder', [], [
     'pse_qsl' => ['501' => '1'],
     'comment' => ['501' => 'vy 73 aus dem Taunus'],
 ]);
-$sendWithCustom = $tplApp->handle('POST', '/senden', [], [
+$sendWithCustom = $tplApp->handle('POST', '/senden', [], withDesign([
     'station_id' => '1',
     'template_id' => (string) $customTpl['id'],
     'qso_id' => ['501'],
-]);
+]));
 check($sendWithCustom->status === 303 && count($tplSent) === 1, 'Versand mit ausgewählter alternativer Vorlage klappt');
 check(
     ($tplSent[0]['subject'] ?? '') === 'Danke Thomas · QSL DO4XY <> DL1SEP'
@@ -1534,7 +1553,7 @@ check(
     && !str_contains($badBasePreview->body, ':8080'),
     'Vorlagen-Vorschau zeigt HTTPS-Domain-Vorschaulink statt IP oder Port 8080'
 );
-$badBaseApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['501']]);
+$badBaseApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['501']]));
 check(
     count($badBaseSent) === 1
     && str_contains((string) ($badBaseSent[0]['text'] ?? ''), 'https://do4xy.de/qsl-mail/bestaetigen/')
@@ -1700,7 +1719,7 @@ $i18nSendApp = new Application(
         $i18nSent[] = $message;
     }),
 );
-$i18nSendApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['501']]);
+$i18nSendApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['501']]));
 preg_match('#/bestaetigen/([A-Za-z0-9_-]+)#', (string) ($i18nSent[0]['text'] ?? ''), $i18nTokMatch);
 $i18nToken = $i18nTokMatch[1] ?? '';
 $i18nRealGet = $i18nSendApp->handle('GET', '/bestaetigen/' . $i18nToken, ['lang' => 'zh'], [], [], 'en-US');
@@ -1748,7 +1767,7 @@ $failApp = new Application(
     }),
 );
 
-$failedSendResp = $failApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['601']]);
+$failedSendResp = $failApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['601']]));
 $failedRecord = $failApp->store->latestByQso(601);
 check(
     $failedSendResp->status === 303
@@ -1775,12 +1794,12 @@ check(
 );
 
 $shouldFailMail = false;
-$retryResp = $failApp->handle('POST', '/senden', [], [
+$retryResp = $failApp->handle('POST', '/senden', [], withDesign([
     'station_id' => '1',
     'qso_id' => ['601'],
     'card_present' => ['601' => '1'],
     'tnx_qsl' => ['601' => '1'],
-]);
+]));
 $sentRecord = $failApp->store->latestByQso(601);
 check(
     $retryResp->status === 303
@@ -1973,13 +1992,13 @@ $patchMatrixApp = new Application(
     new SmtpMailer($patchMatrixConfig, static function (array $message): void {
     }),
 );
-$patchMatrixResp = $patchMatrixApp->handle('POST', '/senden', [], [
+$patchMatrixResp = $patchMatrixApp->handle('POST', '/senden', [], withDesign([
     'station_id' => '1',
     'qso_id' => ['801', '802', '803', '804'],
     'card_present' => ['801' => '1', '802' => '1', '803' => '1', '804' => '1'],
     'pse_qsl' => ['801' => '1', '803' => '1'],
     'tnx_qsl' => ['802' => '1', '803' => '1'],
-]);
+]));
 check($patchMatrixResp->status === 303 && count($patchMatrixFake->patches) === 4, 'Alle vier PSE/TNX-Kombinationen senden und patchen Wavelog');
 $patchesById = [];
 foreach ($patchMatrixFake->patches as [$patchedId, $patchedFields]) {
@@ -2056,7 +2075,7 @@ check(
     'Ansicht /erhaltene-karten zeigt Leerhinweis ohne hochgeladene Karten'
 );
 
-$recvApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['901', '902', '903']]);
+$recvApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['901', '902', '903']]));
 $recvToken1 = (string) ($recvApp->store->latestByQso(901)['token'] ?? '');
 $recvToken2 = (string) ($recvApp->store->latestByQso(902)['token'] ?? '');
 $recvToken3 = (string) ($recvApp->store->latestByQso(903)['token'] ?? '');
@@ -2418,8 +2437,8 @@ $templatesNavPage = $pageReloadedApp->handle('GET', '/vorlagen', ['station_id' =
 check(
     $designPage->status === 200
     && str_contains($designPage->body, '<a class="dropdown-item active" href="/kartendesign?station_id=1" aria-current="page">')
-    && str_contains($designPage->body, 'src="/design/1"')
-    && str_contains($designPage->body, 'name="return_to" value="kartendesign"')
+    && str_contains($designPage->body, 'src="/kartendesign/bild?design=1&amp;station_id=1"')
+    && str_contains($designPage->body, 'action="/kartendesign/hochladen"')
     && str_contains($opStill50->body, '<a class="dropdown-item" href="/kartendesign?station_id=1">')
     && str_contains($rcAfterFilterClamp->body, '<a class="dropdown-item" href="/kartendesign?station_id=1">')
     && str_contains($templatesNavPage->body, '<a class="dropdown-item" href="/kartendesign?station_id=1">'),
@@ -2550,29 +2569,50 @@ check(
     'Bestätigungsseite und Vorschau zeigen kein Hauptnavigations-Dropdown'
 );
 
-$designUploadTmp = tempnam(sys_get_temp_dir(), 'qsl-design-page');
-file_put_contents($designUploadTmp, pngBytes(200, 300));
-$designSaveFromPage = $pageReloadedApp->handle('POST', '/design', [], [
+$designUploadFirst = uploadFile(pngBytes(200, 300), 'neu-hoch.png');
+$designSaveFromPage = $pageReloadedApp->handle('POST', '/kartendesign/hochladen', [], [
     'station_id' => '1',
-    'return_to' => 'kartendesign',
-], [
-    'design' => [
-        'name' => 'neu-hoch.png',
-        'type' => 'image/png',
-        'tmp_name' => $designUploadTmp,
-        'error' => UPLOAD_ERR_OK,
-        'size' => filesize($designUploadTmp),
-    ],
+    'scope' => 'own',
+    'name' => '',
+], ['design' => $designUploadFirst]);
+$designUploadSecond = uploadFile(pngBytes(296, 210), 'zweites.png');
+$designSaveSecond = $pageReloadedApp->handle('POST', '/kartendesign/hochladen', [], [
+    'station_id' => '1',
+    'scope' => 'own',
+    'name' => '  Zweites   Design ',
+], ['design' => $designUploadSecond]);
+$designUploadSquare = uploadFile(pngBytes(300, 300), 'quadrat.png');
+$designSaveSquare = $pageReloadedApp->handle('POST', '/kartendesign/hochladen', [], ['station_id' => '1', 'scope' => 'own', 'name' => 'Quadrat'], [
+    'design' => $designUploadSquare,
 ]);
-@unlink($designUploadTmp);
+$designSaveNoImage = $pageReloadedApp->handle('POST', '/kartendesign/hochladen', [], ['station_id' => '1', 'scope' => 'own', 'name' => 'Text'], [
+    'design' => uploadFile('kein Bild', 'text.png'),
+]);
 $designPageAfter = $pageReloadedApp->handle('GET', '/kartendesign', ['station_id' => '1']);
+$designNamesAfter = array_column($pageReloadedApp->store->listDesigns(), 'name');
 check(
     $designSaveFromPage->status === 303
     && str_starts_with((string) ($designSaveFromPage->headers['Location'] ?? ''), '/kartendesign?station_id=1&notice=')
     && str_contains($designPageAfter->body, 'card-a6-portrait')
-    && str_contains($designPageAfter->body, 'Eigenes Design für dieses Stationsprofil.'),
-    'Upload auf /kartendesign speichert das Design und leitet zurück auf /kartendesign'
+    && $designNamesAfter === ['DO4XY-Karte (bisherige Vorgabe)', 'neu-hoch', 'Zweites Design']
+    && str_contains($designPageAfter->body, '<strong class="design-name">neu-hoch</strong>')
+    && str_contains($designPageAfter->body, '<strong class="design-name">Zweites Design</strong>')
+    && str_contains($designPageAfter->body, '<strong class="design-name">DO4XY-Karte (bisherige Vorgabe)</strong>')
+    && str_contains($designPageAfter->body, '<strong class="design-name">Standardkarte DO4XY</strong>'),
+    'Weitere Uploads kommen als eigene Designs dazu; vorhandene Designs und die Standardkarte bleiben auf /kartendesign sichtbar'
 );
+check(
+    str_contains(urldecode((string) ($designSaveSquare->headers['Location'] ?? '')), 'Seitenverhältnis 1.00:1, DIN A6 (148 × 105 mm) braucht etwa 1.41:1')
+    && str_contains(urldecode((string) ($designSaveNoImage->headers['Location'] ?? '')), 'error=Kartendesign nicht gespeichert')
+    && !in_array('Quadrat', $designNamesAfter, true) && !in_array('Text', $designNamesAfter, true),
+    'Uploads werden auf DIN A6 geprüft: falsches Seitenverhältnis oder kein Bild wird abgelehnt'
+);
+$designSecondId = (int) (array_values(array_filter($pageReloadedApp->store->listDesigns(), static fn(array $d): bool => $d['name'] === 'Zweites Design'))[0]['id'] ?? 0);
+$designSecondImage = $pageReloadedApp->handle('GET', '/kartendesign/bild', ['design' => (string) $designSecondId]);
+checkA6Png($designSecondImage->body, true, 'Hochgeladenes Querformat-Design (296 × 210 px) skaliert auf A6');
+foreach ([$designUploadFirst, $designUploadSecond, $designUploadSquare] as $designUploadTmp) {
+    @unlink($designUploadTmp['tmp_name']);
+}
 
 // Firmenlogo im Header aller Seiten und Auslieferung unter /qsl-mail/
 $logoResp = $app->handle('GET', '/logo');
@@ -2908,7 +2948,7 @@ $logApp = new Application(
 );
 
 // 1. Fehlgeschlagener Versand darf nicht als verschickt protokolliert werden
-$logApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['702']]);
+$logApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['702']]));
 check(
     $logApp->store->listEventLogs() === [],
     'Fehlgeschlagener Versand erzeugt keinen card_sent-Protokolleintrag'
@@ -2916,7 +2956,7 @@ check(
 
 // 2. Erfolgreicher Versand protokolliert card_sent ohne Token/Link/E-Mail/Secrets
 $logFailNextMail = false;
-$logApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['701']]);
+$logApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['701']]));
 $logRecord1 = $logApp->store->latestByQso(701);
 $logToken1 = (string) ($logRecord1['token'] ?? '');
 $eventsAfterSend = $logApp->store->listEventLogs();
@@ -3091,7 +3131,7 @@ check(
 
 $authEnv = new Harness(sampleQso());
 $authApp = $authEnv->app;
-$authApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42']]);
+$authApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['42']]));
 preg_match('#/bestaetigen/([A-Za-z0-9_-]+)#', (string) ($authEnv->sent[0]['text'] ?? ''), $authTokenMatch);
 $authToken = $authTokenMatch[1] ?? '';
 $authNow = 1_800_000_000;
@@ -3101,7 +3141,7 @@ $authApp->auth = new Auth($authApp->store, Auth::MODE_LOCAL, static function () 
 $sentBefore = count($authEnv->sent);
 
 $protectedGets = [
-    '/', '/index.php', '/erhaltene-karten', '/vorlagen', '/kartendesign', '/protokoll', '/design/1',
+    '/', '/index.php', '/erhaltene-karten', '/vorlagen', '/kartendesign', '/protokoll', '/design/1', '/kartendesign/bild',
     '/vorschau/42', '/vorschau/42/karte', '/bestaetigen/vorschau', '/bestaetigen/vorschau/karte',
     '/benutzer', '/konto', '/gibt-es-nicht',
 ];
@@ -3121,7 +3161,8 @@ check(
 );
 
 $protectedPosts = [
-    '/senden', '/kartenfelder', '/design', '/vorlagen/speichern', '/vorlagen/loeschen', '/erhaltene-karten/aktion',
+    '/senden', '/kartenfelder', '/kartendesign/hochladen', '/kartendesign/umbenennen', '/kartendesign/entfernen',
+    '/vorlagen/speichern', '/vorlagen/loeschen', '/erhaltene-karten/aktion',
     '/erhaltene-karten/status', '/bestaetigen/vorschau', '/abmelden', '/benutzer/anlegen', '/konto/passwort',
 ];
 $openPosts = [];
@@ -3236,7 +3277,7 @@ $formPages = [
     '/' => ['/senden'],
     '/erhaltene-karten' => ['/erhaltene-karten/aktion'],
     '/vorlagen' => ['/vorlagen/speichern'],
-    '/kartendesign' => ['/design'],
+    '/kartendesign' => ['/kartendesign/hochladen', '/kartendesign/umbenennen', '/kartendesign/entfernen'],
     '/bestaetigen/vorschau' => ['/bestaetigen/vorschau'],
     '/benutzer' => ['/benutzer/anlegen'],
     '/konto' => ['/konto/passwort'],
@@ -3264,8 +3305,8 @@ check(
     'Alle POST-Formulare der Betreiberseiten und beide Autosave-Requests senden das CSRF-Token' . ($formsWithoutCsrf !== [] ? ': ' . implode(', ', array_unique($formsWithoutCsrf)) : '')
 );
 
-$noCsrfSend = $authApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42']], [], null, $adminCookies);
-$wrongCsrfSend = $authApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42'], 'csrf_token' => 'x'], [], null, $adminCookies);
+$noCsrfSend = $authApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['42']]), [], null, $adminCookies);
+$wrongCsrfSend = $authApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['42'], 'csrf_token' => 'x']), [], null, $adminCookies);
 $wrongCsrfLogout = $authApp->handle('POST', '/abmelden', [], ['csrf_token' => 'x'], [], null, $adminCookies);
 check(
     $noCsrfSend->status === 403 && $wrongCsrfSend->status === 403 && str_contains($wrongCsrfSend->body, 'Sicherheitstoken')
@@ -3305,7 +3346,7 @@ check(
 [$opLogin, $opCookie] = loginAs($authApp, 'op1', 'start-passwort-1', '/protokoll');
 $opCookies = [Auth::SESSION_COOKIE => $opCookie];
 $opForced = $authApp->handle('GET', '/protokoll', [], [], [], null, $opCookies);
-$opForcedPost = $authApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42']], [], null, $opCookies);
+$opForcedPost = $authApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['42']]), [], null, $opCookies);
 $opAccount = $authApp->handle('GET', '/konto', [], [], [], null, $opCookies);
 $opCsrf = csrfFrom($opAccount->body);
 check(
@@ -3839,7 +3880,7 @@ check(
 $sepEnv = new Harness(sampleQso());
 $sepApp = $sepEnv->app;
 $sepStore = $sepApp->store;
-$sepApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['42']]);
+$sepApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['42']]));
 preg_match('#/bestaetigen/([A-Za-z0-9_-]+)#', $sepEnv->sent[0]['text'] ?? '', $sepLegacyMatch);
 $sepLegacyToken = $sepLegacyMatch[1] ?? '';
 $sepApp->handle('GET', '/', ['station_id' => '1', 'hide_paper_sent' => '1']);
@@ -3911,17 +3952,16 @@ check(
 );
 
 $bobSentBefore = count($sepEnv->sent);
-$bobSend = $sepApp->handle('POST', '/senden', [], ['station_id' => '1', 'qso_id' => ['77'], 'csrf_token' => $bobCsrf], [], null, $bobCookies);
+$bobSend = $sepApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['77'], 'csrf_token' => $bobCsrf], 'station'), [], null, $bobCookies);
 preg_match('#/bestaetigen/([A-Za-z0-9_-]+)#', $sepEnv->sent[$bobSentBefore]['text'] ?? '', $bobTokenMatch);
 $bobSendToken = $bobTokenMatch[1] ?? '';
 $bobTplSave = $sepApp->handle('POST', '/vorlagen/speichern', [], [
     'csrf_token' => $bobCsrf, 'station_id' => '1', 'name' => 'Bobs Vorlage', 'subject' => 'QSL von Bob', 'body' => 'Hallo {{rufzeichen}}',
 ], [], null, $bobCookies);
-$bobDesignUpload = tempnam(sys_get_temp_dir(), 'qsl-bob-design');
-file_put_contents($bobDesignUpload, pngBytes(300, 200));
-$bobDesign = $sepApp->handle('POST', '/design', [], ['station_id' => '1', 'csrf_token' => $bobCsrf], [
-    'design' => ['name' => 'bob.png', 'type' => 'image/png', 'tmp_name' => $bobDesignUpload, 'error' => UPLOAD_ERR_OK, 'size' => filesize($bobDesignUpload)],
+$bobDesign = $sepApp->handle('POST', '/kartendesign/hochladen', [], ['station_id' => '1', 'csrf_token' => $bobCsrf, 'scope' => 'own', 'name' => 'Bobs Karte'], [
+    'design' => uploadFile(pngBytes(300, 200), 'bob.png'),
 ], null, $bobCookies);
+$thomasDesignPageSep = $sepApp->handle('GET', '/kartendesign', ['station_id' => '1'], [], [], null, $thomasCookies);
 $sepApp->handle('GET', '/', ['station_id' => '1', 'filter_submitted' => '1'], [], [], null, $bobCookies);
 
 $thomasProtocol = $sepApp->handle('GET', '/protokoll', [], [], [], null, $thomasCookies);
@@ -3952,8 +3992,9 @@ check(
 check(
     ($bobTplSave->status === 303) && in_array('Bobs Vorlage', $bobTemplateNames, true) && !in_array('Bobs Vorlage', $thomasTemplateNames, true)
     && str_contains($bobTemplates->body, 'Bobs Vorlage') && !str_contains($thomasTemplates->body, 'Bobs Vorlage')
-    && $bobDesign->status === 303 && is_file($sepStore->dataDir . '/designs/' . $bobAccount . '/1.png')
-    && !is_file($sepStore->dataDir . '/designs/1/1.png') && $thomasDesign->body !== $bobDesignImage->body
+    && $bobDesign->status === 303 && count(glob($sepStore->dataDir . '/designs/' . $bobAccount . '/eigene/*.png') ?: []) === 1
+    && (glob($sepStore->dataDir . '/designs/1/eigene/*.png') ?: []) !== [] && !str_contains($thomasDesignPageSep->body, 'Bobs Karte')
+    && $thomasDesign->body !== $bobDesignImage->body
     && $thomasFilter === '1' && $bobFilter === '0'
     && !str_contains($thomasPreviewOfBob->body, 'OE1XYZ'),
     'E-Mail-Vorlagen, Kartendesigns und Filtereinstellungen sind je Konto getrennt'
@@ -4130,18 +4171,59 @@ check(
     && $migStore->contactNames(42)['first_name'] === 'Anna' && $migStore->cardOptions(42)['comment'] === 'alter Kommentar'
     && $migStore->getSetting('hide_paper_sent') === '1' && $migStore->getGlobalSetting(WavelogTheme::CACHE_KEY) === '{}'
     && array_column($migStore->listMailTemplates(), 'name') === ['Alte Vorlage']
-    && is_file($migDir . '/designs/1/1.png') && !is_file($migDir . '/designs/1.png') && $migStore->hasCustomDesign(1)
+    && is_file($migDir . '/designs/1/1.png') && !is_file($migDir . '/designs/1.png')
     && count(glob($migDir . '/' . Store::MIGRATION_BACKUP_PREFIX . '*.db') ?: []) === 1
     && $migSecondStore->countAccountData(Store::LEGACY_ACCOUNT_ID) === $migCounts,
     'Umstellung einer Datenbank aus dem Einzelbetrieb: Sicherungskopie, alle Daten und Designs gehören dem bisherigen Konto, nur einmal ausgeführt'
+);
+$migStore->migrateDesignLibrary(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png');
+$migSecondStore->migrateDesignLibrary(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png');
+$migLegacyDesigns = $migStore->listDesigns();
+$migStationDesign = $migLegacyDesigns[0] ?? [];
+check(
+    array_column($migLegacyDesigns, 'name') === ['Bisheriges Design Stationsprofil 1', 'DO4XY-Karte (bisherige Vorgabe)']
+    && array_column($migLegacyDesigns, 'scope') === [Store::DESIGN_OWN, Store::DESIGN_OWN]
+    && ($migStationDesign['station_id'] ?? null) === 1
+    && file_get_contents($migStore->designFilePath($migStationDesign)) === file_get_contents($migDir . '/designs/1/1.png')
+    && is_file($migDir . '/designs/1/1.png')
+    && $migStore->getSetting(Store::designChoiceSetting(1)) === (string) $migStationDesign['id']
+    && $migStore->getSetting(Store::SETTING_DESIGN_DEFAULT) === (string) ($migLegacyDesigns[1]['id'] ?? '')
+    && $migStore->getGlobalSetting(Store::DESIGN_LIBRARY_FLAG) !== null,
+    'Design-Migration: bisheriges Stationsdesign wird eigenes Design und bleibt für die Station vorausgewählt, DO4XY-Vorgabe wird eigenes Design, alte Datei bleibt, nur einmal ausgeführt'
 );
 $migStore->useAccount(5);
 check(
     $migStore->getByToken('alt-token-1') !== null && $migStore->getOwnByToken('alt-token-1') === null
     && $migStore->contactNames(42) === null && $migStore->cardOptions(42) === null && $migStore->getSetting('hide_paper_sent') === null
-    && !$migStore->hasCustomDesign(1) && array_column($migStore->listMailTemplates(), 'name') !== ['Alte Vorlage']
+    && $migStore->listDesigns() === [] && $migStore->visibleDesign((int) $migStationDesign['id']) === null
+    && array_column($migStore->listMailTemplates(), 'name') !== ['Alte Vorlage']
     && $migStore->listEventLogs() === [],
     'Ein anderes Konto sieht nach der Umstellung nichts aus dem bisherigen Betrieb'
+);
+
+$migMultiDir = tempDir();
+mkdir($migMultiDir . '/designs/1', 0775, true);
+mkdir($migMultiDir . '/designs/7/standard', 0775, true);
+file_put_contents($migMultiDir . '/designs/1/11.png', pngBytes(296, 210));
+file_put_contents($migMultiDir . '/designs/7/16.png', pngBytes(210, 296));
+file_put_contents($migMultiDir . '/designs/7/standard/16-abc.png', pngBytes(296, 210));
+$migMultiStore = new Store($migMultiDir);
+$migMultiStore->migrateDesignLibrary(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png');
+$migMultiStore->useAccount(7);
+$migMultiSeven = $migMultiStore->listDesigns();
+$migMultiSevenDefault = $migMultiStore->getSetting(Store::SETTING_DESIGN_DEFAULT);
+$migMultiSevenChoice = $migMultiStore->getSetting(Store::designChoiceSetting(16));
+$migMultiStore->useAccount(Store::LEGACY_ACCOUNT_ID);
+$migMultiLegacy = $migMultiStore->listDesigns();
+check(
+    array_column($migMultiSeven, 'name') === ['Bisheriges Design Stationsprofil 16']
+    && ($migMultiSeven[0]['station_id'] ?? null) === 16
+    && file_get_contents($migMultiStore->designFilePath($migMultiSeven[0])) === file_get_contents($migMultiDir . '/designs/7/16.png')
+    && $migMultiSevenChoice === (string) ($migMultiSeven[0]['id'] ?? '') && $migMultiSevenDefault === null
+    && is_file($migMultiDir . '/designs/7/16.png')
+    && array_column($migMultiLegacy, 'name') === ['Bisheriges Design Stationsprofil 11', 'DO4XY-Karte (bisherige Vorgabe)']
+    && $migMultiStore->visibleDesign((int) ($migMultiSeven[0]['id'] ?? 0)) === null,
+    'Design-Migration im Mehrbenutzerbetrieb: jedes Konto behält sein Stationsdesign als eigenes Design, generierte Standardkarten werden nicht übernommen'
 );
 
 // ---------------------------------------------------------------------------
@@ -4529,10 +4611,13 @@ check(
     'Zwei neue Benutzer bekommen je die Standardkarte ihrer eigenen Wavelog-Station (eigener Ordner data/designs/<konto>/), das Altkonto behält die DO4XY-Karte'
 );
 check(
-    str_contains($cardNeuPage->body, 'Kartendesign DL5NEU') && str_contains($cardNeuPage->body, 'Standardkarte mit Rufzeichen, QTH und Locator aus diesem Wavelog-Stationsprofil')
+    str_contains($cardNeuPage->body, 'Verfügbare Kartendesigns für DL5NEU')
+    && str_contains($cardNeuPage->body, '<strong class="design-name">Standardkarte DL5NEU</strong>')
+    && str_contains($cardNeuPage->body, 'Standardkarte aus dem Wavelog-Stationsprofil')
     && !str_contains($cardNeuPage->body, 'DO4XY-Karte') && !str_contains($cardNeuPage->body, 'DL6ZWO')
-    && str_contains($cardZweiPage->body, 'Kartendesign DL6ZWO') && !str_contains($cardZweiPage->body, 'DL5NEU')
-    && str_contains($cardThomasPage->body, 'Vorgabe: DO4XY-Karte.'),
+    && str_contains($cardZweiPage->body, 'Verfügbare Kartendesigns für DL6ZWO') && !str_contains($cardZweiPage->body, 'DL5NEU')
+    && str_contains($cardThomasPage->body, '<strong class="design-name">DO4XY-Karte (bisherige Vorgabe)</strong>')
+    && str_contains($cardThomasPage->body, 'Zuletzt für DO4XY genutzt'),
     'Kartendesign-Seite nennt je Benutzer die eigene Station und woher die Vorgabe kommt'
 );
 check(
@@ -4542,9 +4627,9 @@ check(
 );
 
 $cardSendCsrf = csrfFrom($cardGet('neu', '/', ['station_id' => '15'])->body);
-$cardApp->handle('POST', '/senden', [], ['csrf_token' => $cardSendCsrf, 'station_id' => '15', 'qso_id' => ['501']], [], null, $cardCookies['neu']);
+$cardApp->handle('POST', '/senden', [], withDesign(['csrf_token' => $cardSendCsrf, 'station_id' => '15', 'qso_id' => ['501']], 'station'), [], null, $cardCookies['neu']);
 $cardSendCsrf = csrfFrom($cardGet('zwei', '/', ['station_id' => '16'])->body);
-$cardApp->handle('POST', '/senden', [], ['csrf_token' => $cardSendCsrf, 'station_id' => '16', 'qso_id' => ['601']], [], null, $cardCookies['zwei']);
+$cardApp->handle('POST', '/senden', [], withDesign(['csrf_token' => $cardSendCsrf, 'station_id' => '16', 'qso_id' => ['601']], 'station'), [], null, $cardCookies['zwei']);
 $cardMailTo = static function (string $to) use (&$cardMails): ?array {
     foreach ($cardMails as $mail) {
         if (str_contains(json_encode($mail['to'] ?? ''), $to)) {
@@ -4568,6 +4653,189 @@ $cardNeuFilesAfter = glob($cardData . '/designs/' . $cardAccountId('neu') . '/st
 check(
     $cardNeuMoved->body === $cardExpected('DL5NEU', 'Lübeck', 'JO53AN') && count($cardNeuFilesAfter) === 1 && $cardNeuFilesAfter !== $cardNeuFiles,
     'Ändert sich das Stationsprofil in Wavelog, erzeugt qsl-mail die Standardkarte neu und räumt die alte weg'
+);
+
+// ---------------------------------------------------------------------------
+// Mehrere Kartendesigns: Admin-Blankokarten für alle, eigene Designs je Konto, Wahl je Versandlauf
+// ---------------------------------------------------------------------------
+$artPng = static function (int $r, int $g, int $b, int $w = 592, int $h = 420): string {
+    $image = imagecreatetruecolor($w, $h);
+    imagefilledrectangle($image, 0, 0, $w - 1, $h - 1, imagecolorallocate($image, $r, $g, $b));
+    imagefilledellipse($image, (int) ($w * 0.3), (int) ($h * 0.3), (int) ($w * 0.3), (int) ($h * 0.3), imagecolorallocate($image, 255 - $r, 255 - $g, 255 - $b));
+    ob_start();
+    imagepng($image);
+    return (string) ob_get_clean();
+};
+$cardPost = static fn(string $user, string $path, array $post, array $files = []): Response => $cardApp->handle(
+    'POST', $path, [], $post + ['csrf_token' => csrfFrom($cardGet($user, '/kartendesign')->body)], $files, null, $cardCookies[$user]
+);
+$designIdByName = static function (string $name) use ($cardStore): ?int {
+    foreach ([Store::DESIGN_BLANK, Store::DESIGN_OWN] as $scope) {
+        $stmt = (new PDO('sqlite:' . $cardStore->dataDir . '/qslmail.db'))->prepare('SELECT id FROM card_designs WHERE name = ? AND scope = ?');
+        $stmt->execute([$name, $scope]);
+        $id = $stmt->fetchColumn();
+        if ($id !== false) {
+            return (int) $id;
+        }
+    }
+    return null;
+};
+$blankArt = $artPng(30, 110, 60);
+$ownArt = $artPng(150, 40, 40);
+$adminBlankUpload = $cardPost('thomas', '/kartendesign/hochladen', ['scope' => 'blank', 'name' => 'Blanko Leuchtturm', 'station_id' => '11'], ['design' => uploadFile($blankArt, 'leuchtturm.png')]);
+$operatorBlankUpload = $cardPost('neu', '/kartendesign/hochladen', ['scope' => 'blank', 'name' => 'Darf nicht', 'station_id' => '15'], ['design' => uploadFile($blankArt, 'x.png')]);
+$neuOwnUpload = $cardPost('neu', '/kartendesign/hochladen', ['scope' => 'own', 'name' => 'Neu privat', 'station_id' => '15'], ['design' => uploadFile($ownArt, 'privat.png')]);
+$blankId = (int) $designIdByName('Blanko Leuchtturm');
+$neuOwnId = (int) $designIdByName('Neu privat');
+$blankExpectedArt = cardArtHash(Cards::toPng($blankArt));
+$neuDesignPage = $cardGet('neu', '/kartendesign', ['station_id' => '15']);
+$zweiDesignPage = $cardGet('zwei', '/kartendesign', ['station_id' => '16']);
+$zweiHome = $cardGet('zwei', '/', ['station_id' => '16']);
+$zweiBlankImage = $cardGet('zwei', '/kartendesign/bild', ['design' => (string) $blankId, 'station_id' => '16']);
+$zweiForeignImage = $cardGet('zwei', '/kartendesign/bild', ['design' => (string) $neuOwnId, 'station_id' => '16']);
+$neuOwnImage = $cardGet('neu', '/kartendesign/bild', ['design' => (string) $neuOwnId, 'station_id' => '15']);
+check(
+    $adminBlankUpload->status === 303 && $blankId > 0 && str_contains(urldecode((string) ($adminBlankUpload->headers['Location'] ?? '')), 'steht jetzt allen Benutzern zur Verfügung')
+    && str_contains($neuDesignPage->body, '<strong class="design-name">Blanko Leuchtturm</strong>')
+    && str_contains($zweiDesignPage->body, '<strong class="design-name">Blanko Leuchtturm</strong>')
+    && str_contains($zweiDesignPage->body, 'Blanko-Karte (für alle Benutzer)')
+    && str_contains($zweiHome->body, '<optgroup label="Blanko-Karten">')
+    && str_contains($zweiHome->body, '<option value="' . $blankId . '" data-image-url="/kartendesign/bild?design=' . $blankId . '&amp;station_id=16" data-name="Blanko Leuchtturm">Blanko Leuchtturm</option>')
+    && $zweiBlankImage->status === 200 && cardArtHash($zweiBlankImage->body) === $blankExpectedArt
+    && !str_contains($zweiDesignPage->body, 'action="/kartendesign/umbenennen"')
+    && !str_contains($zweiDesignPage->body, 'Blanko-Karte für alle Benutzer bereitstellen'),
+    'Admin-Upload einer Blanko-Karte ist für alle Benutzer sichtbar und wählbar; Betreiber dürfen sie nicht verwalten'
+);
+check(
+    $operatorBlankUpload->status === 403 && $designIdByName('Darf nicht') === null,
+    'Betreiber können keine Blanko-Karten für alle hochladen (403)'
+);
+check(
+    $neuOwnUpload->status === 303 && $neuOwnId > 0
+    && str_contains($neuDesignPage->body, '<strong class="design-name">Neu privat</strong>')
+    && $neuOwnImage->status === 200 && cardArtHash($neuOwnImage->body) === cardArtHash(Cards::toPng($ownArt))
+    && !str_contains($zweiDesignPage->body, 'Neu privat') && !str_contains($zweiHome->body, 'Neu privat')
+    && $zweiForeignImage->status === 404
+    && !str_contains($cardGet('thomas', '/kartendesign', ['station_id' => '11'])->body, 'Neu privat'),
+    'Eigene Designs sind für andere Benutzer unsichtbar, auch für den Administrator; das Bild liefert für Fremde 404'
+);
+
+$zweiCsrf = csrfFrom($zweiHome->body);
+$cardMailsBefore = count($cardMails);
+$zweiSendForeign = $cardApp->handle('POST', '/senden', [], withDesign(['csrf_token' => $zweiCsrf, 'station_id' => '16', 'qso_id' => ['601']], (string) $neuOwnId), [], null, $cardCookies['zwei']);
+$zweiRenameForeign = $cardPost('zwei', '/kartendesign/umbenennen', ['design_id' => (string) $neuOwnId, 'name' => 'Gekapert', 'station_id' => '16']);
+$zweiRemoveForeign = $cardPost('zwei', '/kartendesign/entfernen', ['design_id' => (string) $neuOwnId, 'station_id' => '16']);
+$zweiRemoveBlank = $cardPost('zwei', '/kartendesign/entfernen', ['design_id' => (string) $blankId, 'station_id' => '16']);
+check(
+    str_contains(urldecode((string) ($zweiSendForeign->headers['Location'] ?? '')), 'error=Das gewählte Kartendesign ist nicht verfügbar')
+    && count($cardMails) === $cardMailsBefore
+    && str_contains(urldecode((string) ($zweiRenameForeign->headers['Location'] ?? '')), 'Kartendesign nicht gefunden')
+    && str_contains(urldecode((string) ($zweiRemoveForeign->headers['Location'] ?? '')), 'Kartendesign nicht gefunden')
+    && $zweiRemoveBlank->status === 403
+    && $designIdByName('Neu privat') === $neuOwnId && $designIdByName('Gekapert') === null
+    && $cardStore->getDesign($blankId)['removed_at'] === null,
+    'Fremde eigene Designs lassen sich weder versenden noch umbenennen oder entfernen; Blanko-Karten entfernt nur ein Admin'
+);
+
+$neuHome = $cardGet('neu', '/', ['station_id' => '15']);
+$neuCsrf = csrfFrom($neuHome->body);
+$cardMailsBefore = count($cardMails);
+$noDesignSend = $cardApp->handle('POST', '/senden', [], ['csrf_token' => $neuCsrf, 'station_id' => '15', 'qso_id' => ['501']], [], null, $cardCookies['neu']);
+$emptyDesignSend = $cardApp->handle('POST', '/senden', [], ['csrf_token' => $neuCsrf, 'station_id' => '15', 'qso_id' => ['501'], 'design' => '', 'design_confirmed' => '1'], [], null, $cardCookies['neu']);
+$twoDesignSend = $cardApp->handle('POST', '/senden', [], ['csrf_token' => $neuCsrf, 'station_id' => '15', 'qso_id' => ['501'], 'design' => [(string) $blankId, (string) $neuOwnId], 'design_confirmed' => '1'], [], null, $cardCookies['neu']);
+$unconfirmedSend = $cardApp->handle('POST', '/senden', [], ['csrf_token' => $neuCsrf, 'station_id' => '15', 'qso_id' => ['501'], 'design' => (string) $blankId], [], null, $cardCookies['neu']);
+check(
+    str_contains(urldecode((string) ($noDesignSend->headers['Location'] ?? '')), 'error=Kein Kartendesign gewählt')
+    && str_contains(urldecode((string) ($emptyDesignSend->headers['Location'] ?? '')), 'error=Kein Kartendesign gewählt')
+    && str_contains(urldecode((string) ($twoDesignSend->headers['Location'] ?? '')), 'error=Kein Kartendesign gewählt')
+    && str_contains(urldecode((string) ($unconfirmedSend->headers['Location'] ?? '')), 'error=Das Kartendesign für diesen Versandlauf wurde nicht bestätigt')
+    && count($cardMails) === $cardMailsBefore
+    && str_contains($neuHome->body, '<option value="" selected>— Design wählen —</option>') === false
+    && str_contains($neuHome->body, '<input type="checkbox" name="design_confirmed" value="1" id="send-design-confirmed" required>'),
+    'Versand ohne gewähltes (oder mit mehreren) Design oder ohne Bestätigung wird abgelehnt, es geht keine Mail raus'
+);
+
+$neuPreviewPage = $cardGet('neu', '/vorschau/501', ['station_id' => '15', 'design' => (string) $blankId]);
+$neuPreviewCard = $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15', 'design' => (string) $blankId]);
+$neuPreviewForeign = $cardGet('zwei', '/vorschau/601/karte', ['station_id' => '16', 'design' => (string) $neuOwnId]);
+check(
+    $neuPreviewPage->status === 200 && str_contains($neuPreviewPage->body, 'Kartendesign: <strong>Blanko Leuchtturm</strong>')
+    && str_contains($neuPreviewPage->body, 'src="/vorschau/501/karte?station_id=15&amp;design=' . $blankId . '"')
+    && cardArtHash($neuPreviewCard->body) === $blankExpectedArt
+    && $neuPreviewForeign->status === 404,
+    'Vorschau vor dem Versand zeigt das gewählte Design; fremde Designs gibt es auch in der Vorschau nicht'
+);
+
+$cardMailsBefore = count($cardMails);
+$blankSend = $cardApp->handle('POST', '/senden', [], withDesign(['csrf_token' => $neuCsrf, 'station_id' => '15', 'qso_id' => ['501']], (string) $blankId), [], null, $cardCookies['neu']);
+$blankMail = $cardMails[$cardMailsBefore] ?? [];
+preg_match('#/bestaetigen/([A-Za-z0-9_-]+)#', (string) ($blankMail['text'] ?? ''), $blankTokenMatch);
+$blankToken = $blankTokenMatch[1] ?? '';
+$blankRecord = $cardStore->getByToken($blankToken) ?? [];
+$blankRun = $cardStore->getRun((int) ($blankRecord['run_id'] ?? 0));
+$neuProtocol = $cardGet('neu', '/protokoll');
+$neuHomeAfter = $cardGet('neu', '/', ['station_id' => '15']);
+check(
+    str_contains(urldecode((string) ($blankSend->headers['Location'] ?? '')), '1 Karte(n) gesendet mit Design „Blanko Leuchtturm“')
+    && count($cardMails) === $cardMailsBefore + 1
+    && cardArtHash((string) ($blankMail['attachment'] ?? '')) === $blankExpectedArt
+    && (int) ($blankRecord['design_id'] ?? 0) === $blankId && ($blankRecord['design_name'] ?? '') === 'Blanko Leuchtturm'
+    && $blankRun !== null && (int) $blankRun['design_id'] === $blankId && $blankRun['finished_at'] !== null
+    && str_contains($neuProtocol->body, 'Design: Blanko Leuchtturm · Versandlauf ' . (int) $blankRun['id']),
+    'Versand nutzt das gewählte Design für den ganzen Lauf und vermerkt es im Protokoll'
+);
+check(
+    str_contains($neuHomeAfter->body, '<option value="' . $blankId . '" data-image-url="/kartendesign/bild?design=' . $blankId . '&amp;station_id=15" data-name="Blanko Leuchtturm" selected>')
+    && str_contains($neuHomeAfter->body, 'Vorausgewählt ist das zuletzt genutzte Design. Ohne Bestätigung wird nichts versendet.')
+    && str_contains($neuHomeAfter->body, '<input type="checkbox" name="design_confirmed" value="1" id="send-design-confirmed" required>')
+    && str_contains($neuHomeAfter->body, 'href="/vorschau/501?station_id=15&amp;design=' . $blankId . '"'),
+    'Die zuletzt genutzte Wahl ist vorausgewählt, die Bestätigung bleibt aber leer und muss gesetzt werden'
+);
+
+$confirmCardBefore = $cardApp->handle('GET', '/bestaetigen/' . $blankToken . '/karte');
+$runId = $cardStore->startRun(15, $blankId, 'Blanko Leuchtturm');
+$removeDuringRun = $cardPost('thomas', '/kartendesign/entfernen', ['design_id' => (string) $blankId, 'station_id' => '11']);
+$stillVisibleDuringRun = $cardStore->getDesign($blankId)['removed_at'] === null;
+$cardStore->finishRun($runId);
+$renameBlank = $cardPost('thomas', '/kartendesign/umbenennen', ['design_id' => (string) $blankId, 'name' => 'Blanko Leuchtturm 2026', 'station_id' => '11']);
+$neuSeesRename = str_contains($cardGet('neu', '/kartendesign', ['station_id' => '15'])->body, '<strong class="design-name">Blanko Leuchtturm 2026</strong>');
+$removeAfterRun = $cardPost('thomas', '/kartendesign/entfernen', ['design_id' => (string) $blankId, 'station_id' => '11']);
+$confirmCardAfter = $cardApp->handle('GET', '/bestaetigen/' . $blankToken . '/karte');
+$confirmPageAfter = $cardApp->handle('GET', '/bestaetigen/' . $blankToken);
+$neuProtocolAfter = $cardGet('neu', '/protokoll');
+$neuHomeAfterRemoval = $cardGet('neu', '/', ['station_id' => '15']);
+$neuRemovedImage = $cardGet('neu', '/kartendesign/bild', ['design' => (string) $blankId, 'station_id' => '15']);
+$neuSendRemoved = $cardApp->handle('POST', '/senden', [], withDesign(['csrf_token' => $neuCsrf, 'station_id' => '15', 'qso_id' => ['501']], (string) $blankId), [], null, $cardCookies['neu']);
+check(
+    str_contains(urldecode((string) ($removeDuringRun->headers['Location'] ?? '')), 'wird gerade von einem laufenden Versand verwendet')
+    && $stillVisibleDuringRun
+    && $renameBlank->status === 303 && $neuSeesRename
+    && str_contains(urldecode((string) ($removeAfterRun->headers['Location'] ?? '')), 'entfernt. Bereits versendete Karten')
+    && $cardStore->getDesign($blankId)['removed_at'] !== null
+    && $neuRemovedImage->status === 404 && !str_contains($neuHomeAfterRemoval->body, 'Blanko Leuchtturm')
+    && str_contains($neuHomeAfterRemoval->body, '<option value="" selected>— Design wählen —</option>')
+    && str_contains(urldecode((string) ($neuSendRemoved->headers['Location'] ?? '')), 'error=Das gewählte Kartendesign ist nicht verfügbar'),
+    'Admin benennt Blanko-Karten um und entfernt sie erst, wenn kein laufender Versand sie braucht; danach ist sie nicht mehr wählbar'
+);
+check(
+    $confirmCardBefore->status === 200 && $confirmCardAfter->status === 200
+    && $confirmCardAfter->body === $confirmCardBefore->body && $confirmCardAfter->body === ($blankMail['attachment'] ?? null)
+    && cardArtHash($confirmCardAfter->body) === $blankExpectedArt
+    && $confirmPageAfter->status === 200
+    && str_contains($neuProtocolAfter->body, 'Design: Blanko Leuchtturm · Versandlauf')
+    && ($cardStore->getByToken($blankToken)['design_name'] ?? '') === 'Blanko Leuchtturm',
+    'Bestätigungslink zeigt die Karte mit dem Design ihres Versands, auch nach Umbenennen und Entfernen der Vorlage; das Protokoll bleibt nachvollziehbar'
+);
+
+$cardMailsBefore = count($cardMails);
+$ownSend = $cardApp->handle('POST', '/senden', [], withDesign(['csrf_token' => $neuCsrf, 'station_id' => '15', 'qso_id' => ['501']], (string) $neuOwnId), [], null, $cardCookies['neu']);
+$ownMail = $cardMails[$cardMailsBefore] ?? [];
+check(
+    str_contains(urldecode((string) ($ownSend->headers['Location'] ?? '')), 'gesendet mit Design „Neu privat“')
+    && cardArtHash((string) ($ownMail['attachment'] ?? '')) === cardArtHash(Cards::toPng($ownArt))
+    && cardArtHash((string) ($ownMail['attachment'] ?? '')) !== $blankExpectedArt
+    && cardArtHash($cardApp->handle('GET', '/bestaetigen/' . $blankToken . '/karte')->body) === $blankExpectedArt,
+    'Ein späterer Lauf mit eigenem Design ändert die Karte früherer Bestätigungslinks nicht'
 );
 
 $brandPages = [

@@ -10,6 +10,8 @@ final class Cards
     public const A6_SHORT_MM = 105;
     public const A6_LONG_PX = 874;
     public const A6_SHORT_PX = 620;
+    /** Uploads may deviate this much from the A6 side ratio (scans, slightly cropped exports). */
+    public const A6_RATIO_TOLERANCE = 0.12;
 
     private const TEMPLATE_W = 1536;
     private const TEMPLATE_H = 1024;
@@ -56,11 +58,16 @@ final class Cards
 
     public static function render(string $designPath, array $fields): string
     {
-        $raw = file_get_contents($designPath);
+        $raw = @file_get_contents($designPath);
         if ($raw === false) {
             throw new \RuntimeException('Kartendesign konnte nicht gelesen werden');
         }
-        $source = imagecreatefromstring($raw);
+        return self::renderBytes($raw, $fields);
+    }
+
+    public static function renderBytes(string $designBytes, array $fields): string
+    {
+        $source = @imagecreatefromstring($designBytes);
         if ($source === false) {
             throw new \RuntimeException('Kartendesign ist kein gültiges Bild');
         }
@@ -192,6 +199,28 @@ final class Cards
             return;
         }
         imagestring($image, 5, $x, $baseline - imagefontheight(5), self::bitmapSafeText($text), $color);
+    }
+
+    /**
+     * Checks an uploaded card image against DIN A6 and scales it to 148 × 105 mm (or 105 × 148 mm) at
+     * 150 dpi. Images whose side ratio is clearly not A6 are refused instead of being distorted.
+     */
+    public static function normalizeDesignUpload(string $bytes): string
+    {
+        $info = @getimagesizefromstring($bytes);
+        if (!is_array($info) || ($info[0] ?? 0) < 1 || ($info[1] ?? 0) < 1 || @imagecreatefromstring($bytes) === false) {
+            throw new \InvalidArgumentException('Die Datei ist kein lesbares Bild (PNG, JPEG oder WebP).');
+        }
+        $ratio = max($info[0], $info[1]) / min($info[0], $info[1]);
+        $a6Ratio = self::A6_LONG_MM / self::A6_SHORT_MM;
+        if (abs($ratio / $a6Ratio - 1) > self::A6_RATIO_TOLERANCE) {
+            throw new \InvalidArgumentException(sprintf(
+                'Das Bild hat das Seitenverhältnis %.2f:1, DIN A6 (148 × 105 mm) braucht etwa %.2f:1. Bitte die Karte im A6-Format hochladen.',
+                $ratio,
+                $a6Ratio,
+            ));
+        }
+        return self::toPng($bytes);
     }
 
     public static function toPng(string $bytes): string

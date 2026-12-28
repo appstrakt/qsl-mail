@@ -25,6 +25,19 @@ final class Store
     public const GLOBAL_ACCOUNT_ID = 0;
     public const MIGRATION_BACKUP_PREFIX = 'qslmail.vor-benutzertrennung-';
 
+    /** Blank card uploaded by an administrator, offered to every account. */
+    public const DESIGN_BLANK = 'blank';
+    /** Design uploaded by (or migrated for) one account, visible only there. */
+    public const DESIGN_OWN = 'own';
+    public const DESIGN_ORIGIN_UPLOAD = 'upload';
+    public const DESIGN_ORIGIN_MIGRATION = 'migration';
+    /** Global setting set once the per-station designs were moved into the design library. */
+    public const DESIGN_LIBRARY_FLAG = 'design_library_migrated_at';
+    /** Account setting: design preselected for stations without an own last choice (legacy DO4XY card). */
+    public const SETTING_DESIGN_DEFAULT = 'design_choice_default';
+    /** A send run older than this without finish counts as aborted and no longer blocks removing its design. */
+    private const ACTIVE_RUN_SECONDS = 7200;
+
     private \PDO $pdo;
     private int $accountId = self::LEGACY_ACCOUNT_ID;
     public string $designDir;
@@ -74,7 +87,35 @@ final class Store
         $this->ensureColumn('sends', 'status', 'TEXT NOT NULL DEFAULT \'sent\'');
         $this->ensureColumn('sends', 'error_message', 'TEXT NOT NULL DEFAULT \'\'');
         $this->ensureColumn('sends', 'wavelog_uploaded_at', 'TEXT');
+        $this->ensureColumn('sends', 'run_id', 'INTEGER');
+        $this->ensureColumn('sends', 'design_id', 'INTEGER');
+        $this->ensureColumn('sends', 'design_name', 'TEXT NOT NULL DEFAULT \'\'');
         $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_sends_account ON sends (account_id, qso_id)');
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS card_designs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                scope TEXT NOT NULL,
+                account_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                file_name TEXT NOT NULL,
+                origin TEXT NOT NULL DEFAULT \'upload\',
+                station_id INTEGER,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                removed_at TEXT
+            )'
+        );
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS send_runs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id INTEGER NOT NULL,
+                station_id INTEGER NOT NULL,
+                design_id INTEGER,
+                design_name TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                finished_at TEXT
+            )'
+        );
         foreach (self::ACCOUNT_KEYED_TABLES as $table => $definition) {
             $this->pdo->exec('CREATE TABLE IF NOT EXISTS ' . $table . ' (' . $definition . ')');
         }
@@ -595,17 +636,217 @@ final class Store
         $stmt->execute([$this->accountId, $qsoId, $callsign, $email, $source, gmdate('c')]);
     }
 
-    public function designPath(int $stationId, string $defaultDesign): string
+    /**
+     * One-time move from one design per station to the design library. Every uploaded station design
+     * (designs/<account>/<station>.png) becomes an own design of its account and stays preselected for
+     * that station; the legacy account gets the bundled card as own design and default. The old files
+     * stay in place, so the step is additive and can be rolled back by restoring the previous version.
+     */
+    public function migrateDesignLibrary(string $bundledDesign): void
     {
-        $custom = $this->customDesignPath($stationId);
-        return is_file($custom) ? $custom : $defaultDesign;
+        if ($this->getGlobalSetting(self::DESIGN_LIBRARY_FLAG) !== null) {
+            return;
+        }
+        $this->pdo->exec('BEGIN IMMEDIATE');
+        try {
+            if ($this->getGlobalSetting(self::DESIGN_LIBRARY_FLAG) === null) {
+                foreach (glob($this->designDir . '/*', GLOB_ONLYDIR) ?: [] as $accountDir) {
+                    $accountId = basename($accountDir);
+                    if (!ctype_digit($accountId)) {
+                        continue;
+                    }
+                    foreach (glob($accountDir . '/*.png') ?: [] as $file) {
+                        $stationId = basename($file, '.png');
+                        $bytes = @file_get_contents($file);
+                        if (!ctype_digit($stationId) || !is_string($bytes) || $bytes === '') {
+                            continue;
+                        }
+                        $designId = $this->insertDesign(
+                            self::DESIGN_OWN,
+                            (int) $accountId,
+                            'Bisheriges Design Stationsprofil ' . $stationId,
+                            $bytes,
+                            self::DESIGN_ORIGIN_MIGRATION,
+                            (int) $stationId,
+                        );
+                        $this->writeSetting((int) $accountId, self::designChoiceSetting((int) $stationId), (string) $designId);
+                    }
+                }
+                $bundled = is_file($bundledDesign) ? @file_get_contents($bundledDesign) : false;
+                if (is_string($bundled) && $bundled !== '') {
+                    $name = str_contains(strtolower(basename($bundledDesign)), 'do4xy') ? 'DO4XY-Karte (bisherige Vorgabe)' : 'Bisherige Vorgabe-Karte';
+                    $designId = $this->insertDesign(
+                        self::DESIGN_OWN,
+                        self::LEGACY_ACCOUNT_ID,
+                        $name,
+                        Cards::toPng($bundled),
+                        self::DESIGN_ORIGIN_MIGRATION,
+                        null,
+                    );
+                    $this->writeSetting(self::LEGACY_ACCOUNT_ID, self::SETTING_DESIGN_DEFAULT, (string) $designId);
+                }
+                $this->writeSetting(self::GLOBAL_ACCOUNT_ID, self::DESIGN_LIBRARY_FLAG, gmdate('c'));
+            }
+            $this->pdo->exec('COMMIT');
+        } catch (\Throwable $exc) {
+            $this->pdo->exec('ROLLBACK');
+            throw $exc;
+        }
     }
 
-    public function saveDesign(int $stationId, string $pngBytes): string
+    public static function designChoiceSetting(int $stationId): string
     {
-        $path = $this->customDesignPath($stationId);
-        file_put_contents($path, $pngBytes);
-        return $path;
+        return 'design_choice_station_' . max(0, $stationId);
+    }
+
+    /** Blank cards for everyone plus the active account's own designs, own first. @return list<array<string, mixed>> */
+    public function listDesigns(): array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT * FROM card_designs
+             WHERE removed_at IS NULL AND (scope = ? OR (scope = ? AND account_id = ?))
+             ORDER BY CASE scope WHEN ? THEN 0 ELSE 1 END, created_at, id'
+        );
+        $stmt->execute([self::DESIGN_BLANK, self::DESIGN_OWN, $this->accountId, self::DESIGN_OWN]);
+        return array_map(self::hydrateDesign(...), $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    /** A design the active account may use: any blank card or one of its own designs, never removed ones. */
+    public function visibleDesign(int $designId): ?array
+    {
+        $design = $this->getDesign($designId);
+        if ($design === null || $design['removed_at'] !== null) {
+            return null;
+        }
+        if ($design['scope'] === self::DESIGN_BLANK || $design['account_id'] === $this->accountId) {
+            return $design;
+        }
+        return null;
+    }
+
+    public function getDesign(int $designId): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM card_designs WHERE id = ?');
+        $stmt->execute([$designId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : self::hydrateDesign($row);
+    }
+
+    /** Own designs belong to the active account; blank cards to nobody in particular. */
+    public function addDesign(string $scope, string $name, string $pngBytes): int
+    {
+        if (!in_array($scope, [self::DESIGN_BLANK, self::DESIGN_OWN], true)) {
+            throw new \InvalidArgumentException('Unbekannte Design-Art: ' . $scope);
+        }
+        $accountId = $scope === self::DESIGN_BLANK ? self::GLOBAL_ACCOUNT_ID : $this->accountId;
+        return $this->insertDesign($scope, $accountId, $name, $pngBytes, self::DESIGN_ORIGIN_UPLOAD, null);
+    }
+
+    public function renameDesign(int $designId, string $name): void
+    {
+        $stmt = $this->pdo->prepare('UPDATE card_designs SET name = ?, updated_at = ? WHERE id = ? AND removed_at IS NULL');
+        $stmt->execute([self::designName($name), gmdate('c'), $designId]);
+    }
+
+    /**
+     * Hides the design from every selection and deletes its image. The row stays, so sends and
+     * protocol entries keep naming the design; their rendered cards are stored separately.
+     */
+    public function removeDesign(int $designId): void
+    {
+        $design = $this->getDesign($designId);
+        if ($design === null || $design['removed_at'] !== null) {
+            return;
+        }
+        $stmt = $this->pdo->prepare('UPDATE card_designs SET removed_at = ?, updated_at = ? WHERE id = ?');
+        $stmt->execute([gmdate('c'), gmdate('c'), $designId]);
+        @unlink($this->designFilePath($design));
+    }
+
+    public function designFilePath(array $design): string
+    {
+        $dir = $design['scope'] === self::DESIGN_BLANK
+            ? $this->designDir . '/blanko'
+            : $this->accountDesignDir((int) $design['account_id']) . '/eigene';
+        return $dir . '/' . basename((string) $design['file_name']);
+    }
+
+    /** True while a send run that started recently and has not finished uses the design. */
+    public function designInActiveRun(int $designId): bool
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT COUNT(*) FROM send_runs WHERE design_id = ? AND finished_at IS NULL AND started_at >= ?'
+        );
+        $stmt->execute([$designId, gmdate('c', time() - self::ACTIVE_RUN_SECONDS)]);
+        return (int) $stmt->fetchColumn() > 0;
+    }
+
+    public function startRun(int $stationId, ?int $designId, string $designName): int
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO send_runs (account_id, station_id, design_id, design_name, started_at) VALUES (?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([$this->accountId, $stationId, $designId, Mapping::text($designName), gmdate('c')]);
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    public function finishRun(int $runId): void
+    {
+        $stmt = $this->pdo->prepare('UPDATE send_runs SET finished_at = ? WHERE id = ?');
+        $stmt->execute([gmdate('c'), $runId]);
+    }
+
+    public function getRun(int $runId): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM send_runs WHERE id = ?');
+        $stmt->execute([$runId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : $row;
+    }
+
+    private function insertDesign(string $scope, int $accountId, string $name, string $pngBytes, string $origin, ?int $stationId): int
+    {
+        $fileName = bin2hex(random_bytes(12)) . '.png';
+        $now = gmdate('c');
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO card_designs (scope, account_id, name, file_name, origin, station_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmt->execute([$scope, $accountId, self::designName($name), $fileName, $origin, $stationId, $now, $now]);
+        $designId = (int) $this->pdo->lastInsertId();
+        $path = $this->designFilePath(['scope' => $scope, 'account_id' => $accountId, 'file_name' => $fileName]);
+        $dir = dirname($path);
+        if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+            throw new \RuntimeException('Designverzeichnis konnte nicht angelegt werden');
+        }
+        if (file_put_contents($path, $pngBytes) === false) {
+            throw new \RuntimeException('Kartendesign konnte nicht gespeichert werden');
+        }
+        return $designId;
+    }
+
+    public static function designName(string $name): string
+    {
+        $clean = trim((string) preg_replace('/\s+/u', ' ', Mapping::text($name)));
+        if ($clean === '') {
+            throw new \InvalidArgumentException('Bitte einen Namen für das Kartendesign angeben.');
+        }
+        return function_exists('mb_substr') ? mb_substr($clean, 0, 80, 'UTF-8') : substr($clean, 0, 80);
+    }
+
+    private static function hydrateDesign(array $row): array
+    {
+        return [
+            'id' => (int) $row['id'],
+            'scope' => (string) $row['scope'],
+            'account_id' => (int) $row['account_id'],
+            'name' => (string) $row['name'],
+            'file_name' => (string) $row['file_name'],
+            'origin' => (string) $row['origin'],
+            'station_id' => $row['station_id'] === null ? null : (int) $row['station_id'],
+            'created_at' => (string) $row['created_at'],
+            'removed_at' => $row['removed_at'] === null ? null : (string) $row['removed_at'],
+        ];
     }
 
     /**
@@ -631,16 +872,6 @@ final class Store
         return $path;
     }
 
-    public function hasCustomDesign(int $stationId): bool
-    {
-        return is_file($this->customDesignPath($stationId));
-    }
-
-    private function customDesignPath(int $stationId): string
-    {
-        return $this->accountDesignDir($this->accountId) . '/' . max(0, $stationId) . '.png';
-    }
-
     private function accountDesignDir(int $accountId): string
     {
         $dir = $this->designDir . '/' . $accountId;
@@ -663,13 +894,16 @@ final class Store
         ?int $templateId = null,
         string $status = self::STATUS_SENT,
         string $errorMessage = '',
+        ?int $runId = null,
+        ?int $designId = null,
+        string $designName = '',
     ): array {
         $token = rtrim(strtr(base64_encode(random_bytes(24)), '+/', '-_'), '=');
         $cardName = $token . '.png';
         file_put_contents($this->cardDir . '/' . $cardName, $cardPng);
         $stmt = $this->pdo->prepare(
-            'INSERT INTO sends (account_id, token, qso_id, station_id, callsign, first_name, last_name, email, email_source, sent_at, card_name, qso_json, template_id, status, error_message)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO sends (account_id, token, qso_id, station_id, callsign, first_name, last_name, email, email_source, sent_at, card_name, qso_json, template_id, status, error_message, run_id, design_id, design_name)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $this->accountId,
@@ -687,6 +921,9 @@ final class Store
             $templateId,
             $status,
             trim($errorMessage),
+            $runId,
+            $designId,
+            Mapping::text($designName),
         ]);
         return $this->getByToken($token) ?? [];
     }

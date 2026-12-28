@@ -196,7 +196,7 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
                   <?php elseif ($sendOpen || $sendConfirmed): ?>noch kein Upload
                   <?php else: ?>—<?php endif; ?>
                 </td>
-                <td><a class="preview-link" href="<?= $h($basePath) ?>/vorschau/<?= $h($qsoId) ?>?station_id=<?= $h($station['id']) ?>">Vorschau</a></td>
+                <td><a class="preview-link" href="<?= $h($basePath) ?>/vorschau/<?= $h($qsoId) ?>?station_id=<?= $h($station['id']) ?><?= isset($preselected_design) && $preselected_design !== null ? '&amp;design=' . $h(rawurlencode((string) $preselected_design)) : '' ?>" data-base-href="<?= $h($basePath) ?>/vorschau/<?= $h($qsoId) ?>?station_id=<?= $h($station['id']) ?>">Vorschau</a></td>
               </tr>
               <?php endforeach; ?>
             </tbody>
@@ -230,6 +230,50 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
           </div>
           <?php endif; ?>
         </nav>
+        <?php
+          $designChoices = is_array($design_choices ?? null) ? $design_choices : [];
+          $preselectedDesign = isset($preselected_design) ? (string) $preselected_design : '';
+          $preselectedChoice = null;
+          foreach ($designChoices as $choice) {
+              if ((string) $choice['key'] === $preselectedDesign) {
+                  $preselectedChoice = $choice;
+              }
+          }
+          $designGroups = ['own' => 'Eigene Designs', 'blank' => 'Blanko-Karten', 'standard' => 'Standard'];
+        ?>
+        <fieldset class="design-choice" id="send-design-choice">
+          <legend>Kartendesign für diesen Versandlauf</legend>
+          <div class="design-choice-body">
+            <img class="preview design-thumb card-a6" id="send-design-thumb" src="<?= $h($preselectedChoice['image_url'] ?? '') ?>" alt="Gewähltes Kartendesign"<?= $preselectedChoice === null ? ' hidden' : '' ?>>
+            <div class="design-choice-fields">
+              <label class="template-select-label">Design
+                <select name="design" id="send-design" required>
+                  <option value=""<?= $preselectedChoice === null ? ' selected' : '' ?>>— Design wählen —</option>
+                  <?php foreach ($designGroups as $groupKind => $groupLabel): ?>
+                  <?php $groupItems = array_filter($designChoices, static fn(array $choice): bool => $choice['kind'] === $groupKind); ?>
+                  <?php if ($groupItems !== []): ?>
+                  <optgroup label="<?= $h($groupLabel) ?>">
+                    <?php foreach ($groupItems as $choice): ?>
+                    <option value="<?= $h($choice['key']) ?>" data-image-url="<?= $h($choice['image_url']) ?>" data-name="<?= $h($choice['name']) ?>"<?= $preselectedChoice !== null && $choice['key'] === $preselectedChoice['key'] ? ' selected' : '' ?>><?= $h($choice['name']) ?></option>
+                    <?php endforeach; ?>
+                  </optgroup>
+                  <?php endif; ?>
+                  <?php endforeach; ?>
+                </select>
+              </label>
+              <label class="inline-check design-confirm">
+                <input type="checkbox" name="design_confirmed" value="1" id="send-design-confirmed" required>
+                <span id="send-design-confirm-text"><?= $preselectedChoice !== null
+                    ? 'Design „' . $h($preselectedChoice['name']) . '“ für alle Karten dieses Versands verwenden'
+                    : 'Erst ein Design wählen, dann für alle Karten dieses Versands bestätigen' ?></span>
+              </label>
+              <p class="muted design-choice-hint"><?= $preselectedChoice !== null
+                  ? 'Vorausgewählt ist das zuletzt genutzte Design. Ohne Bestätigung wird nichts versendet.'
+                  : 'Ohne gewähltes und bestätigtes Design wird nichts versendet.' ?>
+                <a href="<?= $h($basePath) ?>/kartendesign?station_id=<?= $h($station['id']) ?>">Designs verwalten</a></p>
+            </div>
+          </div>
+        </fieldset>
         <div class="send-bar">
           <?php $mailTemplates = is_array($mail_templates ?? null) ? $mail_templates : []; ?>
           <?php $selectedTemplateId = (int) ($selected_template_id ?? 0); ?>
@@ -246,7 +290,7 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
           <?php endif; ?>
           <div class="row actions">
             <button type="submit" id="send-selected-button" disabled>Ausgewählte Karten senden (0)</button>
-            <button type="submit" class="secondary" formaction="<?= $h($basePath) ?>/kartenfelder">Kartenfelder speichern</button>
+            <button type="submit" class="secondary" formaction="<?= $h($basePath) ?>/kartenfelder" formnovalidate>Kartenfelder speichern</button>
             <a class="button secondary" href="<?= $h($basePath) ?>/vorlagen<?= !empty($station['id']) ? '?station_id=' . $h($station['id']) : '' ?>">Vorlagen bearbeiten</a>
           </div>
         </div>
@@ -258,17 +302,49 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
           return;
         }
         const sendButton = document.getElementById('send-selected-button');
+        const designSelect = document.getElementById('send-design');
+        const designConfirmed = document.getElementById('send-design-confirmed');
+        const designThumb = document.getElementById('send-design-thumb');
+        const designConfirmText = document.getElementById('send-design-confirm-text');
+        function chosenDesign() {
+          return designSelect && designSelect.value !== '' ? designSelect.options[designSelect.selectedIndex] : null;
+        }
         function updateSendButton() {
           if (!sendButton) {
             return;
           }
           const count = form.querySelectorAll('input[type="checkbox"][name="qso_id[]"]:checked').length;
+          const designReady = chosenDesign() !== null && designConfirmed && designConfirmed.checked;
           sendButton.textContent = 'Ausgewählte Karten senden (' + count + ')';
-          sendButton.disabled = count === 0;
+          sendButton.disabled = count === 0 || !designReady;
+        }
+        function updateDesign() {
+          const option = chosenDesign();
+          if (designConfirmed) {
+            designConfirmed.checked = false;
+          }
+          if (designThumb) {
+            designThumb.hidden = option === null;
+            if (option !== null) {
+              designThumb.src = option.dataset.imageUrl || '';
+            }
+          }
+          if (designConfirmText) {
+            designConfirmText.textContent = option !== null
+              ? 'Design „' + (option.dataset.name || option.textContent.trim()) + '“ für alle Karten dieses Versands verwenden'
+              : 'Erst ein Design wählen, dann für alle Karten dieses Versands bestätigen';
+          }
+          form.querySelectorAll('a.preview-link[data-base-href]').forEach((link) => {
+            link.href = link.dataset.baseHref + (option !== null ? '&design=' + encodeURIComponent(option.value) : '');
+          });
+          updateSendButton();
+        }
+        if (designSelect) {
+          designSelect.addEventListener('change', updateDesign);
         }
         form.addEventListener('change', (event) => {
           const target = event.target;
-          if (target && target.matches && target.matches('input[type="checkbox"][name="qso_id[]"]')) {
+          if (target && target.matches && target.matches('input[type="checkbox"][name="qso_id[]"], #send-design-confirmed')) {
             updateSendButton();
           }
         });

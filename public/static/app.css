@@ -672,6 +672,59 @@ tbody tr:hover { background-color: rgba(128, 128, 128, 0.11); }
 
 .template-select-label select { min-width: 260px; }
 
+.design-choice {
+  margin: 1rem 0 0;
+  padding: 0.85rem 1rem;
+  background-color: var(--qsl-surface-subtle);
+  border: 1px solid var(--qsl-border-strong);
+  border-radius: var(--bs-border-radius, 0.375rem);
+}
+.design-choice legend {
+  float: left;
+  width: 100%;
+  margin: 0 0 0.6rem;
+  padding: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--qsl-text);
+}
+.design-choice legend + * { clear: both; }
+.design-choice-body { display: flex; flex-wrap: wrap; gap: 1rem; align-items: flex-start; }
+.design-choice-fields { display: flex; flex-direction: column; gap: 0.6rem; flex: 1 1 280px; min-width: 0; }
+.design-thumb { width: 180px; max-width: 100%; flex: 0 0 auto; }
+.design-confirm { white-space: normal; font-weight: 600; align-items: flex-start; }
+.design-confirm input[type="checkbox"] { margin-top: 0.2rem; }
+.design-choice-hint { margin: 0; font-size: 0.85rem; }
+
+.design-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 1rem;
+}
+.design-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 0.75rem;
+  background-color: var(--qsl-surface-subtle);
+  border: 1px solid var(--qsl-border);
+  border-radius: var(--bs-border-radius, 0.375rem);
+}
+.design-item.is-preselected { border-color: var(--qsl-primary); box-shadow: 0 0 0 1px var(--qsl-primary); }
+.design-item .preview { width: 100%; }
+.design-meta { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.88rem; }
+.design-meta .filter-badge { align-self: flex-start; }
+.design-name { color: var(--qsl-text); font-size: 0.98rem; word-break: break-word; }
+.design-kind { color: var(--qsl-muted); }
+.design-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin-top: auto; }
+.design-actions form { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; margin: 0; }
+.design-rename { flex: 1 1 100%; }
+.design-rename .text-input { flex: 1 1 8rem; min-width: 0; }
+.design-actions button { padding: 0.3rem 0.65rem; font-size: 0.86rem; }
+.design-upload { align-items: flex-end; }
+.design-upload .text-input { min-width: 14rem; }
+.preview-design { margin: 0 0 0.75rem; }
+
 .template-layout {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
@@ -936,7 +989,7 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
 .table-scroll { overflow-x: auto; }
 
 @media print {
-  header, .preview-page h2, .preview-page .muted, .preview-page .row { display: none; }
+  header, .preview-page h2, .preview-page .muted, .preview-page .row, .preview-page .preview-design { display: none; }
   body { background: white; color: black; }
   main.preview-page { padding: 0; margin: 0; max-width: none; }
   .panel { border: 0; padding: 0; margin: 0; background: white; }

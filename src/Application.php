@@ -12,6 +12,8 @@ final class Application
     private const SETTING_RECEIVED_PER_PAGE = 'received_cards_per_page';
     private const SETTING_PROTOCOL_PER_PAGE = 'protocol_per_page';
     private const SETTING_SELECTED_TEMPLATE = 'selected_mail_template_id';
+    /** Choice key of the standard card generated from the Wavelog station profile. */
+    public const STANDARD_DESIGN_KEY = 'station';
     public const ALLOWED_PAGE_SIZES = [10, 20, 50, 100];
     public const DEFAULT_PAGE_SIZE = 20;
 
@@ -59,6 +61,7 @@ final class Application
         ?callable $wavelogFactory = null,
     ) {
         $this->store = $store ?? new Store($config->dataDir);
+        $this->store->migrateDesignLibrary($config->defaultDesign);
         $this->themeResolver = $themeResolver ?? new WavelogTheme($this->store, $config->wavelogUrl);
         $this->appTokenConfigured = $wavelog !== null || $config->wavelogConfigured();
         if ($wavelog === null && $config->wavelogUrl !== '') {
@@ -155,17 +158,23 @@ final class Application
             if ($method === 'GET' && $path === '/kartendesign') {
                 return $this->cardDesignPage($query);
             }
-            if ($method === 'POST' && $path === '/design') {
-                return $this->replaceDesign($post, $files);
+            if ($method === 'GET' && $path === '/kartendesign/bild') {
+                return $this->showDesignImage($query);
+            }
+            if ($method === 'POST' && $path === '/kartendesign/hochladen') {
+                return $this->uploadDesign($post, $files);
+            }
+            if ($method === 'POST' && ($path === '/kartendesign/umbenennen' || $path === '/kartendesign/entfernen')) {
+                return $this->changeDesign($path === '/kartendesign/entfernen', $post);
             }
             if ($method === 'GET' && preg_match('#^/design/(\d+)$#', $path, $match)) {
                 return $this->showDesign((int) $match[1]);
             }
             if ($method === 'GET' && preg_match('#^/vorschau/(\d+)$#', $path, $match)) {
-                return $this->previewPage((int) $match[1], (int) ($query['station_id'] ?? 0));
+                return $this->previewPage((int) $match[1], (int) ($query['station_id'] ?? 0), self::designKey($query['design'] ?? null));
             }
             if ($method === 'GET' && preg_match('#^/vorschau/(\d+)/karte$#', $path, $match)) {
-                return $this->previewCard((int) $match[1], (int) ($query['station_id'] ?? 0));
+                return $this->previewCard((int) $match[1], (int) ($query['station_id'] ?? 0), self::designKey($query['design'] ?? null));
             }
             if ($method === 'POST' && $path === '/kartenfelder') {
                 return $this->saveCardOptions($post);
@@ -429,6 +438,10 @@ final class Application
         $context['error'] = $error ?: ($context['error'] ?? null);
         $context['mail_templates'] = $mailTemplates;
         $context['selected_template_id'] = $selectedTemplateId;
+        $currentStation = is_array($context['station'] ?? null) ? $context['station'] : null;
+        $currentStationId = $currentStation !== null ? (int) $currentStation['id'] : 0;
+        $context['design_choices'] = $currentStation !== null ? $this->designChoices($currentStationId, $currentStation) : [];
+        $context['preselected_design'] = $currentStationId > 0 ? $this->preselectedDesignKey($currentStationId) : null;
         return Response::html($this->render('operator', $context));
     }
 
@@ -566,63 +579,113 @@ final class Application
         $notice = isset($query['notice']) ? (string) $query['notice'] : null;
         $error = isset($query['error']) ? (string) $query['error'] : null;
         $stationId = isset($query['station_id']) ? (int) $query['station_id'] : null;
+        $stations = [];
+        $station = null;
+        $loadError = null;
         try {
             $client = $this->requireWavelog();
             $stations = $client->listStations();
             $client->ensureSupportedVersion($stations);
             $station = $stations !== [] ? $this->selectStation($stations, $stationId, $client) : null;
         } catch (WavelogError $exc) {
-            return Response::html($this->render('card_design', [
-                'stations' => [],
-                'station' => null,
-                'design_source' => null,
-                'design_portrait' => false,
-                'token_missing' => $this->tokenProblem !== 'unconfigured' && $this->wavelog === null,
-                'notice' => $notice,
-                'error' => $exc->getMessage(),
-            ]));
+            $stations = [];
+            $loadError = $exc->getMessage();
         }
-        $designSource = match (true) {
-            $station === null => null,
-            $this->store->hasCustomDesign((int) $station['id']) => 'custom',
-            $this->store->accountId() === Store::LEGACY_ACCOUNT_ID => 'bundled',
-            default => 'station',
-        };
-        $designPortrait = $station
-            ? Cards::isPortrait($this->designPathFor((int) $station['id'], $station))
-            : false;
+        $currentStationId = $station !== null ? (int) $station['id'] : 0;
         return Response::html($this->render('card_design', [
             'stations' => $stations,
             'station' => $station,
-            'design_source' => $designSource,
-            'design_portrait' => $designPortrait,
-            'token_missing' => false,
+            'designs' => $this->designChoices($currentStationId, $station),
+            'preselected_design' => $currentStationId > 0 ? $this->preselectedDesignKey($currentStationId) : null,
+            'is_admin' => $this->isAdmin(),
+            'token_missing' => $loadError !== null && $this->tokenProblem !== 'unconfigured' && $this->wavelog === null,
             'notice' => $notice,
-            'error' => $error,
+            'error' => $loadError ?? $error,
         ]));
     }
 
-    private function replaceDesign(array $post, array $files): Response
+    private function uploadDesign(array $post, array $files): Response
     {
         $stationId = (int) ($post['station_id'] ?? 0);
-        $returnPath = '/kartendesign';
+        $scope = (string) ($post['scope'] ?? '') === Store::DESIGN_BLANK ? Store::DESIGN_BLANK : Store::DESIGN_OWN;
+        if ($scope === Store::DESIGN_BLANK && !$this->isAdmin()) {
+            return $this->accessDenied('Blanko-Karten für alle Benutzer können nur Administratoren hochladen.', 403);
+        }
         $file = $files['design'] ?? null;
         try {
             if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-                throw new \RuntimeException('kein Upload');
+                throw new \InvalidArgumentException('Bitte eine Bilddatei auswählen.');
             }
-            $png = Cards::toPng((string) file_get_contents($file['tmp_name']));
-            $this->store->saveDesign($stationId, $png);
-        } catch (\Throwable) {
-            return Response::redirect($this->localUrl($returnPath . '?station_id=' . $stationId . '&error=' . rawurlencode('Kartendesign konnte nicht gelesen werden')));
+            $content = (string) file_get_contents((string) $file['tmp_name']);
+            $this->validateUpload(isset($file['type']) ? (string) $file['type'] : null, $content);
+            $png = Cards::normalizeDesignUpload($content);
+            $name = trim((string) ($post['name'] ?? ''));
+            if ($name === '') {
+                $name = pathinfo((string) ($file['name'] ?? ''), PATHINFO_FILENAME) ?: 'Kartendesign';
+            }
+            $designId = $this->store->addDesign($scope, $name, $png);
+        } catch (\Throwable $exc) {
+            return $this->designPageRedirect($stationId, 'error', 'Kartendesign nicht gespeichert: ' . self::userFacingError($exc));
         }
-        return Response::redirect($this->localUrl($returnPath . '?station_id=' . $stationId . '&notice=' . rawurlencode('Kartendesign gespeichert')));
+        $saved = (string) ($this->store->getDesign($designId)['name'] ?? $name);
+        return $this->designPageRedirect($stationId, 'notice', $scope === Store::DESIGN_BLANK
+            ? 'Blanko-Karte „' . $saved . '“ steht jetzt allen Benutzern zur Verfügung.'
+            : 'Eigenes Design „' . $saved . '“ gespeichert.');
+    }
+
+    private function changeDesign(bool $remove, array $post): Response
+    {
+        $stationId = (int) ($post['station_id'] ?? 0);
+        $designId = (int) ($post['design_id'] ?? 0);
+        $design = $this->store->visibleDesign($designId);
+        if ($design === null) {
+            return $this->designPageRedirect($stationId, 'error', 'Kartendesign nicht gefunden.');
+        }
+        if ($design['scope'] === Store::DESIGN_BLANK && !$this->isAdmin()) {
+            return $this->accessDenied('Blanko-Karten können nur Administratoren umbenennen oder entfernen.', 403);
+        }
+        if ($remove) {
+            if ($this->store->designInActiveRun($designId)) {
+                return $this->designPageRedirect($stationId, 'error', '„' . $design['name'] . '“ wird gerade von einem laufenden Versand verwendet und kann erst danach entfernt werden.');
+            }
+            $this->store->removeDesign($designId);
+            return $this->designPageRedirect($stationId, 'notice', 'Kartendesign „' . $design['name'] . '“ entfernt. Bereits versendete Karten und ihre Protokolleinträge bleiben erhalten.');
+        }
+        try {
+            $this->store->renameDesign($designId, (string) ($post['name'] ?? ''));
+        } catch (\InvalidArgumentException $exc) {
+            return $this->designPageRedirect($stationId, 'error', $exc->getMessage());
+        }
+        $renamed = (string) ($this->store->getDesign($designId)['name'] ?? '');
+        return $this->designPageRedirect($stationId, 'notice', 'Kartendesign „' . $design['name'] . '“ heißt jetzt „' . $renamed . '“.');
+    }
+
+    private function designPageRedirect(int $stationId, string $key, string $message): Response
+    {
+        $params = $stationId > 0 ? ['station_id' => $stationId] : [];
+        $params[$key] = $message;
+        return Response::redirect($this->localUrl('/kartendesign?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986)));
+    }
+
+    private static function userFacingError(\Throwable $exc): string
+    {
+        return $exc instanceof \PDOException ? 'Speicherfehler, bitte später erneut versuchen.' : $exc->getMessage();
     }
 
     private function showDesign(int $stationId): Response
     {
         $path = $this->designPathFor($stationId);
         return Response::bytes(Cards::toPng((string) file_get_contents($path)), 'image/png');
+    }
+
+    /** Raw image of one selectable design; foreign own designs and removed ones are not found. */
+    private function showDesignImage(array $query): Response
+    {
+        $design = $this->resolveDesign(self::designKey($query['design'] ?? null), (int) ($query['station_id'] ?? 0));
+        if ($design === null) {
+            return new Response(404, 'Kartendesign nicht gefunden', ['Content-Type' => 'text/plain; charset=UTF-8']);
+        }
+        return Response::bytes(Cards::toPng((string) file_get_contents($design['path'])), 'image/png');
     }
 
     private function showLogo(string $file): Response
@@ -637,30 +700,42 @@ final class Application
         ]);
     }
 
-    private function previewPage(int $qsoId, int $stationId): Response
+    /** Without a design in the link the preview shows the preselected one, as the send form does. */
+    private function previewDesign(string $designKey, int $stationId, ?array $station): ?array
+    {
+        $key = $designKey !== '' ? $designKey : ($this->preselectedDesignKey($stationId) ?? self::STANDARD_DESIGN_KEY);
+        return $this->resolveDesign($key, $stationId, $station);
+    }
+
+    private function previewPage(int $qsoId, int $stationId, string $designKey = ''): Response
     {
         $client = $this->requireWavelog();
         $station = $client->getStation($stationId);
+        $design = $this->previewDesign($designKey, $stationId, $station);
+        if ($design === null) {
+            return Response::html('Das gewählte Kartendesign ist nicht verfügbar.', 404);
+        }
         $qso = $client->getQso($qsoId);
-        $designPath = $this->designPathFor($stationId, $station);
         $contact = $this->resolveContactNames($qso, true, null);
         return Response::html($this->render('preview', [
             'station' => $station,
             'qso' => $qso,
             'fields' => $this->cardFieldsFor($qso, $station, $contact),
-            'design_portrait' => Cards::isPortrait($designPath),
+            'design' => $design,
+            'design_portrait' => Cards::isPortrait($design['path']),
         ]));
     }
 
-    private function previewCard(int $qsoId, int $stationId): Response
+    private function previewCard(int $qsoId, int $stationId, string $designKey = ''): Response
     {
         $client = $this->requireWavelog();
         $station = $client->getStation($stationId);
+        $design = $this->previewDesign($designKey, $stationId, $station);
+        if ($design === null) {
+            return new Response(404, 'Kartendesign nicht gefunden', ['Content-Type' => 'text/plain; charset=UTF-8']);
+        }
         $qso = $client->getQso($qsoId);
-        $png = Cards::render(
-            $this->designPathFor($stationId, $station),
-            $this->cardFieldsFor($qso, $station)
-        );
+        $png = Cards::render($design['path'], $this->cardFieldsFor($qso, $station));
         return new Response(200, $png, [
             'Content-Type' => 'image/png',
             'Cache-Control' => 'no-store',
@@ -689,8 +764,16 @@ final class Application
             $selected = [$selected];
         }
         $selected = array_map('intval', $selected);
+        $refuse = fn(string $message): Response => Response::redirect($this->localUrl('/?station_id=' . $stationId . '&error=' . rawurlencode($message)));
         if ($selected === []) {
-            return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&error=' . rawurlencode('Keine QSOs ausgewählt')));
+            return $refuse('Keine QSOs ausgewählt');
+        }
+        $designKey = self::designKey($post['design'] ?? null);
+        if ($designKey === '') {
+            return $refuse('Kein Kartendesign gewählt. Vor dem Versand genau ein Design für diesen Versandlauf auswählen und bestätigen.');
+        }
+        if (!self::toBool($post['design_confirmed'] ?? false)) {
+            return $refuse('Das Kartendesign für diesen Versandlauf wurde nicht bestätigt. Design prüfen, Bestätigung anhaken und erneut senden.');
         }
         try {
             $client = $this->requireWavelog();
@@ -698,14 +781,57 @@ final class Application
             $client->ensureSupportedVersion($stations);
             $station = $client->getStation($stationId);
         } catch (WavelogError $exc) {
-            return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&error=' . rawurlencode($exc->getMessage())));
+            return $refuse($exc->getMessage());
         }
+        $design = $this->resolveDesign($designKey, $stationId, $station);
+        $designBytes = $design !== null ? @file_get_contents($design['path']) : false;
+        if ($design === null || !is_string($designBytes) || $designBytes === '') {
+            return $refuse('Das gewählte Kartendesign ist nicht verfügbar. Bitte ein anderes Design wählen.');
+        }
+        $this->store->setSetting(Store::designChoiceSetting($stationId), $design['key']);
 
         $sent = 0;
         $skipped = [];
         $failed = [];
         $template = $this->resolveSendTemplate($post);
-        $design = $this->designPathFor($stationId, $station);
+        $runId = $this->store->startRun($stationId, $design['design_id'], $design['name']);
+        try {
+            [$sent, $skipped, $failed] = $this->sendRun($client, $station, $stationId, $selected, $template, $design, $designBytes, $runId);
+        } finally {
+            $this->store->finishRun($runId);
+        }
+
+        $parts = [$sent . ' Karte(n) gesendet mit Design „' . $design['name'] . '“'];
+        if ($skipped !== []) {
+            $parts[] = 'ohne E-Mail: ' . implode(', ', $skipped);
+        }
+        if ($failed !== []) {
+            $parts[] = 'Fehler: ' . implode('; ', $failed);
+        }
+        $key = ($failed !== [] && $sent === 0) ? 'error' : 'notice';
+        return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&' . $key . '=' . rawurlencode(implode(' · ', $parts))));
+    }
+
+    /**
+     * One send run: every card of the run is rendered from the same design bytes, read once before
+     * the run, so renaming or removing the design meanwhile cannot change cards halfway through.
+     *
+     * @param list<int> $selected
+     * @return array{0:int,1:list<string>,2:list<string>}
+     */
+    private function sendRun(
+        WavelogApi $client,
+        array $station,
+        int $stationId,
+        array $selected,
+        array $template,
+        array $design,
+        string $designBytes,
+        int $runId,
+    ): array {
+        $sent = 0;
+        $skipped = [];
+        $failed = [];
         foreach ($selected as $qsoId) {
             $recordToken = null;
             $mailSent = false;
@@ -719,7 +845,7 @@ final class Application
                 }
                 $contact = $this->resolveContactNames($qso, true, null);
                 $fields = $this->cardFieldsFor($qso, $station, $contact);
-                $png = Cards::render($design, $fields);
+                $png = Cards::renderBytes($designBytes, $fields);
                 $record = $this->store->createSend(
                     (int) $qso['id'],
                     $stationId,
@@ -732,6 +858,10 @@ final class Application
                     $fields['last_name'],
                     (int) $template['id'],
                     Store::STATUS_PENDING,
+                    '',
+                    $runId,
+                    $design['design_id'],
+                    $design['name'],
                 );
                 $recordToken = (string) $record['token'];
                 $confirmUrl = $this->confirmUrl($recordToken);
@@ -756,7 +886,7 @@ final class Application
                     $stationId,
                     $call,
                     self::qsoSummaryFromArray($qso),
-                    'QSL-Karte per E-Mail verschickt',
+                    'QSL-Karte per E-Mail verschickt · Design: ' . $design['name'] . ' · Versandlauf ' . $runId,
                 );
                 $client->patchQso((int) $qso['id'], self::wavelogSendPatch($fields));
                 $sent++;
@@ -767,16 +897,7 @@ final class Application
                 $failed[] = $qsoId . ': ' . $exc->getMessage();
             }
         }
-
-        $parts = [$sent . ' Karte(n) gesendet'];
-        if ($skipped !== []) {
-            $parts[] = 'ohne E-Mail: ' . implode(', ', $skipped);
-        }
-        if ($failed !== []) {
-            $parts[] = 'Fehler: ' . implode('; ', $failed);
-        }
-        $key = ($failed !== [] && $sent === 0) ? 'error' : 'notice';
-        return Response::redirect($this->localUrl('/?station_id=' . $stationId . '&' . $key . '=' . rawurlencode(implode(' · ', $parts))));
+        return [$sent, $skipped, $failed];
     }
 
     /** @return array{0:string,1:bool} resolved language code and whether it was chosen explicitly */
@@ -2406,17 +2527,118 @@ final class Application
     }
 
     /**
-     * Card design of one station in the active account: the uploaded one, else the bundled DO4XY card
-     * for the legacy account, else a standard card built from the account's own Wavelog station profile.
+     * Design shown for a station where no run chose one (template previews, /design/<station>): the
+     * preselected design, else the standard card built from the account's own Wavelog station profile.
      */
     private function designPathFor(int $stationId, ?array $station = null): string
     {
-        if ($this->store->hasCustomDesign($stationId)) {
-            return $this->store->designPath($stationId, $this->config->defaultDesign);
+        $key = $this->preselectedDesignKey($stationId) ?? self::STANDARD_DESIGN_KEY;
+        $design = $this->resolveDesign($key, $stationId, $station) ?? $this->resolveDesign(self::STANDARD_DESIGN_KEY, $stationId, $station);
+        return (string) $design['path'];
+    }
+
+    private function isAdmin(): bool
+    {
+        return $this->auth === null || ($this->session?->user->isAdmin() ?? false);
+    }
+
+    private static function designKey(mixed $value): string
+    {
+        return is_string($value) ? trim($value) : '';
+    }
+
+    /**
+     * Designs the active account may choose for a station: its own designs, the administrators'
+     * blank cards and, with a known station, the standard card of that station profile.
+     *
+     * @return list<array{key:string,name:string,kind:string,design_id:?int,station_id:?int,portrait:bool,image_url:string}>
+     */
+    private function designChoices(int $stationId, ?array $station): array
+    {
+        $choices = [];
+        foreach ($this->store->listDesigns() as $design) {
+            $path = $this->store->designFilePath($design);
+            if (!is_file($path)) {
+                continue;
+            }
+            $choices[] = $this->designChoice((string) $design['id'], $design['name'], $design['scope'], $design['id'], $design['station_id'], $stationId, Cards::isPortrait($path));
         }
-        if ($this->store->accountId() === Store::LEGACY_ACCOUNT_ID) {
-            return $this->config->defaultDesign;
+        if ($station !== null) {
+            $choices[] = $this->designChoice(self::STANDARD_DESIGN_KEY, self::standardDesignName($station), 'standard', null, $stationId, $stationId, false);
         }
+        return $choices;
+    }
+
+    private function designChoice(string $key, string $name, string $kind, ?int $designId, ?int $designStation, int $stationId, bool $portrait): array
+    {
+        $query = ['design' => $key] + ($stationId > 0 ? ['station_id' => $stationId] : []);
+        return [
+            'key' => $key,
+            'name' => $name,
+            'kind' => $kind,
+            'design_id' => $designId,
+            'station_id' => $designStation,
+            'portrait' => $portrait,
+            'image_url' => $this->localUrl('/kartendesign/bild?' . http_build_query($query)),
+        ];
+    }
+
+    /** @return array{key:string,name:string,kind:string,design_id:?int,path:string}|null */
+    private function resolveDesign(string $key, int $stationId, ?array $station = null): ?array
+    {
+        if ($key === self::STANDARD_DESIGN_KEY) {
+            if ($station === null && $stationId > 0) {
+                $station = $this->tryLoadStation($stationId);
+            }
+            return [
+                'key' => $key,
+                'name' => self::standardDesignName($station),
+                'kind' => 'standard',
+                'design_id' => null,
+                'path' => $this->standardDesignPath($stationId, $station),
+            ];
+        }
+        if (!ctype_digit($key)) {
+            return null;
+        }
+        $design = $this->store->visibleDesign((int) $key);
+        if ($design === null) {
+            return null;
+        }
+        $path = $this->store->designFilePath($design);
+        if (!is_file($path)) {
+            return null;
+        }
+        return [
+            'key' => (string) $design['id'],
+            'name' => $design['name'],
+            'kind' => $design['scope'],
+            'design_id' => $design['id'],
+            'path' => $path,
+        ];
+    }
+
+    /** Last choice for the station, else the account default from the migration; never a design the account cannot use. */
+    private function preselectedDesignKey(int $stationId): ?string
+    {
+        foreach ([Store::designChoiceSetting($stationId), Store::SETTING_DESIGN_DEFAULT] as $setting) {
+            $key = (string) $this->store->getSetting($setting, '');
+            if ($key === self::STANDARD_DESIGN_KEY || (ctype_digit($key) && $this->store->visibleDesign((int) $key) !== null)) {
+                return $key;
+            }
+        }
+        return null;
+    }
+
+    private static function standardDesignName(?array $station): string
+    {
+        $call = strtoupper(trim(Mapping::text($station['callsign'] ?? '')));
+        return $call !== '' ? 'Standardkarte ' . $call : 'Standardkarte aus dem Stationsprofil';
+    }
+
+    /** Standard card generated from the account's own Wavelog station profile. */
+    private function standardDesignPath(int $stationId, ?array $station): string
+    {
         if ($station === null && $stationId > 0) {
             $station = $this->tryLoadStation($stationId);
         }

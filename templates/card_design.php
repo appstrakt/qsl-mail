@@ -5,7 +5,20 @@ $basePath = (string) ($basePath ?? '');
 $assetBase = (string) ($assetBase ?? '');
 $stations = is_array($stations ?? null) ? $stations : [];
 $station = is_array($station ?? null) ? $station : null;
+$designs = is_array($designs ?? null) ? $designs : [];
+$preselected = isset($preselected_design) ? (string) $preselected_design : '';
+$isAdmin = !empty($is_admin);
 $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'] : '';
+$stationIdValue = !empty($station['id']) ? (int) $station['id'] : 0;
+$kindLabels = [
+    'own' => 'Eigenes Design',
+    'blank' => 'Blanko-Karte (für alle Benutzer)',
+    'standard' => 'Standardkarte aus dem Wavelog-Stationsprofil',
+];
+$stationCalls = [];
+foreach ($stations as $item) {
+    $stationCalls[(int) $item['id']] = (string) ($item['callsign'] ?? '');
+}
 ?>
 <!DOCTYPE html>
 <html lang="de">
@@ -24,7 +37,7 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
         </a>
         <div>
           <h1>QSL-Mail</h1>
-          <p>Kartendesign je Stationsprofil ansehen und ersetzen</p>
+          <p>Kartendesigns verwalten und vor dem Versand auswählen</p>
         </div>
       </div>
 <?php $navCurrent = 'design'; require __DIR__ . '/_operator_nav.php'; ?>
@@ -49,37 +62,96 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
         <noscript><button type="submit">Station laden</button></noscript>
       </form>
     </section>
-
-    <?php if (!empty($station)): ?>
+    <?php elseif (!empty($token_missing)): ?>
     <section class="panel card">
-      <h2>Kartendesign <?= $h($station['callsign'] ?? '') ?></h2>
-      <p class="muted">
-        <?= match ($design_source ?? null) {
-            'custom' => 'Eigenes Design für dieses Stationsprofil.',
-            'bundled' => 'Vorgabe: DO4XY-Karte.',
-            default => 'Vorgabe: Standardkarte mit Rufzeichen, QTH und Locator aus diesem Wavelog-Stationsprofil. Wavelog stellt über seine API kein Kartenbild bereit; ein eigenes Kartenmotiv hier hochladen.',
-        } ?>
-        Format: DIN A6 (148 × 105 mm quer bzw. 105 × 148 mm hoch). Kopfzeile und Locator kommen aus dem Wavelog-Stationsprofil.
-      </p>
-      <img class="preview design card-a6<?= !empty($design_portrait) ? ' card-a6-portrait' : '' ?>" src="<?= $h($basePath) ?>/design/<?= $h($station['id']) ?>" alt="Aktuelles Kartendesign">
-      <form method="post" action="<?= $h($basePath) ?>/design" enctype="multipart/form-data" class="row" style="margin-top:0.8rem">
-        <?= $csrfField ?? '' ?>
-        <input type="hidden" name="station_id" value="<?= $h($station['id']) ?>">
-        <input type="hidden" name="return_to" value="kartendesign">
-        <label>Neues Design
-          <input type="file" name="design" accept="image/png,image/jpeg,image/webp" required>
-        </label>
-        <button type="submit">Design ersetzen</button>
-      </form>
+      <h2>Stationsprofile</h2>
+      <p class="muted">Keine Stationsprofile aus Wavelog geladen.</p>
+      <p>Stationsprofile und die Standardkarte je Station lädt qsl-mail mit dem eigenen Wavelog-API-Token. Erst unter <a href="<?= $h($basePath) ?>/konto">Konto</a> den Token hinterlegen, dann erscheinen hier die eigenen Stationen mit ihrer Karte.</p>
     </section>
     <?php endif; ?>
-    <?php else: ?>
+
     <section class="panel card">
-      <h2>Kartendesign</h2>
-      <p class="muted">Keine Stationsprofile aus Wavelog geladen.</p>
-      <?php if (!empty($token_missing)): ?>
-      <p>Stationsprofile und die Standardkarte je Station lädt qsl-mail mit dem eigenen Wavelog-API-Token. Erst unter <a href="<?= $h($basePath) ?>/konto">Konto</a> den Token hinterlegen, dann erscheinen hier die eigenen Stationen mit ihrer Karte.</p>
+      <h2>Verfügbare Kartendesigns<?= $station ? ' für ' . $h($station['callsign'] ?? '') : '' ?></h2>
+      <p class="muted">
+        Vor jedem Versandlauf wird auf der Übersicht genau eines dieser Designs gewählt und bestätigt; es gilt für alle Karten des Laufs.
+        Format: DIN A6, 148 × 105 mm quer (105 × 148 mm hoch möglich). Uploads werden auf das A6-Seitenverhältnis geprüft und auf 150 dpi skaliert.
+        Rückseite und Textfelder (Rufzeichen, Datum, Band, Mode, RST, PSE/TNX, Kommentar, QTH und Locator aus dem Wavelog-Stationsprofil) werden wie bisher eingedruckt.
+      </p>
+      <?php if ($designs === []): ?>
+      <p>Noch keine Kartendesigns verfügbar. Unten ein eigenes Design hochladen<?= $isAdmin ? ' oder eine Blanko-Karte für alle Benutzer bereitstellen' : '' ?>.</p>
+      <?php else: ?>
+      <div class="design-grid">
+        <?php foreach ($designs as $design): ?>
+        <?php
+          $kind = (string) $design['kind'];
+          $isPreselected = $preselected !== '' && $preselected === (string) $design['key'];
+          $canManage = $kind === 'own' || ($kind === 'blank' && $isAdmin);
+          $designStationCall = $design['station_id'] !== null && $kind === 'own' ? ($stationCalls[(int) $design['station_id']] ?? '') : '';
+        ?>
+        <article class="design-item design-<?= $h($kind) ?><?= $isPreselected ? ' is-preselected' : '' ?>" data-design-key="<?= $h($design['key']) ?>">
+          <img class="preview design card-a6<?= !empty($design['portrait']) ? ' card-a6-portrait' : '' ?>" src="<?= $h($design['image_url']) ?>" alt="Kartendesign <?= $h($design['name']) ?>" loading="lazy">
+          <div class="design-meta">
+            <strong class="design-name"><?= $h($design['name']) ?></strong>
+            <span class="design-kind"><?= $h($kindLabels[$kind] ?? $kind) ?></span>
+            <?php if ($designStationCall !== ''): ?><span class="muted">bisher für <?= $h($designStationCall) ?></span><?php endif; ?>
+            <?php if ($isPreselected): ?><span class="filter-badge">Zuletzt für <?= $h($station['callsign'] ?? 'diese Station') ?> genutzt</span><?php endif; ?>
+          </div>
+          <?php if ($canManage && $design['design_id'] !== null): ?>
+          <div class="design-actions">
+            <form method="post" action="<?= $h($basePath) ?>/kartendesign/umbenennen" class="design-rename">
+              <?= $csrfField ?? '' ?>
+              <input type="hidden" name="station_id" value="<?= $h($stationIdValue) ?>">
+              <input type="hidden" name="design_id" value="<?= $h($design['design_id']) ?>">
+              <input type="text" class="text-input" name="name" value="<?= $h($design['name']) ?>" maxlength="80" required aria-label="Neuer Name für <?= $h($design['name']) ?>">
+              <button type="submit" class="secondary">Umbenennen</button>
+            </form>
+            <form method="post" action="<?= $h($basePath) ?>/kartendesign/entfernen" onsubmit="return confirm(<?= $h(json_encode('Kartendesign „' . $design['name'] . '“ entfernen? Bereits versendete Karten bleiben im Protokoll nachvollziehbar.', JSON_UNESCAPED_UNICODE)) ?>)">
+              <?= $csrfField ?? '' ?>
+              <input type="hidden" name="station_id" value="<?= $h($stationIdValue) ?>">
+              <input type="hidden" name="design_id" value="<?= $h($design['design_id']) ?>">
+              <button type="submit" class="danger">Entfernen</button>
+            </form>
+          </div>
+          <?php endif; ?>
+        </article>
+        <?php endforeach; ?>
+      </div>
       <?php endif; ?>
+    </section>
+
+    <section class="panel card">
+      <h2>Eigenes Design hochladen</h2>
+      <p class="muted">Eigene Designs sieht nur dieses Konto. Vorhandene Designs bleiben erhalten; jeder Upload kommt als weiteres Design dazu.</p>
+      <form method="post" action="<?= $h($basePath) ?>/kartendesign/hochladen" enctype="multipart/form-data" class="row design-upload">
+        <?= $csrfField ?? '' ?>
+        <input type="hidden" name="scope" value="own">
+        <input type="hidden" name="station_id" value="<?= $h($stationIdValue) ?>">
+        <label>Name
+          <input type="text" class="text-input" name="name" maxlength="80" placeholder="z. B. Sommer-Contest">
+        </label>
+        <label>Bilddatei (DIN A6)
+          <input type="file" name="design" accept="image/png,image/jpeg,image/webp" required>
+        </label>
+        <button type="submit">Eigenes Design hochladen</button>
+      </form>
+    </section>
+
+    <?php if ($isAdmin): ?>
+    <section class="panel card">
+      <h2>Blanko-Karte für alle Benutzer bereitstellen</h2>
+      <p class="muted">Nur für Administratoren. Blanko-Karten stehen allen Benutzern zur Auswahl; Umbenennen und Entfernen geht oben an der jeweiligen Karte. Entfernen ist nur möglich, solange kein laufender Versand die Karte nutzt.</p>
+      <form method="post" action="<?= $h($basePath) ?>/kartendesign/hochladen" enctype="multipart/form-data" class="row design-upload">
+        <?= $csrfField ?? '' ?>
+        <input type="hidden" name="scope" value="blank">
+        <input type="hidden" name="station_id" value="<?= $h($stationIdValue) ?>">
+        <label>Name
+          <input type="text" class="text-input" name="name" maxlength="80" placeholder="z. B. Blanko Leuchtturm">
+        </label>
+        <label>Bilddatei (DIN A6)
+          <input type="file" name="design" accept="image/png,image/jpeg,image/webp" required>
+        </label>
+        <button type="submit">Blanko-Karte hochladen</button>
+      </form>
     </section>
     <?php endif; ?>
   </main>
