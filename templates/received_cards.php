@@ -10,6 +10,7 @@ $totalCardsCount = (int) ($total_cards_count ?? count($cards));
 $openCount = (int) ($open_count ?? 0);
 $hideUploaded = !empty($hide_wavelog_uploaded);
 $hiddenUploadedCount = (int) ($hidden_uploaded_count ?? 0);
+require __DIR__ . '/_help.php';
 $currentPerPage = (int) ($per_page ?? 20);
 $pageSizes = is_array($allowed_page_sizes ?? null) ? $allowed_page_sizes : [10, 20, 50, 100];
 $curPage = (int) ($page ?? 1);
@@ -52,6 +53,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
   <main>
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
+    <?php qsl_page_help('received'); ?>
 
     <section class="panel card">
       <h2>Erhaltene QSL-Karten</h2>
@@ -65,10 +67,10 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
         <input type="hidden" name="filter_submitted" value="1">
         <label class="inline-check filter-toggle">
           <input type="checkbox" name="hide_wavelog_uploaded" value="1"<?= $hideUploaded ? ' checked' : '' ?> onchange="this.form.submit()">
-          Bereits in Wavelog hochgeladene Karten ausblenden
+          Bereits in Wavelog hochgeladene Karten ausblenden <?= qsl_help_tip('hide_uploaded') ?>
         </label>
         <label class="inline-select">
-          Zeilen pro Seite
+          Zeilen pro Seite <?= qsl_help_tip('per_page') ?>
           <select name="per_page" onchange="this.form.submit()">
             <?php foreach ($pageSizes as $size): ?>
             <option value="<?= (int) $size ?>"<?= $currentPerPage === (int) $size ? ' selected' : '' ?>><?= (int) $size ?></option>
@@ -162,7 +164,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
                 <td>
                   <label class="inline-check">
                     <input type="checkbox" class="wavelog-uploaded-checkbox" data-token="<?= $h($token) ?>" name="wavelog_uploaded_single[<?= $h($token) ?>]" value="1"<?= $isUploaded ? ' checked' : '' ?>>
-                    In Wavelog hochgeladen
+                    In Wavelog hochgeladen <?= qsl_help_tip('wavelog_uploaded') ?>
                   </label>
                   <div class="save-state muted" aria-live="polite"></div>
                 </td>

@@ -7,6 +7,7 @@ $isPortrait = !empty($design_portrait);
 $cardClass = 'preview card-a6' . ($isPortrait ? ' card-a6-portrait' : '');
 $formatLabel = $isPortrait ? 'DIN A6 Hochformat (105 × 148 mm)' : 'DIN A6 Querformat (148 × 105 mm)';
 $design = is_array($design ?? null) ? $design : null;
+require __DIR__ . '/_help.php';
 $cardUrl = $basePath . '/vorschau/' . (int) ($qso['id'] ?? 0) . '/karte?station_id=' . (int) ($station['id'] ?? 0)
     . ($design !== null ? '&design=' . rawurlencode((string) $design['key']) : '');
 ?>
@@ -33,6 +34,7 @@ $cardUrl = $basePath . '/vorschau/' . (int) ($qso['id'] ?? 0) . '/karte?station_
     </div>
   </header>
   <main class="preview-page">
+    <?php qsl_page_help('preview'); ?>
     <section class="panel card">
       <h2>Karte für <?= $h($fields['to_radio'] ?? '') ?></h2>
       <?php if (($fields['first_name'] ?? '') !== '' || ($fields['last_name'] ?? '') !== ''): ?>

@@ -10,6 +10,7 @@ $preselected = isset($preselected_design) ? (string) $preselected_design : '';
 $isAdmin = !empty($is_admin);
 $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'] : '';
 $stationIdValue = !empty($station['id']) ? (int) $station['id'] : 0;
+require __DIR__ . '/_help.php';
 $kindLabels = [
     'own' => 'Eigenes Design',
     'blank' => 'Blanko-Karte (für alle Benutzer)',
@@ -46,11 +47,12 @@ foreach ($stations as $item) {
   <main>
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
+    <?php qsl_page_help('design'); ?>
 
     <?php if (!empty($stations)): ?>
     <section class="panel card">
       <form method="get" action="<?= $h($basePath) ?>/kartendesign" class="row">
-        <label>Stationsprofil
+        <label>Stationsprofil <?= qsl_help_tip('station') ?>
           <select name="station_id" onchange="this.form.submit()">
             <?php foreach ($stations as $item): ?>
             <option value="<?= $h($item['id']) ?>" <?= ($station && (int) $item['id'] === (int) $station['id']) ? 'selected' : '' ?>>
@@ -130,7 +132,7 @@ foreach ($stations as $item) {
         <label>Name
           <input type="text" class="text-input" name="name" maxlength="80" placeholder="z. B. Sommer-Contest">
         </label>
-        <label>Bilddatei (DIN A6)
+        <label>Bilddatei (DIN A6) <?= qsl_help_tip('design_upload') ?>
           <input type="file" name="design" accept="image/png,image/jpeg,image/webp" required>
         </label>
         <button type="submit">Eigenes Design hochladen</button>
@@ -148,7 +150,7 @@ foreach ($stations as $item) {
         <label>Name
           <input type="text" class="text-input" name="name" maxlength="80" placeholder="z. B. Blanko Leuchtturm">
         </label>
-        <label>Bilddatei (DIN A6)
+        <label>Bilddatei (DIN A6) <?= qsl_help_tip('blank_upload') ?>
           <input type="file" name="design" accept="image/png,image/jpeg,image/webp" required>
         </label>
         <button type="submit">Blanko-Karte hochladen</button>

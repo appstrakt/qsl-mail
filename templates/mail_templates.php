@@ -13,6 +13,7 @@ $sampleVariables = is_array($sample_variables ?? null) ? $sample_variables : [];
 $sampleAttachment = (string) ($sample_attachment ?? 'qsl-DO4XY-DL1SEP.png');
 $previewCardUrl = (string) ($preview_card_url ?? ($basePath . '/design/0'));
 $preview = is_array($preview ?? null) ? $preview : ['subject' => '', 'text' => '', 'html' => null, 'uses_inline_card' => false];
+require __DIR__ . '/_help.php';
 
 $groups = [];
 foreach ($variables as $item) {
@@ -45,6 +46,7 @@ foreach ($variables as $item) {
   <main>
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
+    <?php qsl_page_help('templates'); ?>
 
     <div class="template-layout">
       <aside class="panel card template-sidebar">
@@ -92,7 +94,7 @@ foreach ($variables as $item) {
 
             <div class="var-panel">
               <div class="var-panel-head">
-                <strong>Verfügbare Variablen</strong>
+                <strong>Verfügbare Variablen</strong> <?= qsl_help_tip('template_vars') ?>
                 <span class="muted">Anklicken, um den Platzhalter an der Cursorposition einzufügen.</span>
               </div>
               <?php foreach ($groups as $groupName => $items): ?>
@@ -119,7 +121,7 @@ foreach ($variables as $item) {
 
             <label class="inline-check" style="margin-bottom:1rem;">
               <input type="checkbox" name="is_default" value="1"<?= !empty($editing['is_default']) ? ' checked' : '' ?>>
-              Als Standard-Vorlage für neue Versandläufe festlegen
+              Als Standard-Vorlage für neue Versandläufe festlegen <?= qsl_help_tip('template_default') ?>
             </label>
 
             <div class="row actions">

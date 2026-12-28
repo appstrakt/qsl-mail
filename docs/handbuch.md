@@ -1,0 +1,91 @@
+# Handbuch QSL-Mail
+
+Dieses Handbuch beschreibt die Abläufe. Die Hilfe auf jeder Seite erklärt die Bedienelemente genau dieser Seite. Fragezeichen an einzelnen Feldern zeigen einen kurzen Hinweis.
+
+Es enthält keine Zugangsdaten, Token oder Passwörter.
+
+## Einrichtung der Anmeldung
+
+Der Anmeldemodus steht in der Konfiguration unter `[auth]` `mode`.
+
+- `off`: Die Betreiberseiten sind ohne Anmeldung erreichbar. Der Abruf läuft mit dem in der Konfiguration hinterlegten Wavelog-Token.
+- `local`: Eigene Benutzer melden sich mit Benutzername und Passwort an.
+- `wavelog`: Wavelog-Konten melden sich mit dem Rufzeichen an.
+
+In den Modi `local` und `wavelog` sind die Betreiberseiten geschützt. Bestätigungslinks der Gegenstationen, das Kartenbild und hochgeladene Karten bleiben ohne Anmeldung erreichbar.
+
+Eine Sitzung gilt 12 Stunden. Nach 5 Fehlversuchen für einen Namen oder 50 insgesamt innerhalb von 15 Minuten ist die Anmeldung vorübergehend gesperrt.
+
+## Erster Administrator
+
+Im Modus `local` legt man den ersten Administrator vor dem Einschalten auf dem Server an:
+
+```bash
+php bin/benutzer.php admin-anlegen <name>
+```
+
+Das Passwort wird verdeckt abgefragt. Danach `mode = "local"` setzen.
+
+Dieser erste Administrator übernimmt die bisherigen Daten und kann ohne eigenen Token mit dem Konfigurationstoken weiterarbeiten, bis unter **Konto** ein eigener Token hinterlegt ist. Weitere Benutzer legt ein Administrator unter **Benutzer** an.
+
+Im Modus `wavelog` ist Administrator das Wavelog-Konto, dem der in der Konfiguration eingetragene Token gehört. Alle anderen angemeldeten Wavelog-Konten sind Betreiber. Konten werden in Wavelog verwaltet. Die Seite **Benutzer** zeigt nur, wer sich angemeldet hat.
+
+Ausgesperrt im Modus `local`: `php bin/benutzer.php passwort-setzen <name>` setzt ein neues Passwort und beendet die Sitzungen dieses Benutzers.
+
+## Eigener Wavelog-Token und nötige Rechte
+
+Unter **Konto** hinterlegt jedes Konto seinen persönlichen Wavelog-API-v2-Token. qsl-mail prüft ihn bei Wavelog, speichert ihn verschlüsselt und zeigt ihn danach nicht mehr an, nur die letzten vier Zeichen.
+
+Ohne die Rechte `station:read`, `qso:read` und `qso:write` wird der Token nicht gespeichert. Empfohlen sind zusätzlich `lookup:read` (Namenssuche über Wavelog) und `confirmation:read` (schnellere Ermittlung elektronischer Bestätigungen). Fehlen nur diese beiden, wird der Token trotzdem gespeichert und die Einschränkung genannt.
+
+Im Modus `wavelog` muss der Token zum angemeldeten Wavelog-Konto gehören. Ohne Token zeigt qsl-mail dem Konto keine QSOs. Mit **Verbindung prüfen** lässt sich ein hinterlegter Token testen.
+
+Im Modus `wavelog` dient der persönliche Token bei der ersten Anmeldung, bei vergessenem Passwort oder bei einer Sperre statt des Passworts. Danach legt man unter **Konto** ein eigenes Passwort fest.
+
+## Versand
+
+Auf der **Übersicht** das Stationsprofil wählen. Die Liste zeigt die QSOs dieser Station. Eine Adresse kommt aus dem QSO, sonst von QRZ und danach von HamQTH. Nur Zeilen mit E-Mail lassen sich zum Versand auswählen.
+
+PSE QSL, TNX QSL und der Kommentar werden beim Ändern gespeichert und auf die Karte gedruckt. Die **Vorschau** zeigt die Karte des einzelnen QSOs.
+
+Vor dem Senden genau ein Kartendesign wählen und die Bestätigung anhaken. Ohne beides wird nichts versendet. Die Wahl gilt für alle Karten dieses Laufs. Optional eine E-Mail-Vorlage wählen.
+
+Nach erfolgreichem Versand setzt qsl-mail in Wavelog den Papier-QSL-Status. Bei nur PSE QSL ohne TNX QSL wird der Status auf angefordert gesetzt, sonst als per E-Mail gesendet mit dem heutigen Datum.
+
+Der Filter „Als gesendet markierte Papier-QSLs ausblenden“ ist standardmäßig aus. Der Filter für elektronisch bestätigte QSOs (LoTW, eQSL, Club Log, QRZ) ist ebenfalls standardmäßig aus. Beide Einstellungen merkt sich das Konto.
+
+## Bestätigung
+
+Die E-Mail enthält einen Bestätigungslink. Die Gegenstation sieht dort die versendete Karte, kann den Empfang bestätigen und optional die eigene Karte als Bild hochladen. Die Seite lässt sich in mehreren Sprachen anzeigen.
+
+Nach der Bestätigung setzt qsl-mail in Wavelog den Empfang der Papier-QSL. Hochgeladene Gegenkarten bleiben in qsl-mail. Den Stand zeigt die Übersicht in den Spalten Bestätigung und Upload.
+
+## Erhaltene Karten
+
+Unter **Erhaltene Karten** liegen die Bilder, die Gegenstationen hochgeladen haben. Man kann sie ansehen, einzeln oder gesammelt herunterladen und in Wavelog von Hand einfügen. qsl-mail lädt diese Bilder nicht selbst nach Wavelog.
+
+„In Wavelog hochgeladen“ merkt den eigenen Arbeitsstand. Der Filter „Bereits in Wavelog hochgeladene Karten ausblenden“ ist standardmäßig an.
+
+## Designs und Blanko-Karten
+
+**Kartendesign** zeigt eigene Designs, Blanko-Karten und die Standardkarte der gewählten Station. Die Standardkarte entsteht aus dem eigenen Wavelog-Stationsprofil, sobald ein Token da ist.
+
+Eigene Designs kann jedes Konto hochladen, umbenennen und entfernen. Sie sieht nur dieses Konto. Blanko-Karten stellt ein Administrator für alle bereit. Entfernen geht nur, solange kein laufender Versand die Karte nutzt.
+
+Uploads sind PNG, JPEG oder WebP und müssen ungefähr DIN A6 sein, quer 148 × 105 mm oder hoch 105 × 148 mm. Sie werden auf 150 dpi skaliert.
+
+## Kartendesigner
+
+Auf der Kartendesign-Seite öffnet **Layout bearbeiten** den Designer. Felder und freie Texte setzt man auf die Karte. Schrift, Größe, Farbe, Fett, Ausrichtung und Breite gelten für das gewählte Element.
+
+Ein echtes QSO der Station dient als Vorschau. Speichern gilt für dieses Design. Bei einer Blanko-Karte speichert jedes Konto sein eigenes Layout; die Blanko-Datei bleibt unverändert. Ohne gespeichertes Layout bleibt die bisherige Beschriftung. **Bisherige Beschriftung wiederherstellen** löscht das Layout.
+
+## E-Mail-Vorlagen
+
+Unter **E-Mail-Vorlagen** legt man Name, Betreff und Text fest. Platzhalter wie `{{rufzeichen}}` oder `{{bestaetigungslink}}` werden beim Versand ersetzt. Die Karte hängt immer als PNG an. `{{qsl_karte}}` bettet sie zusätzlich in die Nachricht ein.
+
+Eine Vorlage kann als Standard für neue Versandläufe gelten. Die letzte Vorlage lässt sich nicht löschen. Welche Vorlage ein Lauf nutzt, wählt man auf der Übersicht.
+
+## Protokoll
+
+Das **Protokoll** listet verschickte Karten, eingegangene Antworten und Bestätigungen in Wavelog, neueste zuerst, Zeiten in UTC. Man kann nach diesen Ereignissen filtern. Ein Versandeintrag nennt das verwendete Design und den Versandlauf.

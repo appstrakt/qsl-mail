@@ -13,6 +13,7 @@ $counts = is_array($counts ?? null) ? $counts : [
     \QslMail\Store::EVENT_REPLY_RECEIVED => 0,
     \QslMail\Store::EVENT_WAVELOG_CONFIRMED => 0,
 ];
+require __DIR__ . '/_help.php';
 $currentPerPage = (int) ($per_page ?? 20);
 $pageSizes = is_array($allowed_page_sizes ?? null) ? $allowed_page_sizes : [10, 20, 50, 100];
 $curPage = (int) ($page ?? 1);
@@ -56,6 +57,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventF
     </div>
   </header>
   <main>
+    <?php qsl_page_help('protocol'); ?>
     <section class="panel card">
       <h2>Protokoll</h2>
       <p class="muted">
@@ -66,7 +68,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventF
         <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
         <?php endif; ?>
         <label class="inline-select log-filter-select">
-          Ereignis
+          Ereignis <?= qsl_help_tip('protocol_event') ?>
           <select name="event" onchange="this.form.submit()">
             <option value=""<?= $eventFilter === '' ? ' selected' : '' ?>>Alle Ereignisse (<?= (int) ($counts['total'] ?? 0) ?>)</option>
             <option value="<?= $h(\QslMail\Store::EVENT_CARD_SENT) ?>"<?= $eventFilter === \QslMail\Store::EVENT_CARD_SENT ? ' selected' : '' ?>>Karte verschickt (<?= (int) ($counts[\QslMail\Store::EVENT_CARD_SENT] ?? 0) ?>)</option>
@@ -75,7 +77,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventF
           </select>
         </label>
         <label class="inline-select">
-          Zeilen pro Seite
+          Zeilen pro Seite <?= qsl_help_tip('per_page') ?>
           <select name="per_page" onchange="this.form.submit()">
             <?php foreach ($pageSizes as $size): ?>
             <option value="<?= (int) $size ?>"<?= $currentPerPage === (int) $size ? ' selected' : '' ?>><?= (int) $size ?></option>

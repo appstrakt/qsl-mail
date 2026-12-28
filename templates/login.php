@@ -3,6 +3,7 @@ declare(strict_types=1);
 $h = static fn(mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 $basePath = (string) ($basePath ?? '');
 $assetBase = (string) ($assetBase ?? '');
+require __DIR__ . '/_help.php';
 ?>
 <!DOCTYPE html>
 <html lang="de">
@@ -29,6 +30,7 @@ $assetBase = (string) ($assetBase ?? '');
     <div class="auth-page">
       <?php if (!empty($error)): ?><div class="banner error" role="alert"><?= $h($error) ?></div><?php endif; ?>
       <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
+      <?php qsl_page_help('login', false); ?>
       <section class="panel card">
         <h2>Anmelden</h2>
 <?php if (empty($login_available)): ?>
@@ -48,7 +50,7 @@ $assetBase = (string) ($assetBase ?? '');
           <label><?= $wavelogLogin ? 'Rufzeichen (Wavelog-Konto)' : 'Benutzername' ?>
             <input type="text" name="username" class="text-input" value="<?= $h($username ?? '') ?>" autocomplete="username" autocapitalize="<?= $wavelogLogin ? 'characters' : 'none' ?>" spellcheck="false" maxlength="64" required autofocus>
           </label>
-          <label><?= $wavelogLogin ? 'Passwort oder Wavelog-API-Token' : 'Passwort' ?>
+          <label><?= $wavelogLogin ? 'Passwort oder Wavelog-API-Token' : 'Passwort' ?><?php if ($wavelogLogin): ?> <?= qsl_help_tip('login_secret') ?><?php endif; ?>
             <input type="password" name="password" class="text-input" autocomplete="current-password" maxlength="1024"<?= $wavelogLogin ? ' placeholder="Passwort oder wl2_…"' : '' ?> required>
           </label>
           <div class="row actions">

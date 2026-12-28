@@ -2452,7 +2452,7 @@ $extractTopNav = static function (string $html): array {
     preg_match_all('/<a\b[^>]*>(.*?)<\/a>/s', $navMatch[1], $linkMatches);
     return array_map(static fn(string $label): string => trim(strip_tags($label)), $linkMatches[1] ?? []);
 };
-$expectedNavOrder = ['Übersicht', 'Erhaltene Karten', 'E-Mail-Vorlagen', 'Kartendesign', 'Protokoll'];
+$expectedNavOrder = ['Übersicht', 'Erhaltene Karten', 'E-Mail-Vorlagen', 'Kartendesign', 'Protokoll', 'Handbuch'];
 $protocolNavPage = $pageReloadedApp->handle('GET', '/protokoll', ['station_id' => '1']);
 check(
     $protocolNavPage->status === 200
@@ -2462,7 +2462,7 @@ check(
     && $extractTopNav($templatesNavPage->body) === $expectedNavOrder
     && $extractTopNav($designPage->body) === $expectedNavOrder
     && $extractTopNav($protocolNavPage->body) === $expectedNavOrder,
-    'Top-Navigation zeigt auf allen fünf Betreiberseiten die Reihenfolge Übersicht, Erhaltene Karten, E-Mail-Vorlagen, Kartendesign, Protokoll'
+    'Top-Navigation zeigt auf den Betreiberseiten die Reihenfolge Übersicht, Erhaltene Karten, E-Mail-Vorlagen, Kartendesign, Protokoll, Handbuch'
 );
 
 $navDropdownState = static function (string $html): ?array {
@@ -2508,6 +2508,7 @@ $expectedNavHrefs = [
     '/vorlagen?station_id=1',
     '/kartendesign?station_id=1',
     '/protokoll?station_id=1',
+    '/handbuch?station_id=1',
 ];
 $navDropdownOk = true;
 foreach ($navPagesByLabel as $navLabel => $navPage) {
@@ -2517,7 +2518,7 @@ foreach ($navPagesByLabel as $navLabel => $navPage) {
         || $state['current'] !== $navLabel
         || $state['active'] !== [$navLabel]
         || $state['hrefs'] !== $expectedNavHrefs
-        || $state['dividers'] !== 4
+        || $state['dividers'] !== 5
         || $state['aria_current'] !== 1
         || !str_contains($navPage->body, "querySelectorAll('details[data-nav-menu]')")
     ) {
@@ -2526,7 +2527,7 @@ foreach ($navPagesByLabel as $navLabel => $navPage) {
 }
 check(
     $navDropdownOk,
-    'Hauptnavigation ist auf allen fünf Betreiberseiten ein Wavelog-Navbar-Dropdown, dessen Schalter die aktuelle Seite zeigt und genau diese markiert'
+    'Hauptnavigation ist auf den Betreiberseiten ein Wavelog-Navbar-Dropdown, dessen Schalter die aktuelle Seite zeigt und genau diese markiert'
 );
 $cssRule = static function (string $css, string $selector): string {
     return preg_match('/(?:^|\n)' . preg_quote($selector, '/') . '\s*\{([^}]*)\}/', $css, $ruleMatch) ? $ruleMatch[1] : '';
@@ -2543,7 +2544,7 @@ check(
 check(
     str_contains($navIconCss, 'width: 0.78rem;')
     && str_contains($navIconCss, 'height: 0.78rem;')
-    && substr_count($opStill50->body, '<svg class="nav-icon" width="12" height="12" viewBox="0 0 16 16"') === 5,
+    && substr_count($opStill50->body, '<svg class="nav-icon" width="12" height="12" viewBox="0 0 16 16"') === 6,
     'Menü-Icons sind wie im Wavelog-Header etwa 12,5 px groß, auch ohne Stylesheet höchstens 12 px'
 );
 check(
@@ -2756,6 +2757,7 @@ $subRootNavPages = [
     'E-Mail-Vorlagen' => '/qsl-mail/vorlagen',
     'Kartendesign' => '/qsl-mail/kartendesign',
     'Protokoll' => '/qsl-mail/protokoll',
+    'Handbuch' => '/qsl-mail/handbuch',
 ];
 $subRootExpectedHrefs = array_map(static fn(string $path): string => $path . '?station_id=1', array_values($subRootNavPages));
 $subRootNavOk = true;
@@ -3141,7 +3143,7 @@ $authApp->auth = new Auth($authApp->store, Auth::MODE_LOCAL, static function () 
 $sentBefore = count($authEnv->sent);
 
 $protectedGets = [
-    '/', '/index.php', '/erhaltene-karten', '/vorlagen', '/kartendesign', '/kartendesigner', '/protokoll', '/design/1', '/kartendesign/bild',
+    '/', '/index.php', '/erhaltene-karten', '/vorlagen', '/kartendesign', '/kartendesigner', '/protokoll', '/handbuch', '/design/1', '/kartendesign/bild',
     '/vorschau/42', '/vorschau/42/karte', '/bestaetigen/vorschau', '/bestaetigen/vorschau/karte',
     '/benutzer', '/konto', '/gibt-es-nicht',
 ];
@@ -4959,6 +4961,74 @@ foreach ($brandPages as $brandPage) {
         && str_contains($brandPage->body, '© 2026 Appstrakt');
 }
 check($brandOk, 'Anmeldung, Konto, Benutzer, Protokoll und Bestätigungsvorschau zeigen QSL-Mail-Logo im Header und AppStrakt im Footer');
+
+$helpPages = [
+    'Übersicht' => $cardGet('neu', '/', ['station_id' => '15']),
+    'Erhaltene Karten' => $cardGet('neu', '/erhaltene-karten', ['station_id' => '15']),
+    'E-Mail-Vorlagen' => $cardGet('neu', '/vorlagen', ['station_id' => '15']),
+    'Kartendesign' => $cardGet('neu', '/kartendesign', ['station_id' => '15']),
+    'Kartendesigner' => $cardGet('neu', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']),
+    'Protokoll' => $cardGet('neu', '/protokoll', ['station_id' => '15']),
+    'Konto' => $cardGet('neu', '/konto'),
+    'Benutzer' => $cardGet('thomas', '/benutzer'),
+    'Anmeldung' => $cardApp->handle('GET', '/anmelden'),
+    'Vorschau' => $cardGet('neu', '/vorschau/501', ['station_id' => '15']),
+    'Bestätigung' => $cardApp->handle('GET', '/bestaetigen/' . $blankToken),
+    'Handbuch' => $cardGet('neu', '/handbuch', ['station_id' => '15']),
+];
+$helpMissing = [];
+foreach ($helpPages as $helpLabel => $helpPage) {
+    if (
+        $helpPage->status !== 200
+        || !str_contains($helpPage->body, 'Hilfe zu dieser Seite')
+        || !str_contains($helpPage->body, 'class="page-help')
+        || !str_contains($helpPage->body, 'data-help-page=')
+    ) {
+        $helpMissing[] = $helpLabel;
+    }
+}
+check($helpMissing === [], 'Jede Seite hat eine Hilfe zu genau dieser Seite' . ($helpMissing !== [] ? ': ' . implode(', ', $helpMissing) : ''));
+
+$helpOverview = $helpPages['Übersicht']->body;
+check(
+    str_contains($helpOverview, 'class="help-tip"')
+    && str_contains($helpOverview, 'aria-expanded="false"')
+    && str_contains($helpOverview, 'role="tooltip"')
+    && str_contains($helpOverview, 'Als gesendet markierte Papier-QSLs ausblenden')
+    && str_contains($helpPages['Kartendesigner']->body, 'designer_width') === false
+    && str_contains($helpPages['Kartendesigner']->body, 'Breite (% der Karte)')
+    && str_contains($helpPages['Konto']->body, 'station:read')
+    && str_contains($helpPages['Benutzer']->body, 'Rolle')
+    && str_contains($helpPages['Bestätigung']->body, 'Diese Seite gehört zum Link aus der QSL-E-Mail.')
+    && !str_contains($helpPages['Bestätigung']->body, 'Handbuch mit allen Abläufen')
+    && !str_contains($helpPages['Bestätigung']->body, 'Benutzerverwaltung'),
+    'Kontexthilfe ist an den Bedienelementen erreichbar, die Bestätigungsseite erklärt nur den Empfängerweg'
+);
+
+$handbookPage = $helpPages['Handbuch'];
+$handbookMd = (string) file_get_contents(QSLMAIL_ROOT . '/docs/handbuch.md');
+$handbookNeedles = [
+    'Einrichtung der Anmeldung',
+    'Erster Administrator',
+    'Eigener Wavelog-Token und nötige Rechte',
+    'Versand',
+    'Bestätigung',
+    'Erhaltene Karten',
+    'Designs und Blanko-Karten',
+    'Kartendesigner',
+    'E-Mail-Vorlagen',
+    'Protokoll',
+];
+$handbookOk = $handbookPage->status === 200
+    && str_contains($handbookPage->body, 'href="/handbuch?station_id=15"')
+    && str_contains($cardGet('neu', '/', ['station_id' => '15'])->body, 'href="/handbuch?station_id=15"');
+foreach ($handbookNeedles as $needle) {
+    $handbookOk = $handbookOk && str_contains($handbookPage->body, $needle) && str_contains($handbookMd, $needle);
+}
+$handbookOk = $handbookOk
+    && str_contains($handbookMd, 'standardmäßig aus')
+    && !preg_match('/wl2_[A-Za-z0-9]{8,}/', $handbookMd . $handbookPage->body . $helpOverview);
+check($handbookOk, 'Handbuch ist im Menü erreichbar und beschreibt die Abläufe ohne Token oder Passwörter');
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

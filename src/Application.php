@@ -212,6 +212,9 @@ final class Application
             if ($method === 'GET' && $path === '/protokoll') {
                 return $this->protocolPage($query);
             }
+            if ($method === 'GET' && $path === '/handbuch') {
+                return $this->handbookPage($query);
+            }
             if ($method === 'POST' && $path === '/senden') {
                 return $this->sendCards($post);
             }
@@ -1320,6 +1323,13 @@ final class Application
             'qsl_sent_via' => 'E',
             'qslsdate' => $today ?? date('Y-m-d'),
         ];
+    }
+
+    private function handbookPage(array $query): Response
+    {
+        return Response::html($this->render('handbook', [
+            'station_id' => (int) ($query['station_id'] ?? 0),
+        ]));
     }
 
     private function protocolPage(array $query): Response

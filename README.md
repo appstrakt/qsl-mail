@@ -160,6 +160,10 @@ Dieselben Scopes braucht jeder persönliche Token, den ein Konto unter **Konto**
 
 qsl-mail schickt jeden Token als `Authorization: Bearer …` und zusätzlich als `X-API-Key`, weil Apache unter Plesk den Header `Authorization` oft nicht an PHP weiterreicht. Leitet `wavelog_url` weiter (etwa von `http://` auf `https://`), folgt qsl-mail mit Token nur auf demselben Host; sonst `wavelog_url` auf die endgültige Adresse setzen. Lehnt Wavelog einen Token ab, stehen der Grund auf **Konto** und im Anmeldeprotokoll unter **Benutzer**, nie der Token selbst.
 
+## Hilfe
+
+Auf jeder Betreiberseite, der Anmeldung, der Vorschau und der Bestätigungsseite gibt es **Hilfe zu dieser Seite**. Fragezeichen an Filtern, Häkchen, Designwahl, Token, Layoutfeldern und Rollen zeigen einen kurzen Hinweis. Das **Handbuch** steht im Menü unter `/handbuch` und als Text in `docs/handbuch.md`.
+
 ## Tests
 
 ```bash

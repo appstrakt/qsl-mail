@@ -26,6 +26,11 @@ $navItems = [
         'path' => '/protokoll',
         'icon' => '<path d="M.5 2.5h2.5V5H.5zm4 .5h11v1.5h-11zM.5 6.75h2.5v2.5H.5zm4 .5h11v1.5h-11zM.5 11h2.5v2.5H.5zm4 .5h11V13h-11z"/>',
     ],
+    'handbook' => [
+        'label' => 'Handbuch',
+        'path' => '/handbuch',
+        'icon' => '<path fill-rule="evenodd" d="M2 2.5h5.2c.7 0 1.3.3 1.8.8.5-.5 1.1-.8 1.8-.8H16v10.2h-5c-.6 0-1.1.2-1.5.6L8 14.8l-1.5-1.5c-.4-.4-.9-.6-1.5-.6H2V2.5zm5.5 1.3v8.4c.3-.1.6-.2 1-.2h.2V4.6c-.3-.5-.8-.8-1.2-.8zm2.8.8V12c.4 0 .7.1 1 .2V3.8c-.4 0-.9.3-1 .8z"/>',
+    ],
 ];
 $navUser = isset($authUser) && $authUser instanceof \QslMail\AuthUser ? $authUser : null;
 if ($navUser !== null && $navUser->isAdmin()) {

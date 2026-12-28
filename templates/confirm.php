@@ -20,6 +20,7 @@ $cardUrl = isset($card_url) && is_string($card_url) && $card_url !== ''
 $formAction = isset($form_action) && is_string($form_action) && $form_action !== ''
     ? $form_action
     : ($basePath . '/bestaetigen/' . ($record['token'] ?? '') . '?lang=' . rawurlencode($lang));
+require __DIR__ . '/_help.php';
 $cardForHtml = !empty($record)
     ? str_replace('%s', '<strong>' . $h($record['callsign']) . '</strong>', $h($t['card_for']))
     : '';
@@ -97,6 +98,7 @@ $cardForHtml = !empty($record)
   <main class="confirm-card">
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
+    <?php qsl_page_help('confirm', false); ?>
 
     <?php if (!empty($record)): ?>
     <section class="panel card">

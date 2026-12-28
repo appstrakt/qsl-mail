@@ -15,6 +15,7 @@ $stationId = (int) ($station['id'] ?? 0);
 $navStationQuery = $stationId > 0 ? '?station_id=' . $stationId : '';
 $isPortrait = !empty($design_portrait);
 $designKey = (string) ($design['key'] ?? '');
+require __DIR__ . '/_help.php';
 $imageUrl = $design !== null
     ? $basePath . '/kartendesign/bild?design=' . rawurlencode($designKey) . ($stationId > 0 ? '&station_id=' . $stationId : '')
     : '';
@@ -63,6 +64,7 @@ $config = [
   <main class="designer-page">
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
+    <?php qsl_page_help('designer'); ?>
 
     <?php if ($design === null): ?>
     <section class="panel card">
@@ -73,7 +75,7 @@ $config = [
       <form method="get" action="<?= $h($basePath) ?>/kartendesigner" class="row">
         <input type="hidden" name="design" value="<?= $h($designKey) ?>">
         <?php if ($stationId > 0): ?><input type="hidden" name="station_id" value="<?= $h($stationId) ?>"><?php endif; ?>
-        <label>QSO für die Vorschau
+        <label>QSO für die Vorschau <?= qsl_help_tip('designer_qso') ?>
           <select name="qso_id" onchange="this.form.submit()">
             <?php if ($qsos === []): ?>
             <option value="">Kein QSO geladen</option>
@@ -115,7 +117,7 @@ $config = [
           <button type="button" class="designer-field" draggable="true" data-field="<?= $h($key) ?>"><?= $h($label) ?></button>
           <?php endforeach; ?>
         </div>
-        <label class="designer-custom">Freier Text
+        <label class="designer-custom">Freier Text <?= qsl_help_tip('designer_text') ?>
           <input type="text" id="custom-text" class="text-input" maxlength="200" placeholder="z. B. 73, vy 55">
         </label>
         <button type="button" id="add-text" class="secondary">Freien Text setzen</button>
@@ -136,27 +138,27 @@ $config = [
           <label id="prop-text-row" hidden>Text
             <input type="text" id="prop-text" class="text-input" maxlength="200">
           </label>
-          <label>Schrift
+          <label>Schrift <?= qsl_help_tip('designer_font') ?>
             <select id="prop-font">
               <?php foreach ($fonts as $fontKey => $fontLabel): ?>
               <option value="<?= $h($fontKey) ?>"><?= $h($fontLabel) ?></option>
               <?php endforeach; ?>
             </select>
           </label>
-          <label>Größe (pt)
+          <label>Größe (pt) <?= qsl_help_tip('designer_size') ?>
             <input type="number" id="prop-size" min="6" max="48" step="1" value="12">
           </label>
-          <label class="inline-check"><input type="checkbox" id="prop-bold"> Fett</label>
-          <label>Farbe
+          <label class="inline-check"><input type="checkbox" id="prop-bold"> Fett <?= qsl_help_tip('designer_bold') ?></label>
+          <label>Farbe <?= qsl_help_tip('designer_color') ?>
             <input type="color" id="prop-color" value="#0c1c5c">
           </label>
           <fieldset class="designer-align">
-            <legend>Ausrichtung</legend>
+            <legend>Ausrichtung <?= qsl_help_tip('designer_align') ?></legend>
             <label class="inline-check"><input type="radio" name="prop-align" value="left"> Links</label>
             <label class="inline-check"><input type="radio" name="prop-align" value="center"> Mitte</label>
             <label class="inline-check"><input type="radio" name="prop-align" value="right"> Rechts</label>
           </fieldset>
-          <label>Breite (% der Karte)
+          <label>Breite (% der Karte) <?= qsl_help_tip('designer_width') ?>
             <input type="number" id="prop-width" min="5" max="100" step="1" value="28">
           </label>
           <div class="designer-nudge" role="group" aria-label="Element verschieben">

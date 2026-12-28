@@ -5,6 +5,7 @@ $sources = ['qso' => 'QSO', 'qrz' => 'QRZ', 'hamqth' => 'HamQTH'];
 $basePath = (string) ($basePath ?? '');
 $assetBase = (string) ($assetBase ?? '');
 $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'] : '';
+require __DIR__ . '/_help.php';
 ?>
 <!DOCTYPE html>
 <html lang="de">
@@ -32,11 +33,12 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
   <main>
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
+    <?php qsl_page_help('overview'); ?>
 
     <?php if (!empty($stations)): ?>
     <section class="panel card">
       <form method="get" action="<?= $h($basePath) ?>/" class="row">
-        <label>Stationsprofil
+        <label>Stationsprofil <?= qsl_help_tip('station') ?>
           <select name="station_id" onchange="this.form.submit()">
             <?php foreach ($stations as $item): ?>
             <option value="<?= $h($item['id']) ?>" <?= ($station && (int) $item['id'] === (int) $station['id']) ? 'selected' : '' ?>>
@@ -62,18 +64,18 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
         <input type="hidden" name="filter_submitted" value="1">
         <label class="inline-check filter-toggle">
           <input type="checkbox" name="hide_paper_sent" value="1"<?= !empty($hide_paper_sent) ? ' checked' : '' ?> onchange="this.form.submit()">
-          Als gesendet markierte Papier-QSLs ausblenden
+          Als gesendet markierte Papier-QSLs ausblenden <?= qsl_help_tip('hide_paper_sent') ?>
         </label>
         <label class="inline-check filter-toggle">
           <input type="checkbox" name="hide_electronic" value="1"<?= !empty($hide_electronic) ? ' checked' : '' ?> onchange="this.form.submit()">
-          Bereits elektronisch bestätigte QSOs ausblenden (LoTW, eQSL, Club Log, QRZ)
+          Bereits elektronisch bestätigte QSOs ausblenden (LoTW, eQSL, Club Log, QRZ) <?= qsl_help_tip('hide_electronic') ?>
         </label>
         <?php
           $currentPerPage = (int) ($per_page ?? 20);
           $pageSizes = is_array($allowed_page_sizes ?? null) ? $allowed_page_sizes : [10, 20, 50, 100];
         ?>
         <label class="inline-select">
-          Zeilen pro Seite
+          Zeilen pro Seite <?= qsl_help_tip('per_page') ?>
           <select name="per_page" onchange="this.form.submit()">
             <?php foreach ($pageSizes as $size): ?>
             <option value="<?= (int) $size ?>"<?= $currentPerPage === (int) $size ? ' selected' : '' ?>><?= (int) $size ?></option>
@@ -106,8 +108,8 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
                 <th>Band</th>
                 <th>Mode</th>
                 <th>RST</th>
-                <th>PSE / TNX QSL</th>
-                <th>Kommentar</th>
+                <th>PSE / TNX QSL <?= qsl_help_tip('pse_tnx') ?></th>
+                <th>Kommentar <?= qsl_help_tip('comment') ?></th>
                 <th>E-Mail</th>
                 <th>Bestätigung</th>
                 <th>Upload</th>
@@ -242,7 +244,7 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
           $designGroups = ['own' => 'Eigene Designs', 'blank' => 'Blanko-Karten', 'standard' => 'Standard'];
         ?>
         <fieldset class="design-choice" id="send-design-choice">
-          <legend>Kartendesign für diesen Versandlauf</legend>
+          <legend>Kartendesign für diesen Versandlauf <?= qsl_help_tip('design') ?></legend>
           <div class="design-choice-body">
             <img class="preview design-thumb card-a6" id="send-design-thumb" src="<?= $h($preselectedChoice['image_url'] ?? '') ?>" alt="Gewähltes Kartendesign"<?= $preselectedChoice === null ? ' hidden' : '' ?>>
             <div class="design-choice-fields">
@@ -266,6 +268,7 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
                 <span id="send-design-confirm-text"><?= $preselectedChoice !== null
                     ? 'Design „' . $h($preselectedChoice['name']) . '“ für alle Karten dieses Versands verwenden'
                     : 'Erst ein Design wählen, dann für alle Karten dieses Versands bestätigen' ?></span>
+                <?= qsl_help_tip('design_confirm') ?>
               </label>
               <p class="muted design-choice-hint"><?= $preselectedChoice !== null
                   ? 'Vorausgewählt ist das zuletzt genutzte Design. Ohne Bestätigung wird nichts versendet.'
@@ -278,7 +281,7 @@ $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'
           <?php $mailTemplates = is_array($mail_templates ?? null) ? $mail_templates : []; ?>
           <?php $selectedTemplateId = (int) ($selected_template_id ?? 0); ?>
           <?php if ($mailTemplates !== []): ?>
-          <label class="template-select-label">E-Mail-Vorlage für diesen Versand
+          <label class="template-select-label">E-Mail-Vorlage für diesen Versand <?= qsl_help_tip('mail_template') ?>
             <select name="template_id" id="send-template-id">
               <?php foreach ($mailTemplates as $tpl): ?>
               <option value="<?= $h($tpl['id']) ?>"<?= (int) $tpl['id'] === $selectedTemplateId ? ' selected' : '' ?>>

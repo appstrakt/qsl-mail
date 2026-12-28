@@ -11,6 +11,7 @@ $minLength = (int) ($min_length ?? 12);
 $me = isset($authUser) && $authUser instanceof \QslMail\AuthUser ? $authUser : null;
 $wavelogMode = ($auth_mode ?? '') === \QslMail\Auth::MODE_WAVELOG;
 $wavelogUsers = is_array($wavelog_users ?? null) ? $wavelog_users : [];
+require __DIR__ . '/_help.php';
 $eventLabels = [
     'login' => 'Angemeldet',
     'login_failed' => 'Anmeldung fehlgeschlagen',
@@ -56,6 +57,7 @@ $eventLabels = [
     <div class="auth-wide">
       <?php if (!empty($error)): ?><div class="banner error" role="alert"><?= $h($error) ?></div><?php endif; ?>
       <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
+      <?php qsl_page_help('users'); ?>
 
 <?php if ($wavelogMode): ?>
       <section class="panel card">
@@ -102,7 +104,7 @@ $eventLabels = [
             <thead>
               <tr>
                 <th>Benutzername</th>
-                <th>Rolle</th>
+                <th>Rolle <?= qsl_help_tip('role') ?></th>
                 <th>Status</th>
                 <th>Letzte Anmeldung</th>
                 <th>Aktionen</th>
@@ -127,7 +129,7 @@ $eventLabels = [
                     <form method="post" action="<?= $h($basePath) ?>/benutzer/rolle">
                       <?= $csrfField ?? '' ?>
                       <input type="hidden" name="user_id" value="<?= $h($user['id']) ?>">
-                      <select name="role" aria-label="Rolle von <?= $h($user['username']) ?>">
+                      <select name="role" aria-label="Rolle von <?= $h($user['username']) ?>" title="Rolle">
 <?php foreach (\QslMail\AuthUser::ROLES as $role): ?>
                         <option value="<?= $h($role) ?>"<?= $role === $user['role'] ? ' selected' : '' ?>><?= $h(\QslMail\AuthUser::roleLabel($role)) ?></option>
 <?php endforeach; ?>
@@ -170,7 +172,7 @@ $eventLabels = [
           <label>Benutzername
             <input type="text" name="username" class="text-input" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}" required>
           </label>
-          <label>Rolle
+          <label>Rolle <?= qsl_help_tip('role') ?>
             <select name="role">
               <option value="operator" selected>Betreiber</option>
               <option value="admin">Administrator</option>

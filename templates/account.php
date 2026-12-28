@@ -10,6 +10,7 @@ $minLength = (int) ($min_length ?? 8);
 $mustChange = !empty($must_change);
 $requireCurrent = !empty($require_current_password);
 $tokenState = (string) ($token_state ?? 'none');
+require __DIR__ . '/_help.php';
 ?>
 <!DOCTYPE html>
 <html lang="de">
@@ -40,6 +41,7 @@ $tokenState = (string) ($token_state ?? 'none');
       <?php if ($mustChange): ?><div class="banner error" role="alert">Bitte jetzt ein eigenes Passwort festlegen. Erst danach sind die übrigen Seiten erreichbar.</div><?php endif; ?>
       <?php if (!empty($error)): ?><div class="banner error" role="alert"><?= $h($error) ?></div><?php endif; ?>
       <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
+      <?php qsl_page_help('account'); ?>
       <section class="panel card">
         <h2>Konto</h2>
 <?php if ($user !== null): ?>
@@ -93,7 +95,7 @@ $tokenState = (string) ($token_state ?? 'none');
         </p>
         <form class="auth-form" method="post" action="<?= $h($basePath) ?>/konto/token">
           <?= $csrfField ?? '' ?>
-          <label><?= in_array($tokenState, ['stored', 'config'], true) ? 'Neuen Token hinterlegen' : 'Token hinterlegen' ?>
+          <label><?= in_array($tokenState, ['stored', 'config'], true) ? 'Neuen Token hinterlegen' : 'Token hinterlegen' ?> <?= qsl_help_tip('token') ?>
             <input type="password" name="wavelog_token" class="text-input" autocomplete="off" spellcheck="false" maxlength="210" placeholder="wl2_…" required>
           </label>
           <div class="row actions">

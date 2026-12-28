@@ -31,3 +31,41 @@ $footerBase = htmlspecialchars((string) ($basePath ?? ''), ENT_QUOTES | ENT_SUBS
       });
     })();
   </script>
+  <script>
+    (function () {
+      function closeAll(except) {
+        document.querySelectorAll('.help-tip.is-open').forEach(function (tip) {
+          if (tip === except) {
+            return;
+          }
+          tip.classList.remove('is-open');
+          var btn = tip.querySelector('.help-tip-btn');
+          if (btn) {
+            btn.setAttribute('aria-expanded', 'false');
+          }
+        });
+      }
+      document.querySelectorAll('.help-tip-btn').forEach(function (btn) {
+        btn.addEventListener('click', function (event) {
+          event.preventDefault();
+          event.stopPropagation();
+          var tip = btn.closest('.help-tip');
+          if (!tip) {
+            return;
+          }
+          var open = !tip.classList.contains('is-open');
+          closeAll(tip);
+          tip.classList.toggle('is-open', open);
+          btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+      });
+      document.addEventListener('click', function () {
+        closeAll(null);
+      });
+      document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') {
+          closeAll(null);
+        }
+      });
+    })();
+  </script>
