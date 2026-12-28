@@ -113,7 +113,7 @@ final class CardLayout
             'call' => strtoupper(trim((string) ($fields['to_radio'] ?? ''))),
             'date' => trim((string) ($fields['date_utc'] ?? '')),
             'time' => trim((string) ($fields['time_utc'] ?? '')),
-            'band' => $band !== '' ? $band . ' MHz' : '',
+            'band' => Mapping::bandOnCard($band),
             'mode' => strtoupper(trim((string) ($fields['mode'] ?? ''))),
             'rst_sent' => trim((string) ($fields['rst'] ?? '')),
             'rst_rcvd' => trim(Mapping::text($qso['rst_rcvd'] ?? '')),

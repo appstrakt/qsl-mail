@@ -175,6 +175,20 @@ check($fields['to_radio'] === 'DL1ABC', 'To Radio');
 check($fields['via'] === 'DL9XYZ', 'Via');
 check($fields['date_utc'] === '2026-06-01' && $fields['time_utc'] === '14:05', 'Date/Time UTC');
 check($fields['band_mhz'] === '14.2' && $fields['mode'] === 'USB' && $fields['rst'] === '59', 'Band Mode RST');
+check(
+    Mapping::bandOnCard('14.2') === '14.2'
+    && Mapping::bandOnCard('14.2 MHz') === '14.2'
+    && Mapping::bandOnCard('14.2MHz') === '14.2'
+    && Mapping::bandOnCard('14.2 MHZ') === '14.2'
+    && Mapping::bandOnCard('14.2 mhz') === '14.2'
+    && Mapping::bandOnCard('14.2  mhz') === '14.2'
+    && Mapping::bandOnCard('20m') === '20m'
+    && Mapping::bandOnCard('') === ''
+    && (CardLayout::values($fields)['band'] ?? null) === '14.2'
+    && (CardLayout::values(['band_mhz' => '7.074 MHz'])['band'] ?? null) === '7.074'
+    && (CardLayout::values(['band_mhz' => '40m'])['band'] ?? null) === '40m',
+    'Bandfeld auf der Karte lässt die Einheit MHz weg und behält einen Wert ohne Einheit'
+);
 check($fields['pse_qsl'] === true && $fields['tnx_qsl'] === false, 'PSE QSL ohne Empfang');
 check($fields['comment'] === '', 'Kommentar ist ohne Vorgabe leer');
 $layoutValues = CardLayout::values($fields);
@@ -304,6 +318,25 @@ $tnxPng = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $tnx);
 checkA6Png($tnxPng, true, 'Gerenderte TNX-Karte');
 check(boxChangedPixels($designA6, $tnxPng, [205, 948, 230, 972]) > 10, 'Feld TNX QSL wird sichtbar auf DIN A6 gerendert');
 check(boxChangedPixels($designA6, $png, [364, 947, 821, 977]) === 0, 'Leeres Kommentarfeld verändert die Vorlage nicht');
+$bandWithUnit = $fields;
+$bandWithUnit['band_mhz'] = '14.2 MHz';
+$bandUnitPng = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $bandWithUnit);
+$bandLayout = ['elements' => [[
+    'id' => 'band1', 'type' => 'field', 'field' => 'band', 'x' => 0.55, 'y' => 0.40, 'w' => 0.30,
+    'font' => 'sans', 'size' => 16, 'bold' => true, 'color' => '#0c1c5c', 'align' => 'left',
+]]];
+$plainBand = pngBytes(874, 620);
+$layoutBandPlain = Cards::renderBytes($plainBand, $fields, $bandLayout);
+$layoutBandUnit = Cards::renderBytes($plainBand, $bandWithUnit, $bandLayout);
+$layoutBandBare = Cards::renderBytes($plainBand, ['band_mhz' => '20m', 'mode' => 'USB'], $bandLayout);
+checkA6Png($layoutBandPlain, true, 'Karte mit Bandfeld ohne Einheit');
+check(
+    $bandUnitPng === $png
+    && $layoutBandUnit === $layoutBandPlain
+    && $layoutBandBare !== $layoutBandPlain
+    && (CardLayout::values($fields)['mode'] ?? null) === 'USB',
+    'Standardbeschriftung und Layout drucken dasselbe Band mit und ohne angehängtes MHz'
+);
 
 $bothAndComment = $overridden;
 $bothPng = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $bothAndComment);

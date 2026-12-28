@@ -94,7 +94,11 @@ final class Cards
         $color = imagecolorallocate($image, 12, 28, 92);
 
         foreach (self::FIELD_BOXES as $key => $box) {
-            self::drawCentered($image, self::scaleBox($box, $width, $height), (string) ($fields[$key] ?? ''), $font, $fontSize, $color, $padX);
+            $value = (string) ($fields[$key] ?? '');
+            if ($key === 'band_mhz') {
+                $value = Mapping::bandOnCard($value);
+            }
+            self::drawCentered($image, self::scaleBox($box, $width, $height), $value, $font, $fontSize, $color, $padX);
         }
         if (!empty($fields['pse_qsl'])) {
             self::drawCheck($image, self::scaleBox(self::PSE_BOX, $width, $height), $color);

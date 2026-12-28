@@ -80,6 +80,17 @@ final class Mapping
         return self::BAND_MHZ[$bandKey] ?? self::text($band);
     }
 
+    /** Band value for the QSL card, without a trailing MHz unit. Other text stays unchanged. */
+    public static function bandOnCard(mixed $band): string
+    {
+        $text = self::text($band);
+        if ($text === '') {
+            return '';
+        }
+        $stripped = preg_replace('/\s*mhz$/iu', '', $text);
+        return is_string($stripped) ? trim($stripped) : $text;
+    }
+
     public static function qslAlreadyReceived(array $qso): bool
     {
         return in_array(strtoupper(self::text($qso['qsl_rcvd'] ?? '')), ['Y', 'V'], true);
