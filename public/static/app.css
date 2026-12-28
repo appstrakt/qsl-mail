@@ -823,6 +823,45 @@ h2 .callsign,
 .design-actions button { padding: 0.3rem 0.65rem; font-size: 0.86rem; }
 .design-upload { align-items: flex-end; }
 .design-upload .text-input { min-width: 14rem; }
+.file-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+  color: var(--qsl-muted);
+}
+.file-field-label {
+  display: inline-flex;
+  align-items: center;
+}
+.file-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  position: relative;
+  min-height: 2.2rem;
+}
+.file-pick-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: 0;
+  opacity: 0;
+  overflow: hidden;
+  border: 0;
+}
+.file-pick-button {
+  margin: 0;
+  cursor: pointer;
+}
+.file-pick:focus-within .file-pick-button {
+  outline: none;
+  box-shadow: 0 0 0 0.2rem rgba(var(--bs-primary-rgb, 55, 90, 127), 0.35);
+}
+.file-pick-name {
+  color: var(--qsl-text);
+}
 .preview-design { margin: 0 0 0.75rem; }
 
 .template-layout {

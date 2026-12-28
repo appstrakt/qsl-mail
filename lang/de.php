@@ -143,6 +143,8 @@ return array (
     'design.name' => 'Name',
     'design.name_placeholder' => 'z. B. Sommer-Contest',
     'design.file' => 'Bilddatei (DIN A6)',
+    'design.file_choose' => 'Datei auswählen',
+    'design.file_none' => 'Keine Datei ausgewählt',
     'design.blank_heading' => 'Standardkarte für alle Benutzer bereitstellen',
     'design.blank_help' => 'Nur für Administratoren. Diese Standardkarten liegen in assets/karten und stehen allen Benutzern zur Auswahl. Eine passende Bilddatei dort abzulegen reicht. Umbenennen und Entfernen geht oben an der jeweiligen Karte. Entfernen ist nur möglich, solange kein laufender Versand die Karte nutzt.',
     'design.blank_placeholder' => 'z. B. Leuchtturm',

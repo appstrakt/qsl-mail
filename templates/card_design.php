@@ -132,9 +132,14 @@ foreach ($stations as $item) {
         <label><?= $h($tr('design.name')) ?>
           <input type="text" class="text-input" name="name" maxlength="80" placeholder="<?= $h($tr('design.name_placeholder')) ?>">
         </label>
-        <label><?= $h($tr('design.file')) ?> <?= qsl_help_tip('design_upload') ?>
-          <input type="file" name="design" accept="image/png,image/jpeg,image/webp" required>
-        </label>
+        <div class="file-field">
+          <span class="file-field-label"><?= $h($tr('design.file')) ?> <?= qsl_help_tip('design_upload') ?></span>
+          <span class="file-pick">
+            <input id="design-file-own" class="file-pick-input" type="file" name="design" accept="image/png,image/jpeg,image/webp" required>
+            <label class="button secondary file-pick-button" for="design-file-own"><?= $h($tr('design.file_choose')) ?></label>
+            <span class="file-pick-name" data-empty="<?= $h($tr('design.file_none')) ?>"><?= $h($tr('design.file_none')) ?></span>
+          </span>
+        </div>
         <button type="submit"><?= $h($tr('design.upload_own')) ?></button>
       </form>
     </section>
@@ -150,14 +155,34 @@ foreach ($stations as $item) {
         <label><?= $h($tr('design.name')) ?>
           <input type="text" class="text-input" name="name" maxlength="80" placeholder="<?= $h($tr('design.blank_placeholder')) ?>">
         </label>
-        <label><?= $h($tr('design.file')) ?> <?= qsl_help_tip('blank_upload') ?>
-          <input type="file" name="design" accept="image/png,image/jpeg,image/webp" required>
-        </label>
+        <div class="file-field">
+          <span class="file-field-label"><?= $h($tr('design.file')) ?> <?= qsl_help_tip('blank_upload') ?></span>
+          <span class="file-pick">
+            <input id="design-file-blank" class="file-pick-input" type="file" name="design" accept="image/png,image/jpeg,image/webp" required>
+            <label class="button secondary file-pick-button" for="design-file-blank"><?= $h($tr('design.file_choose')) ?></label>
+            <span class="file-pick-name" data-empty="<?= $h($tr('design.file_none')) ?>"><?= $h($tr('design.file_none')) ?></span>
+          </span>
+        </div>
         <button type="submit"><?= $h($tr('design.blank_upload')) ?></button>
       </form>
     </section>
     <?php endif; ?>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
+  <script>
+    (function () {
+      document.querySelectorAll('.file-pick').forEach(function (pick) {
+        var input = pick.querySelector('.file-pick-input');
+        var name = pick.querySelector('.file-pick-name');
+        if (!input || !name) {
+          return;
+        }
+        input.addEventListener('change', function () {
+          var file = input.files && input.files[0];
+          name.textContent = file ? file.name : (name.getAttribute('data-empty') || '');
+        });
+      });
+    })();
+  </script>
 </body>
 </html>

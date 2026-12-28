@@ -5673,5 +5673,27 @@ check(
     'Kartendesign-Überschrift steht nur einmal, mit Stationsnamen und ohne'
 );
 
+$filePickDe = $headingMake('de', true)->handle('GET', '/kartendesign', ['station_id' => '1']);
+$filePickEn = $headingMake('en', true)->handle('GET', '/kartendesign', ['station_id' => '1']);
+check(
+    $filePickDe->status === 200
+    && substr_count($filePickDe->body, '>Datei auswählen</label>') === 2
+    && substr_count($filePickDe->body, '>Keine Datei ausgewählt</span>') === 2
+    && str_contains($filePickDe->body, 'id="design-file-own"')
+    && str_contains($filePickDe->body, 'id="design-file-blank"')
+    && str_contains($filePickDe->body, 'name="design"')
+    && str_contains($filePickDe->body, 'action="/kartendesign/hochladen"')
+    && !str_contains($filePickDe->body, 'Keine ausgewählt')
+    && $filePickEn->status === 200
+    && substr_count($filePickEn->body, '>Choose file</label>') === 2
+    && substr_count($filePickEn->body, '>No file selected</span>') === 2
+    && !str_contains($filePickEn->body, 'Datei auswählen')
+    && !str_contains($filePickEn->body, 'Keine Datei ausgewählt')
+    && !str_contains($filePickEn->body, 'Keine ausgewählt')
+    && str_contains($filePickEn->body, 'name="design"')
+    && str_contains($filePickEn->body, 'enctype="multipart/form-data"'),
+    'Datei-Schaltflächen auf /kartendesign folgen der Seitensprache, der Upload bleibt gleich'
+);
+
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

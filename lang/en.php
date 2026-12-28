@@ -143,6 +143,8 @@ return array (
     'design.name' => 'Name',
     'design.name_placeholder' => 'e.g. Summer contest',
     'design.file' => 'Image file (DIN A6)',
+    'design.file_choose' => 'Choose file',
+    'design.file_none' => 'No file selected',
     'design.blank_heading' => 'Provide a standard card for all users',
     'design.blank_help' => 'Administrators only. These standard cards live in assets/karten and are available to every user. Dropping a suitable image there is enough. Rename and remove them on the card above. Removal is possible only while no running send uses the card.',
     'design.blank_placeholder' => 'e.g. Lighthouse',
