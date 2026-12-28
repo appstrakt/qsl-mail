@@ -99,12 +99,7 @@ final class WavelogUserDirectory implements UserDirectory
         try {
             $info = $this->checkToken($token);
         } catch (WavelogError $exc) {
-            return $this->fail(match (true) {
-                $exc->statusCode === 401 => 'Token von Wavelog abgelehnt',
-                $exc->statusCode === 403 => 'Token von Wavelog gesperrt (z. B. Club-Mitgliedschaft beendet)',
-                $exc->statusCode === 429 => 'Wavelog drosselt Anmeldungen',
-                default => 'Wavelog nicht erreichbar',
-            });
+            return $this->fail($exc->reason());
         } catch (\Throwable) {
             return $this->fail('Wavelog nicht erreichbar');
         }

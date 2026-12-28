@@ -4,8 +4,9 @@ declare(strict_types=1);
 namespace QslMail;
 
 /**
- * Wavelog client running with the token stored for one account. A 401 means Wavelog revoked or
- * expired that token: the account is flagged so qsl-mail asks for a new token before the next fetch.
+ * Wavelog client running with the token stored for one account. A 401 for the token itself means
+ * Wavelog revoked or expired it: the account is flagged so qsl-mail asks for a new token before the
+ * next fetch. A 401 "Missing API token" (headers lost on the way) does not touch the stored token.
  */
 final class AccountWavelog implements WavelogApi
 {
@@ -90,9 +91,9 @@ final class AccountWavelog implements WavelogApi
         try {
             return $call();
         } catch (WavelogError $exc) {
-            if ($exc->statusCode === 401) {
+            if ($exc->tokenRevoked()) {
                 ($this->onRevoked)();
-                throw new WavelogError(self::REVOKED_MESSAGE, 401);
+                throw new WavelogError(self::REVOKED_MESSAGE, 401, $exc->errorCode);
             }
             throw $exc;
         }

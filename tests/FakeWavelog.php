@@ -25,6 +25,8 @@ final class FakeWavelog implements WavelogApi
     public ?array $appTokenOwner = ['owner' => 'DO4XY', 'user_id' => 1];
     /** HTTP status Wavelog answers /api/v2/token with (e.g. 403 for a revoked club membership); 0 = unreachable */
     public ?int $tokenFailure = null;
+    /** error.code Wavelog sends with $tokenFailure, e.g. unauthorized when no token header arrived */
+    public ?string $tokenFailureCode = null;
     public int $tokenCalls = 0;
     /** HTTP status listStations fails with, e.g. 401 once the token was revoked */
     public ?int $stationFailure = null;
@@ -161,11 +163,11 @@ final class FakeWavelog implements WavelogApi
     {
         $this->tokenCalls++;
         if ($this->tokenFailure !== null) {
-            throw new WavelogError($this->tokenFailure === 0 ? 'Wavelog API v2 nicht erreichbar' : 'Wavelog-Fehler', $this->tokenFailure ?: null);
+            throw new WavelogError($this->tokenFailure === 0 ? 'Wavelog API v2 nicht erreichbar' : 'Wavelog-Fehler', $this->tokenFailure ?: null, $this->tokenFailureCode);
         }
         $info = $token === null ? $this->appTokenOwner : ($this->tokenOwners[$token] ?? null);
         if ($info === null) {
-            throw new WavelogError('Invalid or revoked API token', 401);
+            throw new WavelogError('Invalid or revoked API token', 401, 'invalid_token');
         }
         return $info;
     }

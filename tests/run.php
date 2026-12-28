@@ -9,6 +9,7 @@ use QslMail\Auth;
 use QslMail\AuthUser;
 use QslMail\Cards;
 use QslMail\Config;
+use QslMail\CurlHttpClient;
 use QslMail\EmailResolve;
 use QslMail\HttpClient;
 use QslMail\HttpResponse;
@@ -3423,12 +3424,12 @@ $tokenClient = new WavelogClient('https://wavelog.test', 'wl2_app_token_fuer_tes
 $tokenResult = $tokenClient->tokenInfo($userToken, 5.0);
 $tokenCall = $tokenHttp->calls[0] ?? [];
 check(
-    $tokenResult === ['owner' => 'DL1ABC', 'user_id' => 12]
+    $tokenResult === ['owner' => 'DL1ABC', 'user_id' => 12, 'scopes' => ['station:read']]
     && ($tokenCall['method'] ?? '') === 'GET' && ($tokenCall['url'] ?? '') === 'https://wavelog.test/index.php/api/v2/token'
     && ($tokenCall['headers']['Authorization'] ?? '') === 'Bearer ' . $userToken
-    && !isset($tokenCall['headers']['X-API-Key'])
+    && ($tokenCall['headers']['X-API-Key'] ?? '') === $userToken
     && !str_contains(json_encode($tokenCall), 'wl2_app_token_fuer_tests'),
-    'tokenInfo fragt GET /api/v2/token nur mit dem Token des Besuchers als Bearer-Header ab (kein X-API-Key, kein App-Token)'
+    'tokenInfo fragt GET /api/v2/token mit dem Token des Besuchers als Bearer und X-API-Key ab (kein App-Token) und liefert die Scopes'
 );
 $tokenHttp->status = 401;
 $tokenHttp->body = '{"error":{"code":"invalid_token","message":"Invalid or revoked API token"}}';
@@ -3817,7 +3818,7 @@ $thomasHomeAfter = $sepApp->handle('GET', '/', ['station_id' => '1'], [], [], nu
 $bobAccountRow = $sepStore->getAccount((int) $bobAccount);
 check(
     ($bobWrongFormat->headers['Location'] ?? '') === '/konto?fehler=token-format'
-    && ($bobUnknown->headers['Location'] ?? '') === '/konto?fehler=token-abgelehnt'
+    && $bobUnknown->status === 200 && str_contains($bobUnknown->body, 'Der Token wurde nicht gespeichert: Wavelog kennt den Token nicht oder er wurde widerrufen.')
     && ($bobSave->headers['Location'] ?? '') === '/konto?hinweis=token-gespeichert'
     && str_contains($bobAccountWithToken->body, 'hinterlegt') && str_contains($bobAccountWithToken->body, '…' . substr($bobToken, -4))
     && str_contains($bobAccountWithToken->body, 'Verbindung prüfen') && !str_contains($bobAccountWithToken->body, $bobToken)
@@ -4060,6 +4061,255 @@ check(
     && !$migStore->hasCustomDesign(1) && array_column($migStore->listMailTemplates(), 'name') !== ['Alte Vorlage']
     && $migStore->listEventLogs() === [],
     'Ein anderes Konto sieht nach der Umstellung nichts aus dem bisherigen Betrieb'
+);
+
+// ---------------------------------------------------------------------------
+// Eigener Token hinter Plesk/Apache: Authorization kommt bei Wavelog nicht an
+// ---------------------------------------------------------------------------
+
+/** Wavelog 3.2.7 API v2 behind an Apache that drops the Authorization header (Plesk with PHP-FPM). */
+final class PleskWavelogHttp implements HttpClient
+{
+    /** @var array<string, array{owner:string,user_id:int,scopes:list<string>}> */
+    public array $tokens = [];
+    public bool $dropAuthorization = true;
+    public bool $dropApiKey = false;
+    public ?array $failure = null;
+    public int $requests = 0;
+
+    public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
+    {
+        $this->requests++;
+        $path = (string) parse_url($url, PHP_URL_PATH);
+        $resource = preg_replace('#^.*/api/v2/#', '', $path);
+        if ($resource === 'status') {
+            return new HttpResponse(200, '{"data":{"name":"Wavelog API","status":"ok"}}');
+        }
+        if ($this->failure !== null) {
+            return new HttpResponse($this->failure[0], json_encode(['error' => ['code' => $this->failure[1], 'message' => 'x']]));
+        }
+        $key = null;
+        if (!$this->dropAuthorization && preg_match('/^Bearer\s+(\S+)$/i', (string) ($headers['Authorization'] ?? ''), $m)) {
+            $key = $m[1];
+        } elseif (!$this->dropApiKey && isset($headers['X-API-Key'])) {
+            $key = trim((string) $headers['X-API-Key']);
+        }
+        if ($key === null) {
+            return new HttpResponse(401, '{"error":{"code":"unauthorized","message":"Missing API token"}}');
+        }
+        $info = $this->tokens[$key] ?? null;
+        if ($info === null) {
+            return new HttpResponse(401, '{"error":{"code":"invalid_token","message":"Invalid or revoked API token"}}');
+        }
+        if ($resource === 'token') {
+            return new HttpResponse(200, json_encode(['data' => ['id' => 3, 'name' => 'qsl', 'owner' => $info['owner'], 'user_id' => $info['user_id'], 'scopes' => $info['scopes'], 'expires_at' => null]]));
+        }
+        $scope = (str_starts_with($resource, 'station') ? 'station' : 'qso') . ':' . ($method === 'GET' ? 'read' : 'write');
+        if (!in_array($scope, $info['scopes'], true)) {
+            return new HttpResponse(403, json_encode(['error' => ['code' => 'insufficient_scope', 'message' => 'Token is missing the required scope: ' . $scope, 'details' => ['required_scope' => $scope]]]));
+        }
+        if (str_starts_with($resource, 'station')) {
+            return new HttpResponse(200, json_encode(['data' => [[
+                'id' => 9, 'name' => $info['owner'] . ' Heimat', 'callsign' => $info['owner'], 'city' => 'Ort', 'gridsquare' => 'JO40',
+                'country' => 'GERMANY', 'active' => true, 'qrz_upload' => 'disabled',
+            ]]]));
+        }
+        return new HttpResponse(200, '{"data":[],"meta":{"has_more":false}}');
+    }
+}
+
+$fullScopes = ['station:read', 'qso:read', 'qso:write', 'lookup:read', 'confirmation:read'];
+$pleskAppToken = 'wl2_' . bin2hex(random_bytes(20));
+$pleskNewToken = 'wl2_' . bin2hex(random_bytes(20));
+$pleskHttp = new PleskWavelogHttp();
+$pleskHttp->tokens = [
+    $pleskAppToken => ['owner' => 'DO4XY', 'user_id' => 1, 'scopes' => $fullScopes],
+    $pleskNewToken => ['owner' => 'DL5NEU', 'user_id' => 5, 'scopes' => $fullScopes],
+];
+$pleskData = tempDir();
+$pleskConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: $pleskAppToken,
+    publicBaseUrl: 'http://testserver',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: $pleskData,
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    authMode: 'local',
+);
+$pleskStore = new Store($pleskData);
+$pleskApp = new Application(
+    $pleskConfig,
+    new WavelogClient($pleskConfig->wavelogUrl, $pleskAppToken, $pleskHttp),
+    new SmtpMailer($pleskConfig, static function (array $m): void {}),
+    static fn(): ?string => null,
+    static fn(): ?string => null,
+    $pleskStore,
+    1.0,
+    new WavelogTheme($pleskStore, $pleskConfig->wavelogUrl, new class implements HttpClient {
+        public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
+        {
+            return new HttpResponse(200, '');
+        }
+    }),
+    static fn(string $token): WavelogClient => new WavelogClient('https://wavelog.test', $token, $pleskHttp),
+);
+$pleskApp->auth = new Auth($pleskStore, Auth::MODE_LOCAL);
+$pleskStore->createUser('thomas', LocalUserDirectory::hashPassword('thomas-passwort'), AuthUser::ROLE_ADMIN, false);
+$pleskStore->createUser('neu', LocalUserDirectory::hashPassword('neu-passwort-1'), AuthUser::ROLE_OPERATOR, false);
+[, $pleskThomasCookie] = loginAs($pleskApp, 'thomas', 'thomas-passwort');
+[, $pleskNewCookie] = loginAs($pleskApp, 'neu', 'neu-passwort-1');
+$pleskNewCookies = [Auth::SESSION_COOKIE => $pleskNewCookie];
+$pleskThomasHome = $pleskApp->handle('GET', '/', [], [], [], null, [Auth::SESSION_COOKIE => $pleskThomasCookie]);
+$pleskCsrf = csrfFrom($pleskApp->handle('GET', '/konto', [], [], [], null, $pleskNewCookies)->body);
+$saveToken = static fn(string $token): Response => $pleskApp->handle('POST', '/konto/token', [], ['csrf_token' => $pleskCsrf, 'wavelog_token' => $token], [], null, $pleskNewCookies);
+$pleskSave = $saveToken($pleskNewToken);
+$pleskNewHome = $pleskApp->handle('GET', '/', [], [], [], null, $pleskNewCookies);
+$pleskCheck = $pleskApp->handle('POST', '/konto/token/pruefen', [], ['csrf_token' => $pleskCsrf], [], null, $pleskNewCookies);
+check(
+    $pleskThomasHome->status === 200 && str_contains($pleskThomasHome->body, 'DO4XY Heimat')
+    && ($pleskSave->headers['Location'] ?? '') === '/konto?hinweis=token-gespeichert'
+    && str_contains($pleskNewHome->body, 'DL5NEU Heimat') && !str_contains($pleskNewHome->body, 'DO4XY Heimat')
+    && str_contains($pleskCheck->body, 'Verbindung in Ordnung: Wavelog-Konto DL5NEU, 1 Stationsprofil(e).'),
+    'Wavelog hinter Plesk ohne Authorization-Header: der Token eines neuen Benutzers wird über X-API-Key geprüft, gespeichert und genutzt'
+);
+
+$pleskHttp->dropApiKey = true;
+$pleskHeadersLost = $saveToken($pleskNewToken);
+$pleskHttp->dropApiKey = false;
+$pleskUnknown = $saveToken('wl2_' . bin2hex(random_bytes(20)));
+$pleskHttp->failure = [401, 'token_expired'];
+$pleskExpired = $saveToken($pleskNewToken);
+$pleskHttp->failure = [403, 'club_access_revoked'];
+$pleskClub = $saveToken($pleskNewToken);
+$pleskHttp->failure = [429, 'rate_limited'];
+$pleskThrottled = $saveToken($pleskNewToken);
+$pleskHttp->failure = [503, 'unavailable'];
+$pleskDown = $saveToken($pleskNewToken);
+$pleskHttp->failure = null;
+$pleskReason = static fn(Response $r, string $reason): bool => $r->status === 200
+    && str_contains($r->body, 'Der Token wurde nicht gespeichert: ' . $reason);
+check(
+    $pleskReason($pleskHeadersLost, 'Wavelog hat keinen Token erhalten (Header Authorization und X-API-Key fehlen auf dem Weg zu Wavelog)')
+    && $pleskReason($pleskUnknown, 'Wavelog kennt den Token nicht oder er wurde widerrufen')
+    && $pleskReason($pleskExpired, 'Der Token ist in Wavelog abgelaufen')
+    && $pleskReason($pleskClub, 'Token von Wavelog gesperrt (Club-Mitgliedschaft beendet)')
+    && $pleskReason($pleskThrottled, 'Wavelog drosselt Anfragen von qsl-mail')
+    && $pleskReason($pleskDown, 'Wavelog meldet einen Serverfehler (HTTP 503)'),
+    'Konto-Seite nennt den echten Grund: kein Token angekommen, unbekannt/widerrufen, abgelaufen, Club gesperrt, gedrosselt, Serverfehler'
+);
+
+$pleskReadOnly = 'wl2_' . bin2hex(random_bytes(20));
+$pleskNoLookup = 'wl2_' . bin2hex(random_bytes(20));
+$pleskHttp->tokens[$pleskReadOnly] = ['owner' => 'DL5NEU', 'user_id' => 5, 'scopes' => ['station:read', 'qso:read']];
+$pleskHttp->tokens[$pleskNoLookup] = ['owner' => 'DL5NEU', 'user_id' => 5, 'scopes' => ['station:read', 'qso:read', 'qso:write']];
+$pleskStoredBefore = $pleskStore->getAccount((int) $pleskStore->accountIdForIdentity('local', (string) $pleskStore->getUserByUsername('neu')['id']));
+$pleskReadOnlySave = $saveToken($pleskReadOnly);
+$pleskStoredAfter = $pleskStore->getAccount((int) $pleskStore->accountIdForIdentity('local', (string) $pleskStore->getUserByUsername('neu')['id']));
+$pleskNoLookupSave = $saveToken($pleskNoLookup);
+$pleskNoLookupPage = $pleskApp->handle('GET', '/konto', ['hinweis' => 'token-gespeichert', 'ohne' => 'lookup:read,confirmation:read,erfunden:read'], [], [], null, $pleskNewCookies);
+check(
+    $pleskReason($pleskReadOnlySave, 'Dem Token fehlen Rechte, ohne die qsl-mail nicht arbeiten kann: qso:write.')
+    && $pleskStoredAfter['token_hint'] === $pleskStoredBefore['token_hint']
+    && ($pleskNoLookupSave->headers['Location'] ?? '') === '/konto?hinweis=token-gespeichert&ohne=' . rawurlencode('lookup:read,confirmation:read')
+    && str_contains($pleskNoLookupPage->body, 'ohne lookup:read keine Namenssuche über Wavelog')
+    && str_contains($pleskNoLookupPage->body, 'ohne confirmation:read') && !str_contains($pleskNoLookupPage->body, 'erfunden'),
+    'Fehlen dem Token Pflichtrechte, wird er mit Namen der Rechte abgelehnt und der bisherige bleibt; fehlende optionale Rechte werden nur erklärt'
+);
+
+$pleskHttp->tokens[$pleskNoLookup]['scopes'] = ['qso:read', 'qso:write'];
+$pleskScopeHome = $pleskApp->handle('GET', '/', [], [], [], null, $pleskNewCookies);
+$pleskScopeAccount = $pleskStore->getAccount((int) $pleskStore->accountIdForIdentity('local', (string) $pleskStore->getUserByUsername('neu')['id']));
+$pleskHttp->dropApiKey = true;
+$pleskLostHome = $pleskApp->handle('GET', '/', [], [], [], null, $pleskNewCookies);
+$pleskLostAccount = $pleskStore->getAccount((int) $pleskStore->accountIdForIdentity('local', (string) $pleskStore->getUserByUsername('neu')['id']));
+$pleskHttp->dropApiKey = false;
+check(
+    str_contains($pleskScopeHome->body, 'Dem Wavelog-API-Token fehlt das Recht station:read.') && $pleskScopeAccount['token_invalid'] === false
+    && $pleskLostAccount['token_invalid'] === false,
+    'Fehlendes Recht beim Abruf wird verständlich gemeldet; ein unterwegs verlorener Header markiert den gespeicherten Token nicht als widerrufen'
+);
+
+$pleskWlEnv = new Harness(sampleQso());
+$pleskWlEnv->fake->tokenOwners = [
+    $pleskNewToken => ['owner' => 'DL5NEU', 'user_id' => 5, 'scopes' => $fullScopes],
+    $pleskAppToken => ['owner' => 'DO4XY', 'user_id' => 1, 'scopes' => $fullScopes],
+];
+$pleskWlEnv->app->auth = new Auth($pleskWlEnv->app->store, Auth::MODE_WAVELOG, null, new WavelogUserDirectory($pleskWlEnv->app->store, $pleskWlEnv->fake));
+[, $pleskWlCookie] = loginAs($pleskWlEnv->app, 'DL5NEU', $pleskNewToken);
+$pleskWlCookies = [Auth::SESSION_COOKIE => $pleskWlCookie];
+wlSetPassword($pleskWlEnv->app, $pleskWlCookies, 'neu-passwort-1');
+$pleskWlCsrf = csrfFrom($pleskWlEnv->app->handle('GET', '/konto', [], [], [], null, $pleskWlCookies)->body);
+$pleskWlForeign = $pleskWlEnv->app->handle('POST', '/konto/token', [], ['csrf_token' => $pleskWlCsrf, 'wavelog_token' => $pleskAppToken], [], null, $pleskWlCookies);
+$pleskWlEnv->fake->tokenFailure = 401;
+$pleskWlEnv->fake->tokenFailureCode = 'unauthorized';
+$pleskWlLostLogin = loginAs($pleskWlEnv->app, 'DL5NEU', $pleskNewToken);
+$pleskWlEnv->fake->tokenFailure = null;
+$pleskWlEnv->fake->tokenFailureCode = null;
+$pleskLogs = json_encode($pleskStore->listAuthLog(200)) . json_encode($pleskWlEnv->app->store->listAuthLog(200));
+check(
+    $pleskReason($pleskWlForeign, 'Der Token gehört zum Wavelog-Konto DO4XY, angemeldet ist DL5NEU.')
+    && $pleskWlLostLogin[1] === null
+    && str_contains($pleskLogs, 'Wavelog hat keinen Token erhalten') && str_contains($pleskLogs, 'Der Token ist in Wavelog abgelaufen')
+    && str_contains($pleskLogs, 'qso:write') && str_contains($pleskLogs, 'Der Token geh\u00f6rt zum Wavelog-Konto DO4XY')
+    && !str_contains($pleskLogs, $pleskNewToken) && !str_contains($pleskLogs, $pleskAppToken) && !str_contains($pleskLogs, $pleskReadOnly),
+    'Modus wavelog: fremder Token nennt beide Konten; Anmeldeprotokoll hält den echten Grund fest, nie den Token'
+);
+
+check(
+    CurlHttpClient::mayFollowRedirect('http://do4xy.de/Wavelog/index.php/api/v2/token', 'https://do4xy.de/Wavelog/index.php/api/v2/token')
+    && CurlHttpClient::mayFollowRedirect('https://do4xy.de/a', 'https://DO4XY.de/b')
+    && !CurlHttpClient::mayFollowRedirect('https://do4xy.de/a', 'http://do4xy.de/a')
+    && !CurlHttpClient::mayFollowRedirect('https://do4xy.de/a', 'https://evil.example/a')
+    && !CurlHttpClient::mayFollowRedirect('https://do4xy.de/a', 'https://do4xy.de:8443/a')
+    && !CurlHttpClient::mayFollowRedirect('https://do4xy.de/a', '/relativ'),
+    'Weiterleitungen mit Token nur auf demselben Host (http zu https erlaubt, nie zurück, kein anderer Port)'
+);
+
+$redirectDir = tempDir();
+file_put_contents($redirectDir . '/router.php', <<<'PHP'
+<?php
+$path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
+$port = $_SERVER['SERVER_PORT'];
+if ($path === '/gleich') { header('Location: http://127.0.0.1:' . $port . '/echo', true, 302); exit; }
+if ($path === '/fremd') { header('Location: http://localhost:' . $port . '/echo', true, 302); exit; }
+header('Content-Type: application/json');
+echo json_encode(['host' => $_SERVER['HTTP_HOST'], 'key' => $_SERVER['HTTP_X_API_KEY'] ?? null, 'auth' => $_SERVER['HTTP_AUTHORIZATION'] ?? null]);
+PHP);
+$redirectPort = 0;
+$redirectServer = null;
+for ($try = 0; $try < 5 && $redirectServer === null; $try++) {
+    $redirectPort = random_int(20000, 60000);
+    $candidate = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $redirectPort, $redirectDir . '/router.php'], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $redirectPipes);
+    for ($wait = 0; $wait < 40; $wait++) {
+        $probe = @fsockopen('127.0.0.1', $redirectPort, $errno, $errstr, 0.1);
+        if ($probe !== false) {
+            fclose($probe);
+            $redirectServer = $candidate;
+            break;
+        }
+        usleep(50_000);
+    }
+    if ($redirectServer === null && is_resource($candidate)) {
+        proc_terminate($candidate);
+    }
+}
+$curlSecret = 'wl2_' . bin2hex(random_bytes(20));
+$curl = new CurlHttpClient();
+$sameHost = $redirectServer !== null ? $curl->request('GET', 'http://127.0.0.1:' . $redirectPort . '/gleich', ['X-API-Key' => $curlSecret, 'Authorization' => 'Bearer ' . $curlSecret]) : null;
+$otherHost = $redirectServer !== null ? $curl->request('GET', 'http://127.0.0.1:' . $redirectPort . '/fremd', ['X-API-Key' => $curlSecret]) : null;
+$otherHostAnonymous = $redirectServer !== null ? $curl->request('GET', 'http://127.0.0.1:' . $redirectPort . '/fremd') : null;
+if ($redirectServer !== null) {
+    proc_terminate($redirectServer);
+    proc_close($redirectServer);
+}
+$sameHostData = json_decode((string) $sameHost?->body, true);
+$anonymousData = json_decode((string) $otherHostAnonymous?->body, true);
+check(
+    $redirectServer !== null && $sameHost?->status === 200 && ($sameHostData['key'] ?? null) === $curlSecret && ($sameHostData['auth'] ?? null) === 'Bearer ' . $curlSecret
+    && $otherHost?->status === 302 && !str_contains((string) $otherHost->body, $curlSecret)
+    && $otherHostAnonymous?->status === 200 && ($anonymousData['host'] ?? '') === 'localhost:' . $redirectPort,
+    'curl folgt Weiterleitungen mit Token auf demselben Host samt Headern, gibt sie an andere Hosts nicht weiter; Anfragen ohne Token folgen wie bisher'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

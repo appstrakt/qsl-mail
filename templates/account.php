@@ -77,6 +77,7 @@ $tokenState = (string) ($token_state ?? 'none');
       <section class="panel card" id="wavelog-token">
         <h2>Wavelog-API-Token</h2>
         <p class="muted">QSO-Abruf, Stationsprofile und Wavelog-Updates dieses Kontos laufen mit diesem persönlichen Token. qsl-mail speichert ihn verschlüsselt und zeigt ihn nie wieder an.</p>
+        <p class="muted">In Wavelog unter „API-Schlüssel“ einen API-v2-Token mit den Rechten <?= implode(', ', array_map(static fn(string $s): string => '<code>' . $h($s) . '</code>', \QslMail\Application::REQUIRED_TOKEN_SCOPES)) ?> anlegen, empfohlen zusätzlich <?= implode(', ', array_map(static fn(string $s): string => '<code>' . $h($s) . '</code>', \QslMail\Application::OPTIONAL_TOKEN_SCOPES)) ?>.</p>
         <p class="token-status">Status:
 <?php if ($tokenState === 'stored'): ?>
           <strong>hinterlegt</strong> (endet auf <code>…<?= $h($token_hint ?? '') ?></code><?= ($token_owner ?? '') !== '' ? ', Wavelog-Konto ' . $h($token_owner) : '' ?><?= ($token_saved_utc ?? '') !== '' ? ', gespeichert ' . $h($token_saved_utc) : '' ?>)

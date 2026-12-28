@@ -1463,11 +1463,12 @@ final class Application
         'wiederholung' => 'Die beiden neuen Passwörter stimmen nicht überein.',
         'gleich' => 'Das neue Passwort muss sich vom bisherigen unterscheiden.',
         'nicht-verfuegbar' => 'Das Passwort dieses Kontos wird nicht in qsl-mail verwaltet.',
-        'token-format' => 'Das ist kein Wavelog-API-v2-Token (Format wl2_…). Der Token wird in Wavelog unter „API-Schlüssel“ angelegt.',
-        'token-abgelehnt' => 'Wavelog hat den Token abgelehnt (unbekannt, widerrufen oder abgelaufen). Es wurde nichts gespeichert.',
-        'token-fremd' => 'Der Token gehört zu einem anderen Wavelog-Konto. Bitte einen Token des eigenen Kontos verwenden. Es wurde nichts gespeichert.',
-        'token-wavelog' => 'Wavelog ist nicht erreichbar. Der Token wurde nicht gespeichert; bitte später erneut versuchen.',
+        'token-format' => 'Das ist kein Wavelog-API-v2-Token (Format wl2_…). Der Token wird in Wavelog unter „API-Schlüssel“ angelegt; ältere API-v1-Schlüssel nimmt Wavelog API v2 nicht an.',
     ];
+    /** Scopes qsl-mail cannot work without: station profiles, QSO list and the QSL status update. */
+    public const REQUIRED_TOKEN_SCOPES = ['station:read', 'qso:read', 'qso:write'];
+    /** Without these qsl-mail falls back: no Wavelog name lookup, electronic confirmations via the QSO list. */
+    public const OPTIONAL_TOKEN_SCOPES = ['lookup:read', 'confirmation:read'];
     private const USERS_NOTICES = [
         'angelegt' => 'Benutzer angelegt. Beim ersten Anmelden muss ein eigenes Passwort festgelegt werden.',
         'rolle' => 'Die Rolle wurde geändert.',
@@ -1675,9 +1676,17 @@ final class Application
             default => 'missing',
         };
         $errorCode = (string) ($query['fehler'] ?? '');
+        $notice ??= self::ACCOUNT_NOTICES[(string) ($query['hinweis'] ?? '')] ?? null;
+        $withoutScopes = array_values(array_intersect(
+            explode(',', (string) ($query['ohne'] ?? '')),
+            self::OPTIONAL_TOKEN_SCOPES,
+        ));
+        if ($notice !== null && ($query['hinweis'] ?? '') === 'token-gespeichert' && $withoutScopes !== []) {
+            $notice .= ' ' . self::optionalScopeNote($withoutScopes);
+        }
         return Response::html($this->render('account', [
             'station_id' => (int) ($query['station_id'] ?? 0),
-            'notice' => $notice ?? (self::ACCOUNT_NOTICES[(string) ($query['hinweis'] ?? '')] ?? null),
+            'notice' => $notice,
             'error' => $error ?? (isset(self::ACCOUNT_ERRORS[$errorCode]) ? sprintf(self::ACCOUNT_ERRORS[$errorCode], $this->minPasswordLength()) : null),
             'must_change' => $user !== null && $user->mustChangePassword,
             'manages_passwords' => $managesPassword,
@@ -1747,24 +1756,45 @@ final class Application
         if (!WavelogUserDirectory::looksLikeToken($token)) {
             return $back('fehler', 'token-format');
         }
+        $reject = function (string $reason) use ($user): Response {
+            $this->auth?->log('token_rejected', $user->username, $reason);
+            return $this->accountPage([], null, 'Der Token wurde nicht gespeichert: ' . $reason . '.');
+        };
         if ($this->appWavelog === null) {
-            return $back('fehler', 'token-wavelog');
+            return $reject('Wavelog ist in qsl-mail nicht konfiguriert (wavelog_url fehlt)');
         }
         try {
             $info = $this->appWavelog->tokenInfo($token, WavelogUserDirectory::TIMEOUT_SECONDS);
         } catch (WavelogError $exc) {
-            $this->auth?->log('token_rejected', $user->username, $exc->statusCode !== null ? 'Wavelog-Status ' . $exc->statusCode : 'Wavelog nicht erreichbar');
-            return $back('fehler', in_array($exc->statusCode, [401, 403], true) ? 'token-abgelehnt' : 'token-wavelog');
+            return $reject($exc->reason());
         }
         $owner = strtoupper(trim((string) ($info['owner'] ?? '')));
         $wavelogUserId = (int) $info['user_id'];
         if ($user->source === WavelogUserDirectory::SOURCE && (string) $wavelogUserId !== $user->ref) {
-            $this->auth?->log('token_rejected', $user->username, 'Token eines anderen Wavelog-Kontos');
-            return $back('fehler', 'token-fremd');
+            return $reject('Der Token gehört zum Wavelog-Konto ' . ($owner !== '' ? $owner : 'Nr. ' . $wavelogUserId)
+                . ', angemeldet ist ' . $user->username . '. Bitte einen Token des eigenen Kontos verwenden');
         }
+        $scopes = $info['scopes'] ?? null;
+        $missing = is_array($scopes) ? array_values(array_diff(self::REQUIRED_TOKEN_SCOPES, $scopes)) : [];
+        if ($missing !== []) {
+            return $reject('Dem Token fehlen Rechte, ohne die qsl-mail nicht arbeiten kann: ' . implode(', ', $missing)
+                . '. In Wavelog einen Token mit ' . implode(', ', array_merge(self::REQUIRED_TOKEN_SCOPES, self::OPTIONAL_TOKEN_SCOPES)) . ' anlegen');
+        }
+        $withoutOptional = is_array($scopes) ? array_values(array_diff(self::OPTIONAL_TOKEN_SCOPES, $scopes)) : [];
         $this->storeAccountToken((int) $account['id'], $token, $owner, $wavelogUserId);
-        $this->auth?->log('token_saved', $user->username, 'Wavelog-Konto ' . $owner);
-        return $back('hinweis', 'token-gespeichert');
+        $this->auth?->log('token_saved', $user->username, 'Wavelog-Konto ' . $owner . ($withoutOptional !== [] ? ', ohne ' . implode(', ', $withoutOptional) : ''));
+        return Response::redirect($this->basePath . '/konto?hinweis=token-gespeichert'
+            . ($withoutOptional !== [] ? '&ohne=' . rawurlencode(implode(',', $withoutOptional)) : ''));
+    }
+
+    /** @param list<string> $scopes */
+    private static function optionalScopeNote(array $scopes): string
+    {
+        $effects = [
+            'lookup:read' => 'ohne lookup:read keine Namenssuche über Wavelog',
+            'confirmation:read' => 'ohne confirmation:read werden elektronische Bestätigungen langsamer über die QSO-Liste ermittelt',
+        ];
+        return 'Hinweis: ' . implode('; ', array_map(static fn(string $s): string => $effects[$s] ?? $s, $scopes)) . '.';
     }
 
     private function checkOwnToken(array $query): Response
@@ -1781,12 +1811,21 @@ final class Application
             $stations = $this->wavelog->listStations();
         } catch (WavelogError $exc) {
             $this->activateAccount($this->store->accountId());
-            return $this->accountPage($query, null, 'Verbindung fehlgeschlagen: ' . $exc->getMessage());
+            return $this->accountPage($query, null, 'Verbindung fehlgeschlagen: ' . $exc->reason() . '.'
+                . ($exc->tokenRevoked() ? ' Bitte einen neuen Token hinterlegen.' : ''));
         }
         $owner = strtoupper(trim((string) ($info['owner'] ?? '')));
+        $scopes = $info['scopes'] ?? null;
+        $missing = is_array($scopes) ? array_values(array_diff(self::REQUIRED_TOKEN_SCOPES, $scopes)) : [];
+        $withoutOptional = is_array($scopes) ? array_values(array_diff(self::OPTIONAL_TOKEN_SCOPES, $scopes)) : [];
+        if ($missing !== []) {
+            return $this->accountPage($query, null, 'Der Token ist gültig (Wavelog-Konto ' . ($owner !== '' ? $owner : 'ohne Rufzeichen')
+                . '), aber ihm fehlen Rechte: ' . implode(', ', $missing) . '. Bitte einen neuen Token hinterlegen.');
+        }
         return $this->accountPage(
             $query,
-            'Verbindung in Ordnung: Wavelog-Konto ' . ($owner !== '' ? $owner : 'ohne Rufzeichen') . ', ' . count($stations) . ' Stationsprofil(e).',
+            'Verbindung in Ordnung: Wavelog-Konto ' . ($owner !== '' ? $owner : 'ohne Rufzeichen') . ', ' . count($stations) . ' Stationsprofil(e).'
+                . ($withoutOptional !== [] ? ' ' . self::optionalScopeNote($withoutOptional) : ''),
         );
     }
 

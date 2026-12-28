@@ -5,9 +5,34 @@ namespace QslMail;
 
 final class WavelogError extends \RuntimeException
 {
-    public function __construct(string $message, public ?int $statusCode = null)
+    /** @param ?string $errorCode error.code of a Wavelog API v2 error, e.g. invalid_token or insufficient_scope */
+    public function __construct(string $message, public ?int $statusCode = null, public ?string $errorCode = null)
     {
         parent::__construct($message);
+    }
+
+    /** A revoked, expired or unknown token, as opposed to a request on which Wavelog never saw a token. */
+    public function tokenRevoked(): bool
+    {
+        return $this->statusCode === 401 && $this->errorCode !== 'unauthorized';
+    }
+
+    /** Why Wavelog refused a token, in words for the account page and the log. Never contains the token. */
+    public function reason(): string
+    {
+        return match (true) {
+            $this->errorCode === 'unauthorized' => 'Wavelog hat keinen Token erhalten (Header Authorization und X-API-Key fehlen auf dem Weg zu Wavelog)',
+            $this->errorCode === 'token_expired' => 'Der Token ist in Wavelog abgelaufen',
+            $this->errorCode === 'club_access_revoked' => 'Token von Wavelog gesperrt (Club-Mitgliedschaft beendet)',
+            $this->errorCode === 'insufficient_scope' => $this->getMessage(),
+            $this->statusCode === 401 => 'Wavelog kennt den Token nicht oder er wurde widerrufen',
+            $this->statusCode === 403 => 'Token von Wavelog gesperrt (z. B. Club-Mitgliedschaft beendet)',
+            $this->statusCode === 429 => 'Wavelog drosselt Anfragen von qsl-mail nach zu vielen Fehlversuchen; bitte in einigen Minuten erneut versuchen',
+            $this->statusCode === 404 => 'API v2 unter wavelog_url nicht gefunden',
+            $this->statusCode !== null && $this->statusCode >= 300 && $this->statusCode < 400 => $this->getMessage(),
+            $this->statusCode !== null && $this->statusCode >= 500 => 'Wavelog meldet einen Serverfehler (HTTP ' . $this->statusCode . ')',
+            default => 'Wavelog nicht erreichbar',
+        };
     }
 }
 
@@ -42,7 +67,7 @@ interface WavelogApi
      * Wavelog 3.2.7 answers with id, name, owner (callsign of the token's account), user_id,
      * scopes and expires_at; it does not expose the username or user_type.
      *
-     * @return array{owner:?string,user_id:int}
+     * @return array{owner:?string,user_id:int,scopes?:?list<string>} scopes null when Wavelog does not list them
      * @throws WavelogError on any rejection or when Wavelog cannot be reached
      */
     public function tokenInfo(?string $token = null, ?float $timeout = null): array;
@@ -366,13 +391,17 @@ final class WavelogClient implements WavelogApi
         if ($userId < 1) {
             throw new WavelogError('Wavelog lieferte keinen Token-Besitzer');
         }
-        return ['owner' => $owner, 'user_id' => $userId];
+        $scopes = is_array($data['scopes'] ?? null)
+            ? array_values(array_filter($data['scopes'], 'is_string'))
+            : null;
+        return ['owner' => $owner, 'user_id' => $userId, 'scopes' => $scopes];
     }
 
     /**
-     * @param ?string $userToken A visitor's own token, used for this one request only. It is sent
-     *                           solely as Authorization header: curl drops that header on redirects
-     *                           to other hosts, a custom X-API-Key header would be forwarded.
+     * @param ?string $userToken A visitor's own token, used for this one request only. Like the app
+     *                           token it goes as Authorization and as X-API-Key: Plesk/Apache in front
+     *                           of Wavelog may strip Authorization. The HTTP client only follows
+     *                           redirects on the same host, so neither header can leave it.
      */
     private function request(
         string $method,
@@ -385,11 +414,10 @@ final class WavelogClient implements WavelogApi
     ): array {
         $lastError = null;
         $headers = ['Accept' => 'application/json'];
-        if ($userToken !== null) {
-            $headers['Authorization'] = 'Bearer ' . $userToken;
-        } elseif ($auth) {
-            $headers['Authorization'] = 'Bearer ' . $this->token;
-            $headers['X-API-Key'] = $this->token;
+        $token = $userToken ?? ($auth ? $this->token : null);
+        if ($token !== null) {
+            $headers['Authorization'] = 'Bearer ' . $token;
+            $headers['X-API-Key'] = $token;
         }
         $body = null;
         if ($json !== null) {
@@ -411,9 +439,16 @@ final class WavelogClient implements WavelogApi
                 $lastError = new WavelogError('API v2 unter ' . $url . ' nicht gefunden', 404);
                 continue;
             }
+            if ($response->status >= 300 && $response->status < 400) {
+                throw new WavelogError(
+                    'Wavelog leitet auf eine andere Adresse um (HTTP ' . $response->status . '); qsl-mail schickt den Token dorthin nicht mit. Bitte wavelog_url auf die endgültige Adresse setzen.',
+                    $response->status,
+                );
+            }
             $this->apiPrefix = $prefix;
             if ($response->status >= 400) {
-                throw new WavelogError($this->errorMessage($response), $response->status);
+                [$message, $code] = $this->errorDetails($response);
+                throw new WavelogError($message, $response->status, $code);
             }
             if ($response->status === 204 || $response->body === '') {
                 return [];
@@ -432,12 +467,22 @@ final class WavelogClient implements WavelogApi
         return $this->apiPrefix !== null ? [$this->apiPrefix] : ['/index.php/api/v2', '/api/v2'];
     }
 
-    private function errorMessage(HttpResponse $response): string
+    /** @return array{0:string,1:?string} message and Wavelog error code */
+    private function errorDetails(HttpResponse $response): array
     {
         $payload = json_decode($response->body, true);
         if (is_array($payload) && isset($payload['error']) && is_array($payload['error'])) {
-            return (string) ($payload['error']['message'] ?? ('Wavelog-Fehler ' . ($payload['error']['code'] ?? '')));
+            $error = $payload['error'];
+            $code = is_string($error['code'] ?? null) ? $error['code'] : null;
+            $required = $error['details']['required_scope'] ?? null;
+            if ($code === 'insufficient_scope' && is_string($required) && preg_match('/^[a-z_]+:(read|write)$/', $required) === 1) {
+                return [
+                    'Dem Wavelog-API-Token fehlt das Recht ' . $required . '. Bitte in Wavelog einen Token mit den nötigen Rechten anlegen und unter „Konto“ hinterlegen.',
+                    $code,
+                ];
+            }
+            return [(string) ($error['message'] ?? ('Wavelog-Fehler ' . ($code ?? ''))), $code];
         }
-        return 'Wavelog antwortete mit HTTP ' . $response->status;
+        return ['Wavelog antwortete mit HTTP ' . $response->status, null];
     }
 }

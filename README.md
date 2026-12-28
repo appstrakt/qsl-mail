@@ -137,7 +137,9 @@ Ein API-v2-Token (`wl2_…`) mit diesen Scopes anlegen:
 
 `lookup:read` und `confirmation:read` gehören zum vorgesehenen Token. Die Empfängeradresse holt die App zuerst aus dem QSO-Feld `email`, sonst bei QRZ und danach bei HamQTH.
 
-Dieselben Scopes braucht jeder persönliche Token, den ein Konto unter **Konto** hinterlegt oder mit dem es sich im Modus `wavelog` zum ersten Mal anmeldet.
+Dieselben Scopes braucht jeder persönliche Token, den ein Konto unter **Konto** hinterlegt oder mit dem es sich im Modus `wavelog` zum ersten Mal anmeldet. Ohne `station:read`, `qso:read` oder `qso:write` speichert **Konto** den Token nicht und nennt das fehlende Recht; fehlen nur `lookup:read` oder `confirmation:read`, wird er gespeichert und die Einschränkung erklärt.
+
+qsl-mail schickt jeden Token als `Authorization: Bearer …` und zusätzlich als `X-API-Key`, weil Apache unter Plesk den Header `Authorization` oft nicht an PHP weiterreicht. Leitet `wavelog_url` weiter (etwa von `http://` auf `https://`), folgt qsl-mail mit Token nur auf demselben Host; sonst `wavelog_url` auf die endgültige Adresse setzen. Lehnt Wavelog einen Token ab, stehen der Grund auf **Konto** und im Anmeldeprotokoll unter **Benutzer**, nie der Token selbst.
 
 ## Tests
 
