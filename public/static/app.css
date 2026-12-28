@@ -94,12 +94,13 @@ header.qsl-header p {
   background: transparent;
 }
 
-/* Wavelog header dropdown: Bootstrap navbar/dropdown classes styled by the loaded theme; fallbacks only apply without a theme. */
+/* Wavelog header dropdown: Bootstrap navbar/dropdown classes styled by the loaded theme; fallbacks only apply without a theme.
+   Font size follows the qsl-mail body (0.96rem) instead of the theme's 1rem so the menu matches the rest of the page. */
 .top-nav {
   display: flex;
   align-items: center;
   margin-left: auto;
-  font-size: var(--bs-body-font-size, 1rem);
+  font-size: 0.96rem;
 }
 
 .top-nav .navbar-nav {
@@ -146,6 +147,7 @@ header.qsl-header p {
 }
 
 .top-nav .dropdown-menu {
+  --bs-dropdown-font-size: 0.96rem;
   position: absolute;
   top: 100%;
   right: 0;
@@ -203,11 +205,12 @@ header.qsl-header p {
   opacity: 1;
 }
 
+/* Same visual size as the Font Awesome icons in Wavelog's header dropdown (about 12.5px). */
 .nav-icon {
   display: inline-block;
-  width: 1em;
-  height: 1em;
-  vertical-align: -0.125em;
+  width: 0.78rem;
+  height: 0.78rem;
+  vertical-align: -0.05em;
   fill: currentColor;
   overflow: visible;
 }

@@ -582,7 +582,7 @@ $sub->app->basePath = '/qsl-mail/public';
 $sub->app->assetBase = '/qsl-mail/public';
 $subPage = $sub->app->handle('GET', Application::stripBase('/qsl-mail/public/index.php', '/qsl-mail/public'));
 check($subPage->status === 200 && str_contains($subPage->body, 'DL1ABC'), 'Startseite im Unterordner wird ausgeliefert');
-check(str_contains($subPage->body, 'href="/qsl-mail/public/static/app.css"'), 'CSS nutzt den Unterpfad');
+check(str_contains($subPage->body, 'href="/qsl-mail/public/static/app.css?v=' . Application::assetVersion() . '"'), 'CSS nutzt den Unterpfad');
 check(str_contains($subPage->body, 'src="/qsl-mail/public/logo"'), 'Logo nutzt den Unterpfad');
 check(str_contains($subPage->body, 'action="/qsl-mail/public/"'), 'Stationswahl nutzt den Unterpfad');
 $subDesignPage = $sub->app->handle('GET', Application::stripBase('/qsl-mail/public/kartendesign', '/qsl-mail/public'));
@@ -2493,6 +2493,39 @@ check(
     $navDropdownOk,
     'Hauptnavigation ist auf allen fünf Betreiberseiten ein Wavelog-Navbar-Dropdown, dessen Schalter die aktuelle Seite zeigt und genau diese markiert'
 );
+$cssRule = static function (string $css, string $selector): string {
+    return preg_match('/(?:^|\n)' . preg_quote($selector, '/') . '\s*\{([^}]*)\}/', $css, $ruleMatch) ? $ruleMatch[1] : '';
+};
+$navMenuCss = $cssRule($appCss, '.top-nav .dropdown-menu');
+$navIconCss = $cssRule($appCss, '.nav-icon');
+check(
+    str_contains($navMenuCss, 'position: absolute;')
+    && str_contains($navMenuCss, 'top: 100%;')
+    && str_contains($navMenuCss, 'z-index: 2000;')
+    && str_contains($cssRule($appCss, '.top-nav .dropdown'), 'position: relative;'),
+    'Geöffnetes Navigations-Dropdown schwebt absolut positioniert über dem Inhalt und vergrößert die Kopfzeile nicht'
+);
+check(
+    str_contains($navIconCss, 'width: 0.78rem;')
+    && str_contains($navIconCss, 'height: 0.78rem;')
+    && substr_count($opStill50->body, '<svg class="nav-icon" width="12" height="12" viewBox="0 0 16 16"') === 5,
+    'Menü-Icons sind wie im Wavelog-Header etwa 12,5 px groß, auch ohne Stylesheet höchstens 12 px'
+);
+check(
+    str_contains($cssRule($appCss, '.top-nav'), 'font-size: 0.96rem;')
+    && str_contains($navMenuCss, '--bs-dropdown-font-size: 0.96rem;')
+    && str_contains($navMenuCss, 'font-size: var(--bs-dropdown-font-size, 1rem);')
+    && str_contains($cssRule($appCss, 'body'), 'font-size: 0.96rem;'),
+    'Navigations-Dropdown nutzt die Schriftgröße der übrigen qsl-mail-Seite'
+);
+$assetVersion = Application::assetVersion();
+check(
+    preg_match('/^[0-9a-f]{12}$/', $assetVersion) === 1
+    && $assetVersion === substr(hash('sha256', $appCss), 0, 12)
+    && str_contains($opStill50->body, 'href="/static/app.css?v=' . $assetVersion . '"')
+    && str_contains($confirm->body, 'href="/static/app.css?v=' . $assetVersion . '"'),
+    'app.css wird mit Inhalts-Hash verlinkt, damit Browser nach einem Deploy keine veraltete Fassung nutzen'
+);
 check(
     !str_contains($previewPageResp->body, 'class="top-nav"')
     && !str_contains($previewPageResp->body, 'data-nav-menu')
@@ -2714,8 +2747,8 @@ check(
     $tOffline->status === 200
     && $tOfflineConfirm->status === 200
     && !str_contains($tOffline->body, '/assets/css/')
-    && str_contains($tOffline->body, 'href="/qsl-mail/public/static/app.css"')
-    && str_contains($tOfflineConfirm->body, 'href="/qsl-mail/public/static/app.css"'),
+    && str_contains($tOffline->body, 'href="/qsl-mail/public/static/app.css?v=' . Application::assetVersion() . '"')
+    && str_contains($tOfflineConfirm->body, 'href="/qsl-mail/public/static/app.css?v=' . Application::assetVersion() . '"'),
     'Offline-Fallback liefert lesbare Seiten mit lokalem app.css ohne hängende Theme-Links'
 );
 

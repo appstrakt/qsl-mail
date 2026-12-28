@@ -39,7 +39,7 @@ $navLast = array_key_last($navItems);
               <summary class="nav-link dropdown-toggle"><span class="nav-sr-only">Menü, aktuelle Seite: </span><span class="nav-menu-current"><?= $h($navItems[$navCurrent]['label']) ?></span></summary>
               <ul class="dropdown-menu dropdown-menu-end header-dropdown">
 <?php foreach ($navItems as $navKey => $navItem): ?>
-                <li><a class="dropdown-item<?= $navKey === $navCurrent ? ' active' : '' ?>" href="<?= $h($basePath . $navItem['path'] . $navQuery) ?>"<?= $navKey === $navCurrent ? ' aria-current="page"' : '' ?>><svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><?= $navItem['icon'] ?></svg> <?= $h($navItem['label']) ?></a></li>
+                <li><a class="dropdown-item<?= $navKey === $navCurrent ? ' active' : '' ?>" href="<?= $h($basePath . $navItem['path'] . $navQuery) ?>"<?= $navKey === $navCurrent ? ' aria-current="page"' : '' ?>><svg class="nav-icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><?= $navItem['icon'] ?></svg> <?= $h($navItem['label']) ?></a></li>
 <?php if ($navKey !== $navLast): ?>
                 <li><hr class="dropdown-divider"></li>
 <?php endif; ?>

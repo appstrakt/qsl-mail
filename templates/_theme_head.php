@@ -20,4 +20,4 @@ foreach ($themeSheets as $sheetUrl):
 <?php endforeach; ?>
   </style>
 <?php endif; ?>
-  <link rel="stylesheet" href="<?= $h($assetBase) ?>/static/app.css">
+  <link rel="stylesheet" href="<?= $h($assetBase) ?>/static/app.css<?= ($assetVersion ?? '') !== '' ? '?v=' . $h($assetVersion) : '' ?>">

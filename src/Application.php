@@ -236,6 +236,17 @@ final class Application
         return ['', ''];
     }
 
+    /** Content hash for app.css links: Apache serves the file without Cache-Control, so browsers would otherwise keep stale CSS. */
+    public static function assetVersion(): string
+    {
+        static $version = null;
+        if ($version === null) {
+            $hash = @hash_file('sha256', QSLMAIL_ROOT . '/public/static/app.css');
+            $version = is_string($hash) ? substr($hash, 0, 12) : '';
+        }
+        return $version;
+    }
+
     public static function stripBase(string $path, string $base): string
     {
         $path = self::cleanPath($path);
@@ -1289,6 +1300,7 @@ final class Application
     {
         $context['basePath'] = $this->basePath;
         $context['assetBase'] = $this->assetBase;
+        $context['assetVersion'] = self::assetVersion();
         $context['wavelogTheme'] = $this->themeResolver->resolve();
         extract($context, EXTR_SKIP);
         ob_start();
