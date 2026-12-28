@@ -76,6 +76,8 @@ final class Auth
         $this->store->createSession($session->idHash, $user->source, $user->ref, $session->csrfToken, $now, $session->expiresAt);
         if ($user->source === LocalUserDirectory::SOURCE && ctype_digit($user->ref)) {
             $this->store->touchUserLogin((int) $user->ref, $now);
+        } elseif ($user->source === WavelogUserDirectory::SOURCE && ctype_digit($user->ref)) {
+            $this->store->recordWavelogLogin((int) $user->ref, $user->username, $user->role, $now);
         }
         return [$cookieValue, $session];
     }

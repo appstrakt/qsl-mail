@@ -65,7 +65,11 @@ $minLength = (int) ($min_length ?? 12);
       </section>
 <?php else: ?>
       <section class="panel card">
+<?php if ($user !== null && $user->source === \QslMail\WavelogUserDirectory::SOURCE): ?>
+        <p class="muted">Die Anmeldung läuft über das Wavelog-Konto (Wavelog-Benutzer-ID <?= $h($user->ref) ?>) und einen persönlichen API-Token. qsl-mail speichert den Token nicht; Token werden in Wavelog angelegt und widerrufen. Die Sitzung endet spätestens nach 12 Stunden.</p>
+<?php else: ?>
         <p class="muted">Das Passwort dieses Kontos wird nicht in qsl-mail verwaltet.</p>
+<?php endif; ?>
       </section>
 <?php endif; ?>
     </div>

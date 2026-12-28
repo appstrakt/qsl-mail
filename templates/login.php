@@ -32,19 +32,23 @@ $assetBase = (string) ($assetBase ?? '');
       <section class="panel card">
         <h2>Anmelden</h2>
 <?php if (empty($login_available)): ?>
-        <p class="muted">Die Anmeldung mit Wavelog ist noch nicht verfügbar. Bitte in <code>config.toml</code> unter <code>[auth]</code> den Modus <code>local</code> verwenden.</p>
+        <p class="muted">Die Anmeldung ist in diesem Modus nicht verfügbar. Bitte in <code>config.toml</code> unter <code>[auth]</code> den Modus <code>local</code> oder <code>wavelog</code> verwenden.</p>
 <?php else: ?>
 <?php if (!empty($needs_first_admin)): ?>
         <p class="muted">Es gibt noch keinen Benutzer. Den ersten Administrator auf dem Server anlegen:<br><code>php bin/benutzer.php admin-anlegen &lt;name&gt;</code></p>
 <?php endif; ?>
+<?php $wavelogLogin = ($auth_mode ?? '') === \QslMail\Auth::MODE_WAVELOG; ?>
+<?php if ($wavelogLogin): ?>
+        <p class="muted">Anmeldung mit dem Wavelog-Konto: Rufzeichen des Kontos und ein persönlicher API-v2-Token (<code>wl2_…</code>) aus Wavelog. qsl-mail prüft den Token einmal bei Wavelog und speichert ihn nicht.</p>
+<?php endif; ?>
         <form class="auth-form" method="post" action="<?= $h($basePath) ?>/anmelden">
           <input type="hidden" name="csrf_token" value="<?= $h($login_csrf ?? '') ?>">
           <input type="hidden" name="weiter" value="<?= $h($weiter ?? '/') ?>">
-          <label>Benutzername
-            <input type="text" name="username" class="text-input" value="<?= $h($username ?? '') ?>" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required autofocus>
+          <label><?= $wavelogLogin ? 'Rufzeichen (Wavelog-Konto)' : 'Benutzername' ?>
+            <input type="text" name="username" class="text-input" value="<?= $h($username ?? '') ?>" autocomplete="username" autocapitalize="<?= $wavelogLogin ? 'characters' : 'none' ?>" spellcheck="false" maxlength="64" required autofocus>
           </label>
-          <label>Passwort
-            <input type="password" name="password" class="text-input" autocomplete="current-password" maxlength="1024" required>
+          <label><?= $wavelogLogin ? 'Persönlicher Wavelog-API-Token' : 'Passwort' ?>
+            <input type="password" name="password" class="text-input" autocomplete="current-password" maxlength="1024"<?= $wavelogLogin ? ' placeholder="wl2_…"' : '' ?> required>
           </label>
           <div class="row actions">
             <button type="submit">Anmelden</button>

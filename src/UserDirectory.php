@@ -4,8 +4,8 @@ declare(strict_types=1);
 namespace QslMail;
 
 /**
- * Source of operator accounts. "local" is the closed user list in SQLite; a later "wavelog" directory
- * will check a personal Wavelog API v2 token via GET /api/v2/token and let every Wavelog user in.
+ * Source of operator accounts: "local" is the closed user list in SQLite, "wavelog" checks a personal
+ * Wavelog API v2 token via GET /api/v2/token and lets every Wavelog user in.
  */
 interface UserDirectory
 {
@@ -20,4 +20,7 @@ interface UserDirectory
 
     /** Whether operators manage accounts and passwords inside qsl-mail. */
     public function managesPasswords(): bool;
+
+    /** Reason of the last failed authenticate() for the admin-only login log; never contains credentials. */
+    public function lastFailure(): string;
 }

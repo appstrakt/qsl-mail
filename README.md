@@ -52,7 +52,16 @@ Danach Station wählen, offene QSOs prüfen und Karten senden. Das Kartendesign 
 
 ## Anmeldung
 
-Ohne Einstellung (`[auth] mode = "off"`) sind die Betreiberseiten wie bisher ohne Anmeldung erreichbar. Mit `mode = "local"` sind alle Seiten geschützt, außer den Seiten für QSL-Empfänger: Bestätigungsseite mit Token, Kartenbild, hochgeladene Karte, Logo und Stylesheet. Die Vorschau der Bestätigungsseite gehört zum Betreiberbereich.
+Ohne Einstellung (`[auth] mode = "off"`) sind die Betreiberseiten wie bisher ohne Anmeldung erreichbar. Mit `mode = "local"` oder `mode = "wavelog"` sind alle Seiten geschützt, außer den Seiten für QSL-Empfänger: Bestätigungsseite mit Token, Kartenbild, hochgeladene Karte, Logo und Stylesheet. Die Vorschau der Bestätigungsseite gehört zum Betreiberbereich.
+
+Für beide Modi gilt:
+
+- Eine Sitzung gilt 12 Stunden. Nach 5 Fehlversuchen für einen Namen (oder 50 insgesamt) innerhalb von 15 Minuten wird die Anmeldung vorübergehend gesperrt.
+- Das Anmeldeprotokoll unter **Benutzer** speichert Ereignis, Name, Grund und Zeit, keine IP-Adressen, Passwörter oder Token.
+- Das Sitzungs-Cookie ist `Secure`. Lokal mit dem PHP-Built-in-Server funktioniert die Anmeldung daher nur über `http://localhost`.
+- Beim Umschalten des Modus gelten bestehende Sitzungen des anderen Modus nicht mehr.
+
+### Eigene Benutzer (`mode = "local"`)
 
 Vor dem Einschalten den ersten Administrator per SSH auf dem Server anlegen. Das Passwort wird verdeckt abgefragt:
 
@@ -67,11 +76,18 @@ Den Befehl als derselbe Systembenutzer ausführen, unter dem PHP für die Domain
 - Neue Benutzer und zurückgesetzte Passwörter müssen beim nächsten Anmelden ein eigenes Passwort festlegen. Es gibt keinen E-Mail-Versand für Passwörter.
 - Eigenes Passwort ändern: **Konto** im Menü. Passwörter haben mindestens 12 Zeichen.
 - Ausgesperrt: `php bin/benutzer.php passwort-setzen <name>` setzt ein neues Passwort und beendet alle Sitzungen dieses Benutzers. `php bin/benutzer.php liste` zeigt alle Benutzer.
-- Eine Sitzung gilt 12 Stunden. Nach 5 Fehlversuchen für einen Benutzernamen (oder 50 insgesamt) innerhalb von 15 Minuten wird die Anmeldung vorübergehend gesperrt.
-- Das Anmeldeprotokoll unter **Benutzer** speichert Ereignis, Benutzername und Zeit, keine IP-Adressen und keine Passwörter.
-- Das Sitzungs-Cookie ist `Secure`. Lokal mit dem PHP-Built-in-Server funktioniert die Anmeldung daher nur über `http://localhost`.
 
-`mode = "wavelog"` (Anmeldung mit persönlichem Wavelog-API-Token) ist vorbereitet, aber noch nicht verfügbar; in diesem Modus ist keine Anmeldung möglich.
+### Wavelog-Konten (`mode = "wavelog"`)
+
+Jeder Benutzer der Wavelog-Instanz aus `wavelog_url` kann sich anmelden, mit dem **Rufzeichen seines Wavelog-Kontos** und einem **persönlichen API-v2-Token** (`wl2_…`). Es braucht weder MySQL-Zugang noch ein weiteres Secret; nur in `config.toml` unter `[auth]` `mode = "wavelog"` setzen.
+
+- Den Token legt jeder Benutzer in Wavelog selbst an. Für die Anmeldung reicht ein Token mit einem einzigen Lese-Recht (zum Beispiel `station:read`); qsl-mail prüft ihn nur über `GET /api/v2/token`.
+- qsl-mail schickt den Token bei der Anmeldung einmal an Wavelog und verwirft ihn danach. Er wird nicht gespeichert, nicht protokolliert und nicht in die Sitzung geschrieben.
+- Wavelog liefert zum Token nur das Rufzeichen und die Benutzer-ID des Kontos, nicht den Benutzernamen. Angemeldet wird deshalb mit dem Rufzeichen; es muss zum Token passen (Groß- und Kleinschreibung egal).
+- Rollen: Wavelog gibt über die API nicht preis, wer Wavelog-Administrator ist. **Administrator** in qsl-mail ist deshalb das Wavelog-Konto, dem der in qsl-mail eingetragene `wavelog_token` gehört; alle anderen sind **Betreiber**.
+- Club-Token: Wie in der Wavelog-API meldet ein Club-Token die Clubstation an (Rufzeichen der Clubstation), nicht das Mitglied. Ist die Mitgliedschaft in Wavelog beendet, lehnt Wavelog den Token ab und niemand wird eingelassen.
+- Ist Wavelog nicht erreichbar, lehnt qsl-mail jede Anmeldung mit derselben Meldung ab wie bei falschen Angaben. Laufende Sitzungen bleiben bis zum Ablauf gültig; ein in Wavelog widerrufener Token beendet eine laufende Sitzung nicht.
+- **Benutzer** zeigt in diesem Modus nur, wer sich angemeldet hat. Anlegen, Rollen und Passwort-Reset gibt es hier nicht; Konten werden in Wavelog verwaltet. Lokale Benutzer aus `mode = "local"` bleiben in der Datenbank, gelten aber nicht.
 
 ## Optional: PHP-Built-in-Server
 

@@ -21,6 +21,7 @@ use QslMail\Store;
 use QslMail\Tests\FakeWavelog;
 use QslMail\WavelogClient;
 use QslMail\WavelogTheme;
+use QslMail\WavelogUserDirectory;
 
 $failures = 0;
 $passed = 0;
@@ -3385,14 +3386,222 @@ check(
     'Unter /qsl-mail gelten Umleitungen und Cookie-Pfad nur für den Basispfad'
 );
 
-$wavelogModeApp = (new Harness(sampleQso()))->app;
-$wavelogModeApp->auth = new Auth($wavelogModeApp->store, Auth::MODE_WAVELOG);
-$wavelogModeApp->store->createUser('dk0wl', LocalUserDirectory::hashPassword('richtiges-passwort'), AuthUser::ROLE_ADMIN, false);
-[$wavelogLogin, $wavelogCookie] = loginAs($wavelogModeApp, 'dk0wl', 'richtiges-passwort');
+$noDirectoryApp = (new Harness(sampleQso()))->app;
+$noDirectoryApp->auth = new Auth($noDirectoryApp->store, Auth::MODE_WAVELOG);
+$noDirectoryApp->store->createUser('dk0wl', LocalUserDirectory::hashPassword('richtiges-passwort'), AuthUser::ROLE_ADMIN, false);
+[$noDirectoryLogin, $noDirectoryCookie] = loginAs($noDirectoryApp, 'dk0wl', 'richtiges-passwort');
 check(
-    $wavelogModeApp->handle('GET', '/')->status === 303 && $wavelogLogin->status === 503 && $wavelogCookie === null
-    && str_contains($wavelogModeApp->handle('GET', '/anmelden')->body, 'noch nicht verfügbar'),
-    'Modus wavelog ist vorbereitet, aber gesperrt: keine Anmeldung, Betreiberseiten bleiben geschützt'
+    $noDirectoryApp->handle('GET', '/')->status === 303 && $noDirectoryLogin->status === 503 && $noDirectoryCookie === null,
+    'Ohne Benutzerverzeichnis bleibt die Anmeldung gesperrt und lokale Konten gelten im Modus wavelog nicht'
+);
+
+// ---------------------------------------------------------------------------
+// Anmeldung mit Wavelog-Konto und persönlichem API-Token (Modus wavelog)
+// ---------------------------------------------------------------------------
+
+$tokenHttp = new class implements HttpClient {
+    /** @var list<array{method:string,url:string,headers:array<string,string>}> */
+    public array $calls = [];
+    public int $status = 200;
+    public string $body = '{"data":{"id":7,"name":"qsl-mail","owner":"DL1ABC","user_id":12,"scopes":["station:read"],"expires_at":null},"meta":{}}';
+
+    public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
+    {
+        $this->calls[] = ['method' => $method, 'url' => $url, 'headers' => $headers];
+        return new HttpResponse($this->status, $this->body);
+    }
+};
+$userToken = 'wl2_' . bin2hex(random_bytes(20));
+$tokenClient = new WavelogClient('https://wavelog.test', 'wl2_app_token_fuer_tests', $tokenHttp);
+$tokenResult = $tokenClient->tokenInfo($userToken, 5.0);
+$tokenCall = $tokenHttp->calls[0] ?? [];
+check(
+    $tokenResult === ['owner' => 'DL1ABC', 'user_id' => 12]
+    && ($tokenCall['method'] ?? '') === 'GET' && ($tokenCall['url'] ?? '') === 'https://wavelog.test/index.php/api/v2/token'
+    && ($tokenCall['headers']['Authorization'] ?? '') === 'Bearer ' . $userToken
+    && !isset($tokenCall['headers']['X-API-Key'])
+    && !str_contains(json_encode($tokenCall), 'wl2_app_token_fuer_tests'),
+    'tokenInfo fragt GET /api/v2/token nur mit dem Token des Besuchers als Bearer-Header ab (kein X-API-Key, kein App-Token)'
+);
+$tokenHttp->status = 401;
+$tokenHttp->body = '{"error":{"code":"invalid_token","message":"Invalid or revoked API token"}}';
+$tokenRejected = null;
+try {
+    $tokenClient->tokenInfo($userToken);
+} catch (QslMail\WavelogError $exc) {
+    $tokenRejected = $exc;
+}
+check(
+    $tokenRejected !== null && $tokenRejected->statusCode === 401 && !str_contains($tokenRejected->getMessage(), $userToken),
+    'Abgelehnter Token wirft WavelogError mit Status 401, ohne den Token in der Meldung'
+);
+
+$wlEnv = new Harness(sampleQso());
+$wlApp = $wlEnv->app;
+$wlFake = $wlEnv->fake;
+$wlNow = 1_800_000_000;
+$wlApp->auth = new Auth($wlApp->store, Auth::MODE_WAVELOG, static function () use (&$wlNow): int {
+    return $wlNow;
+}, new WavelogUserDirectory($wlApp->store, $wlFake));
+$opToken = 'wl2_' . bin2hex(random_bytes(20));
+$adminToken = 'wl2_' . bin2hex(random_bytes(20));
+$clubToken = 'wl2_' . bin2hex(random_bytes(20));
+$wlFake->tokenOwners = [
+    $opToken => ['owner' => 'dl1abc', 'user_id' => 12],
+    $adminToken => ['owner' => 'DO4XY', 'user_id' => 1],
+    $clubToken => ['owner' => 'DL0QSL', 'user_id' => 40],
+];
+$wlFake->appTokenOwner = ['owner' => 'DO4XY', 'user_id' => 1];
+
+$cfgWavelogApp = new Application(new Config(dataDir: tempDir(), authMode: 'wavelog'), $wlFake);
+check(
+    $cfgWavelogApp->auth instanceof Auth && $cfgWavelogApp->auth->directory() instanceof WavelogUserDirectory
+    && $cfgWavelogApp->handle('GET', '/')->status === 303,
+    'Config mit authMode wavelog nutzt das Wavelog-Benutzerverzeichnis mit dem vorhandenen Wavelog-Client'
+);
+
+$wlLoginPage = $wlApp->handle('GET', '/anmelden');
+check(
+    $wlLoginPage->status === 200 && str_contains($wlLoginPage->body, 'Rufzeichen (Wavelog-Konto)')
+    && str_contains($wlLoginPage->body, 'Persönlicher Wavelog-API-Token') && !str_contains($wlLoginPage->body, 'bin/benutzer.php'),
+    'Anmeldeseite im Modus wavelog fragt Rufzeichen und persönlichen API-Token ab'
+);
+
+$tokenCallsBefore = $wlFake->tokenCalls;
+[$wlOpLogin, $wlOpCookie] = loginAs($wlApp, 'DL1ABC', $opToken, '/protokoll');
+$wlOpCookies = [Auth::SESSION_COOKIE => $wlOpCookie];
+$wlOpUser = $wlApp->store->getWavelogUser(12);
+check(
+    $wlOpLogin->status === 303 && ($wlOpLogin->headers['Location'] ?? '') === '/protokoll' && is_string($wlOpCookie)
+    && str_contains((string) setCookieHeader($wlOpLogin, Auth::SESSION_COOKIE), 'HttpOnly; Secure; SameSite=Lax')
+    && $wlOpUser !== null && $wlOpUser['callsign'] === 'DL1ABC' && $wlOpUser['role'] === AuthUser::ROLE_OPERATOR
+    && $wlFake->tokenCalls === $tokenCallsBefore + 2,
+    'Wavelog-Benutzer meldet sich mit Rufzeichen und eigenem Token an und wird Betreiber'
+);
+$tokenCallsAfterLogin = $wlFake->tokenCalls;
+$wlOpHome = $wlApp->handle('GET', '/', [], [], [], null, $wlOpCookies);
+$wlOpUsers = $wlApp->handle('GET', '/benutzer', [], [], [], null, $wlOpCookies);
+$wlOpAccount = $wlApp->handle('GET', '/konto', [], [], [], null, $wlOpCookies);
+check(
+    $wlOpHome->status === 200 && str_contains($wlOpHome->body, 'Abmelden (DL1ABC)') && !str_contains($wlOpHome->body, 'href="/benutzer')
+    && $wlOpUsers->status === 403
+    && $wlOpAccount->status === 200 && !str_contains($wlOpAccount->body, 'action="/konto/passwort"') && str_contains($wlOpAccount->body, 'speichert den Token nicht')
+    && $wlFake->tokenCalls === $tokenCallsAfterLogin,
+    'Sitzung trägt ohne weitere Wavelog-Abfrage; Betreiber sieht keine Benutzerseite und kein Passwortformular'
+);
+
+$wlMismatch = loginAs($wlApp, 'DO4XY', $opToken);
+$wlUnknown = loginAs($wlApp, 'DL1ABC', 'wl2_' . bin2hex(random_bytes(20)));
+$wlBadFormat = loginAs($wlApp, 'DL1ABC', 'kein-token');
+$tokenCallsBeforeFormat = $wlFake->tokenCalls;
+loginAs($wlApp, 'DL1ABC', 'wl2_kurz');
+$wlFake->tokenFailure = 0;
+$wlDown = loginAs($wlApp, 'DL1ABC', $opToken);
+$wlFake->tokenFailure = 403;
+$wlRevoked = loginAs($wlApp, 'DL0QSL', $clubToken);
+$wlFake->tokenFailure = null;
+$sameMessage = static fn(array $result): bool => $result[0]->status === 200 && $result[1] === null
+    && str_contains($result[0]->body, 'Rufzeichen oder Token ist falsch.');
+check(
+    $sameMessage($wlMismatch) && $sameMessage($wlUnknown) && $sameMessage($wlBadFormat) && $sameMessage($wlDown) && $sameMessage($wlRevoked)
+    && $wlFake->tokenCalls === $tokenCallsBeforeFormat + 2,
+    'Falsches Rufzeichen, unbekannter Token, falsches Format, Wavelog-Ausfall und gesperrter Club-Token: einheitliche Meldung, niemand wird eingelassen'
+);
+
+[$wlClubLogin, $wlClubCookie] = loginAs($wlApp, 'dl0qsl', $clubToken);
+check(
+    $wlClubLogin->status === 303 && $wlClubCookie !== null && $wlApp->store->getWavelogUser(40)['role'] === AuthUser::ROLE_OPERATOR
+    && loginAs($wlApp, 'DL1ABC', $clubToken)[1] === null,
+    'Club-Token meldet sich wie in der Wavelog-API als Clubstation an (Rufzeichen der Clubstation), nicht als Mitglied'
+);
+
+[$wlAdminLogin, $wlAdminCookie] = loginAs($wlApp, 'do4xy', $adminToken);
+$wlAdminCookies = [Auth::SESSION_COOKIE => $wlAdminCookie];
+$wlUsersPage = $wlApp->handle('GET', '/benutzer', [], [], [], null, $wlAdminCookies);
+$wlAdminCsrf = csrfFrom($wlUsersPage->body);
+$wlCreate = $wlApp->handle('POST', '/benutzer/anlegen', [], [
+    'csrf_token' => $wlAdminCsrf, 'username' => 'neu', 'role' => 'admin', 'password' => 'start-passwort-1', 'password_repeat' => 'start-passwort-1',
+], [], null, $wlAdminCookies);
+$wlReset = $wlApp->handle('POST', '/benutzer/passwort', [], [
+    'csrf_token' => $wlAdminCsrf, 'user_id' => '1', 'password' => 'start-passwort-1', 'password_repeat' => 'start-passwort-1',
+], [], null, $wlAdminCookies);
+check(
+    $wlAdminLogin->status === 303 && $wlApp->store->getWavelogUser(1)['role'] === AuthUser::ROLE_ADMIN
+    && $wlUsersPage->status === 200 && str_contains($wlUsersPage->body, 'Angemeldete Wavelog-Benutzer')
+    && str_contains($wlUsersPage->body, 'DL1ABC') && str_contains($wlUsersPage->body, 'DL0QSL') && str_contains($wlUsersPage->body, 'DO4XY')
+    && !str_contains($wlUsersPage->body, '/benutzer/anlegen') && !str_contains($wlUsersPage->body, '/benutzer/passwort')
+    && ($wlCreate->headers['Location'] ?? '') === '/benutzer?fehler=nicht-verfuegbar'
+    && ($wlReset->headers['Location'] ?? '') === '/benutzer?fehler=nicht-verfuegbar'
+    && $wlApp->store->countUsers() === 0,
+    'Besitzer des qsl-mail-Tokens wird Administrator; /benutzer zeigt nur Anmeldungen, Anlegen und Passwort-Reset sind aus'
+);
+$wlAppDown = (new Harness(sampleQso()));
+$wlAppDown->fake->tokenOwners = [$adminToken => ['owner' => 'DO4XY', 'user_id' => 1]];
+$wlAppDown->fake->appTokenOwner = null;
+$wlAppDown->app->auth = new Auth($wlAppDown->app->store, Auth::MODE_WAVELOG, null, new WavelogUserDirectory($wlAppDown->app->store, $wlAppDown->fake));
+loginAs($wlAppDown->app, 'DO4XY', $adminToken);
+check(
+    $wlAppDown->app->store->getWavelogUser(1)['role'] === AuthUser::ROLE_OPERATOR,
+    'Lässt sich der Besitzer des qsl-mail-Tokens nicht ermitteln, gibt es keinen Administrator'
+);
+
+$wlTokenInName = loginAs($wlApp, $opToken, $opToken);
+$wlLogBody = $wlApp->handle('GET', '/benutzer', [], [], [], null, $wlAdminCookies)->body;
+$wlDbBytes = (string) file_get_contents($wlApp->store->dataDir . '/qslmail.db');
+foreach (glob($wlApp->store->dataDir . '/qslmail.db*') ?: [] as $dbPart) {
+    $wlDbBytes .= (string) file_get_contents($dbPart);
+}
+$allTokens = [$opToken, $adminToken, $clubToken];
+$tokenLeaks = array_filter($allTokens, static fn(string $t): bool => str_contains($wlDbBytes, $t) || str_contains($wlLogBody, $t)
+    || str_contains($wlTokenInName[0]->body, $t) || str_contains((string) json_encode($wlApp->store->listAuthLog(1000)), $t)
+    || str_contains($wlOpLogin->body . implode('', $wlOpLogin->cookies) . implode('', $wlOpLogin->headers), $t));
+check(
+    $tokenLeaks === [] && str_contains($wlLogBody, '(Token im Namensfeld)') && str_contains($wlLogBody, 'Rufzeichen passt nicht zum Token')
+    && str_contains($wlLogBody, 'Wavelog nicht erreichbar') && str_contains($wlLogBody, 'Club-Mitgliedschaft beendet'),
+    'Token landet weder in Datenbank, Sitzung, Cookies, Anmeldeprotokoll noch Seiten; das Protokoll nennt nur den Grund'
+);
+
+$throttleWl = new Harness(sampleQso());
+$throttleWlNow = 1_800_000_000;
+$throttleWl->app->auth = new Auth($throttleWl->app->store, Auth::MODE_WAVELOG, static function () use (&$throttleWlNow): int {
+    return $throttleWlNow;
+}, new WavelogUserDirectory($throttleWl->app->store, $throttleWl->fake));
+$throttleWl->fake->tokenOwners = [$opToken => ['owner' => 'DL1ABC', 'user_id' => 12]];
+for ($i = 0; $i < 5; $i++) {
+    loginAs($throttleWl->app, 'DL1ABC', 'wl2_' . bin2hex(random_bytes(20)));
+}
+$throttledCalls = $throttleWl->fake->tokenCalls;
+[$wlThrottled, $wlThrottledCookie] = loginAs($throttleWl->app, 'DL1ABC', $opToken);
+$callsDuringThrottle = $throttleWl->fake->tokenCalls - $throttledCalls;
+$throttleWlNow += 15 * 60 + 1;
+[, $wlAfterWindowCookie] = loginAs($throttleWl->app, 'DL1ABC', $opToken);
+check(
+    $wlThrottled->status === 429 && $wlThrottledCookie === null && $callsDuringThrottle === 0
+    && $wlAfterWindowCookie !== null,
+    'Drosselung gilt auch im Modus wavelog und fragt Wavelog während der Sperre nicht ab'
+);
+$wlExpiryCookies = [Auth::SESSION_COOKIE => $wlAfterWindowCookie];
+$wlLogoutCsrf = csrfFrom($throttleWl->app->handle('GET', '/konto', [], [], [], null, $wlExpiryCookies)->body);
+$wlBadLogout = $throttleWl->app->handle('POST', '/abmelden', [], ['csrf_token' => 'falsch'], [], null, $wlExpiryCookies);
+$wlLogout = $throttleWl->app->handle('POST', '/abmelden', [], ['csrf_token' => $wlLogoutCsrf], [], null, $wlExpiryCookies);
+$wlAfterLogout = $throttleWl->app->handle('GET', '/konto', [], [], [], null, $wlExpiryCookies);
+[, $wlExpiringCookie] = loginAs($throttleWl->app, 'DL1ABC', $opToken);
+$throttleWlNow += 12 * 3600 + 1;
+$wlExpired = $throttleWl->app->handle('GET', '/konto', [], [], [], null, [Auth::SESSION_COOKIE => $wlExpiringCookie]);
+check(
+    $wlBadLogout->status === 403 && ($wlLogout->headers['Location'] ?? '') === '/anmelden?abgemeldet=1'
+    && $wlAfterLogout->status === 303 && $wlExpired->status === 303,
+    'Im Modus wavelog gelten CSRF beim Abmelden und die Sitzungsdauer von 12 Stunden wie bei der lokalen Anmeldung'
+);
+
+$wlLocalSession = new Harness(sampleQso());
+$wlLocalSession->app->auth = new Auth($wlLocalSession->app->store, Auth::MODE_LOCAL);
+$wlLocalSession->app->store->createUser('dk0abc', LocalUserDirectory::hashPassword('richtiges-passwort'), AuthUser::ROLE_ADMIN, false);
+[, $localCookie] = loginAs($wlLocalSession->app, 'dk0abc', 'richtiges-passwort');
+$wlLocalSession->app->auth = new Auth($wlLocalSession->app->store, Auth::MODE_WAVELOG, null, new WavelogUserDirectory($wlLocalSession->app->store, $wlLocalSession->fake));
+check(
+    $wlLocalSession->app->handle('GET', '/', [], [], [], null, [Auth::SESSION_COOKIE => $localCookie])->status === 303,
+    'Nach dem Umschalten auf wavelog gelten bestehende lokale Sitzungen nicht mehr'
 );
 
 $cliData = tempDir();

@@ -23,6 +23,11 @@ final class LocalUserDirectory implements UserDirectory
         return true;
     }
 
+    public function lastFailure(): string
+    {
+        return '';
+    }
+
     public function authenticate(string $username, string $secret): ?AuthUser
     {
         $row = self::usernameProblem($username) === null ? $this->store->getUserByUsername($username) : null;

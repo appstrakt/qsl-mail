@@ -19,6 +19,13 @@ final class FakeWavelog implements WavelogApi
     public array $callsignLookups = [];
     public int $lookupCalls = 0;
     public ?string $failNextPatchError = null;
+    /** @var array<string, array{owner:?string,user_id:int}> GET /api/v2/token answers per token; null key = configured app token */
+    public array $tokenOwners = [];
+    /** @var array{owner:?string,user_id:int}|null */
+    public ?array $appTokenOwner = ['owner' => 'DO4XY', 'user_id' => 1];
+    /** HTTP status Wavelog answers /api/v2/token with (e.g. 403 for a revoked club membership); 0 = unreachable */
+    public ?int $tokenFailure = null;
+    public int $tokenCalls = 0;
 
     public function __construct(?array $stations = null, array $qsos = [], bool $supported = true, array $confirmations = [], array $callsignLookups = [])
     {
@@ -138,6 +145,19 @@ final class FakeWavelog implements WavelogApi
     public function getQso(int $qsoId): array
     {
         return $this->qsos[$qsoId];
+    }
+
+    public function tokenInfo(?string $token = null, ?float $timeout = null): array
+    {
+        $this->tokenCalls++;
+        if ($this->tokenFailure !== null) {
+            throw new WavelogError($this->tokenFailure === 0 ? 'Wavelog API v2 nicht erreichbar' : 'Wavelog-Fehler', $this->tokenFailure ?: null);
+        }
+        $info = $token === null ? $this->appTokenOwner : ($this->tokenOwners[$token] ?? null);
+        if ($info === null) {
+            throw new WavelogError('Invalid or revoked API token', 401);
+        }
+        return $info;
     }
 
     public function patchQso(int $qsoId, array $fields): array

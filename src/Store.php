@@ -158,6 +158,16 @@ final class Store
             'CREATE INDEX IF NOT EXISTS idx_login_failures ON login_failures (username_key, failed_at)'
         );
         $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS wavelog_users (
+                user_id INTEGER PRIMARY KEY,
+                callsign TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT \'operator\',
+                first_login_at TEXT NOT NULL,
+                last_login_at TEXT NOT NULL,
+                login_count INTEGER NOT NULL DEFAULT 0
+            )'
+        );
+        $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS auth_log (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 event TEXT NOT NULL,
@@ -742,6 +752,49 @@ final class Store
     {
         $stmt = $this->pdo->prepare('UPDATE users SET last_login_at = ? WHERE id = ?');
         $stmt->execute([gmdate('c', $timestamp), $id]);
+    }
+
+    /** Remembers a Wavelog account after a successful token login; callsign and role follow the latest login. */
+    public function recordWavelogLogin(int $userId, string $callsign, string $role, int $timestamp): void
+    {
+        $now = gmdate('c', $timestamp);
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO wavelog_users (user_id, callsign, role, first_login_at, last_login_at, login_count)
+             VALUES (?, ?, ?, ?, ?, 1)
+             ON CONFLICT(user_id) DO UPDATE SET
+                callsign = excluded.callsign, role = excluded.role,
+                last_login_at = excluded.last_login_at, login_count = login_count + 1'
+        );
+        $stmt->execute([$userId, $callsign, $role, $now, $now]);
+    }
+
+    /** @return array{user_id:int,callsign:string,role:string,first_login_at:string,last_login_at:string,login_count:int}|null */
+    public function getWavelogUser(int $userId): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM wavelog_users WHERE user_id = ?');
+        $stmt->execute([$userId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : self::hydrateWavelogUser($row);
+    }
+
+    /** @return list<array{user_id:int,callsign:string,role:string,first_login_at:string,last_login_at:string,login_count:int}> */
+    public function listWavelogUsers(): array
+    {
+        $stmt = $this->pdo->query('SELECT * FROM wavelog_users ORDER BY last_login_at DESC, user_id ASC');
+        $rows = $stmt ? $stmt->fetchAll(\PDO::FETCH_ASSOC) : [];
+        return array_map([self::class, 'hydrateWavelogUser'], $rows);
+    }
+
+    private static function hydrateWavelogUser(array $row): array
+    {
+        return [
+            'user_id' => (int) $row['user_id'],
+            'callsign' => (string) $row['callsign'],
+            'role' => (string) $row['role'],
+            'first_login_at' => (string) $row['first_login_at'],
+            'last_login_at' => (string) $row['last_login_at'],
+            'login_count' => (int) $row['login_count'],
+        ];
     }
 
     public function createSession(string $idHash, string $authSource, string $userRef, string $csrfToken, int $createdAt, int $expiresAt): void

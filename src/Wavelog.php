@@ -37,6 +37,15 @@ interface WavelogApi
     public function lookupCallsignNames(string $callsign, ?float $timeout = null): ?array;
     public function getQso(int $qsoId): array;
     public function patchQso(int $qsoId, array $fields): array;
+    /**
+     * GET /api/v2/token ("whoami") for the configured token, or for $token when given.
+     * Wavelog 3.2.7 answers with id, name, owner (callsign of the token's account), user_id,
+     * scopes and expires_at; it does not expose the username or user_type.
+     *
+     * @return array{owner:?string,user_id:int}
+     * @throws WavelogError on any rejection or when Wavelog cannot be reached
+     */
+    public function tokenInfo(?string $token = null, ?float $timeout = null): array;
 }
 
 final class WavelogClient implements WavelogApi
@@ -348,6 +357,23 @@ final class WavelogClient implements WavelogApi
         return is_array($payload['data'] ?? null) ? $payload['data'] : [];
     }
 
+    public function tokenInfo(?string $token = null, ?float $timeout = null): array
+    {
+        $payload = $this->request('GET', 'token', [], null, true, $timeout, $token);
+        $data = is_array($payload['data'] ?? null) ? $payload['data'] : [];
+        $owner = isset($data['owner']) && is_string($data['owner']) && trim($data['owner']) !== '' ? trim($data['owner']) : null;
+        $userId = is_numeric($data['user_id'] ?? null) ? (int) $data['user_id'] : 0;
+        if ($userId < 1) {
+            throw new WavelogError('Wavelog lieferte keinen Token-Besitzer');
+        }
+        return ['owner' => $owner, 'user_id' => $userId];
+    }
+
+    /**
+     * @param ?string $userToken A visitor's own token, used for this one request only. It is sent
+     *                           solely as Authorization header: curl drops that header on redirects
+     *                           to other hosts, a custom X-API-Key header would be forwarded.
+     */
     private function request(
         string $method,
         string $path,
@@ -355,10 +381,13 @@ final class WavelogClient implements WavelogApi
         ?array $json = null,
         bool $auth = true,
         ?float $timeout = null,
+        ?string $userToken = null,
     ): array {
         $lastError = null;
         $headers = ['Accept' => 'application/json'];
-        if ($auth) {
+        if ($userToken !== null) {
+            $headers['Authorization'] = 'Bearer ' . $userToken;
+        } elseif ($auth) {
             $headers['Authorization'] = 'Bearer ' . $this->token;
             $headers['X-API-Key'] = $this->token;
         }

@@ -9,6 +9,8 @@ $users = is_array($users ?? null) ? $users : [];
 $authLog = is_array($auth_log ?? null) ? $auth_log : [];
 $minLength = (int) ($min_length ?? 12);
 $me = isset($authUser) && $authUser instanceof \QslMail\AuthUser ? $authUser : null;
+$wavelogMode = ($auth_mode ?? '') === \QslMail\Auth::MODE_WAVELOG;
+$wavelogUsers = is_array($wavelog_users ?? null) ? $wavelog_users : [];
 $eventLabels = [
     'login' => 'Angemeldet',
     'login_failed' => 'Anmeldung fehlgeschlagen',
@@ -44,7 +46,7 @@ $eventLabels = [
         </a>
         <div>
           <h1>QSL-Mail</h1>
-          <p>Benutzer und Rollen verwalten</p>
+          <p><?= $wavelogMode ? 'Anmeldungen über Wavelog' : 'Benutzer und Rollen verwalten' ?></p>
         </div>
       </div>
 <?php $navCurrent = 'users'; $navStationQuery = $stationQuery; require __DIR__ . '/_operator_nav.php'; ?>
@@ -55,6 +57,42 @@ $eventLabels = [
       <?php if (!empty($error)): ?><div class="banner error" role="alert"><?= $h($error) ?></div><?php endif; ?>
       <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
 
+<?php if ($wavelogMode): ?>
+      <section class="panel card">
+        <h2>Angemeldete Wavelog-Benutzer</h2>
+        <p class="muted">Anmeldung mit Wavelog-Konto und persönlichem API-Token. Jeder Wavelog-Benutzer kann sich anmelden; Konten und Token werden in Wavelog verwaltet. Administrator ist das Wavelog-Konto, dem der in qsl-mail eingetragene API-Token gehört, alle anderen sind Betreiber.</p>
+<?php if ($wavelogUsers === []): ?>
+        <p class="muted">Noch niemand hat sich angemeldet.</p>
+<?php else: ?>
+        <div class="table-scroll">
+          <table id="wavelog-users-table">
+            <thead>
+              <tr>
+                <th>Rufzeichen</th>
+                <th>Wavelog-ID</th>
+                <th>Rolle</th>
+                <th>Erste Anmeldung</th>
+                <th>Letzte Anmeldung</th>
+                <th>Anmeldungen</th>
+              </tr>
+            </thead>
+            <tbody>
+<?php foreach ($wavelogUsers as $wlUser): ?>
+              <tr>
+                <td class="nowrap"><strong class="callsign"><?= $h($wlUser['callsign']) ?></strong><?= $me !== null && $me->ref === (string) $wlUser['user_id'] ? ' <span class="muted">(eigenes Konto)</span>' : '' ?></td>
+                <td class="nowrap"><?= $h($wlUser['user_id']) ?></td>
+                <td class="nowrap"><?= $h(\QslMail\AuthUser::roleLabel($wlUser['role'])) ?></td>
+                <td class="nowrap"><?= $h($wlUser['first_login_utc']) ?></td>
+                <td class="nowrap"><?= $h($wlUser['last_login_utc']) ?></td>
+                <td class="nowrap"><?= $h($wlUser['login_count']) ?></td>
+              </tr>
+<?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+<?php endif; ?>
+      </section>
+<?php else: ?>
       <section class="panel card">
         <h2>Benutzer</h2>
         <div class="table-scroll">
@@ -147,10 +185,11 @@ $eventLabels = [
           </div>
         </form>
       </section>
+<?php endif; ?>
 
       <section class="panel card">
         <h2>Anmeldeprotokoll</h2>
-        <p class="muted">Die letzten 50 Ereignisse. Es werden keine IP-Adressen und keine Passwörter gespeichert.</p>
+        <p class="muted">Die letzten 50 Ereignisse. Es werden keine IP-Adressen, Passwörter oder Token gespeichert.</p>
 <?php if ($authLog === []): ?>
         <p class="muted">Noch keine Einträge.</p>
 <?php else: ?>

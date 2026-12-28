@@ -47,11 +47,12 @@ final class Application
     ) {
         $this->store = $store ?? new Store($config->dataDir);
         $this->themeResolver = $themeResolver ?? new WavelogTheme($this->store, $config->wavelogUrl);
-        if ($config->authMode !== Auth::MODE_OFF) {
-            $this->auth = new Auth($this->store, $config->authMode);
-        }
         if ($this->wavelog === null && $config->wavelogConfigured()) {
             $this->wavelog = new WavelogClient($config->wavelogUrl, $config->wavelogToken);
+        }
+        if ($config->authMode !== Auth::MODE_OFF) {
+            $directory = $config->authMode === Auth::MODE_WAVELOG ? new WavelogUserDirectory($this->store, $this->wavelog) : null;
+            $this->auth = new Auth($this->store, $config->authMode, null, $directory);
         }
         if ($this->mailer === null) {
             $this->mailer = new SmtpMailer($config);
@@ -1458,6 +1459,7 @@ final class Application
             'login_csrf' => $token,
             'weiter' => self::safeReturnPath((string) ($query['weiter'] ?? '')),
             'login_available' => $directory !== null,
+            'auth_mode' => $auth?->mode ?? Auth::MODE_OFF,
             'needs_first_admin' => $directory instanceof LocalUserDirectory && $this->store->countUsers() === 0,
             'username' => $username,
         ]), $status);
@@ -1469,6 +1471,12 @@ final class Application
         $auth = $this->auth;
         $username = mb_substr(trim((string) ($post['username'] ?? '')), 0, 64);
         $password = (string) ($post['password'] ?? '');
+        // A Wavelog token typed into the name field must not end up in the log, the throttle table or the page.
+        $logName = $username;
+        if (stripos($username, 'wl2_') !== false) {
+            $username = '';
+            $logName = '(Token im Namensfeld)';
+        }
         $query = ['weiter' => (string) ($post['weiter'] ?? '')];
         $cookieToken = $cookies[Auth::LOGIN_CSRF_COOKIE] ?? '';
         if (!is_string($cookieToken) || $cookieToken === '' || !hash_equals($cookieToken, (string) ($post['csrf_token'] ?? ''))) {
@@ -1476,19 +1484,22 @@ final class Application
         }
         $directory = $auth?->directory();
         if ($auth === null || $directory === null) {
-            return $this->loginPage($query, 'Die Anmeldung mit Wavelog ist noch nicht verfügbar.', 503);
+            return $this->loginPage($query, 'Die Anmeldung ist in diesem Modus nicht verfügbar.', 503);
         }
-        if ($auth->isThrottled($username)) {
-            $auth->log('login_throttled', $username);
+        $wrongCredentials = $directory instanceof WavelogUserDirectory
+            ? 'Rufzeichen oder Token ist falsch.'
+            : 'Benutzername oder Passwort ist falsch.';
+        if ($auth->isThrottled($logName)) {
+            $auth->log('login_throttled', $logName);
             return $this->loginPage($query, 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.', 429, $username);
         }
-        $user = $directory->authenticate($username, $password);
+        $user = $username === '' ? null : $directory->authenticate($username, $password);
         if ($user === null) {
-            $auth->recordFailure($username);
-            $auth->log('login_failed', $username);
-            return $this->loginPage($query, 'Benutzername oder Passwort ist falsch.', 200, $username);
+            $auth->recordFailure($logName);
+            $auth->log('login_failed', $logName, $username === '' ? '' : $directory->lastFailure());
+            return $this->loginPage($query, $wrongCredentials, 200, $username);
         }
-        $auth->clearFailures($username);
+        $auth->clearFailures($logName);
         [$cookieValue, $this->session] = $auth->startSession($user);
         $auth->log('login', $user->username);
         $target = $user->mustChangePassword ? '/konto' : self::safeReturnPath((string) ($post['weiter'] ?? ''));
@@ -1522,6 +1533,7 @@ final class Application
             'error' => self::ACCOUNT_ERRORS[(string) ($query['fehler'] ?? '')] ?? null,
             'must_change' => $user !== null && $user->mustChangePassword,
             'manages_passwords' => $this->auth?->localDirectory() !== null && $user?->source === LocalUserDirectory::SOURCE,
+            'auth_mode' => $this->auth?->mode ?? Auth::MODE_OFF,
             'min_length' => LocalUserDirectory::MIN_PASSWORD_LENGTH,
         ]));
     }
@@ -1562,9 +1574,17 @@ final class Application
             'station_id' => (int) ($query['station_id'] ?? 0),
             'notice' => self::USERS_NOTICES[(string) ($query['hinweis'] ?? '')] ?? null,
             'error' => self::USERS_ERRORS[(string) ($query['fehler'] ?? '')] ?? null,
+            'auth_mode' => $this->auth?->mode ?? Auth::MODE_OFF,
             'users' => array_map(
                 static fn(array $user): array => $user + ['last_login_utc' => self::formatUtcTimestamp((string) ($user['last_login_at'] ?? ''))],
                 $this->store->listUsers(),
+            ),
+            'wavelog_users' => array_map(
+                static fn(array $user): array => $user + [
+                    'first_login_utc' => self::formatUtcTimestamp($user['first_login_at']),
+                    'last_login_utc' => self::formatUtcTimestamp($user['last_login_at']),
+                ],
+                $this->store->listWavelogUsers(),
             ),
             'auth_log' => array_map(
                 static fn(array $entry): array => $entry + ['created_at_utc' => self::formatUtcTimestamp($entry['created_at'])],

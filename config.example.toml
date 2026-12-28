@@ -30,6 +30,8 @@ use_ssl = false
 #   off     keine Anmeldung (Standard)
 #   local   eigene Benutzer in der SQLite-Datenbank; ersten Administrator vorher anlegen:
 #           php bin/benutzer.php admin-anlegen <name>
-#   wavelog Anmeldung mit persönlichem Wavelog-API-Token (noch nicht verfügbar)
+#   wavelog Anmeldung mit Rufzeichen des Wavelog-Kontos und persönlichem Wavelog-API-v2-Token;
+#           jeder Wavelog-Benutzer darf sich anmelden. Nutzt wavelog_url von oben, kein weiteres Secret.
+#           Administrator ist das Wavelog-Konto, dem wavelog_token gehört.
 # Unbekannte Werte gelten als "local". Die Bestätigungsseiten für QSL-Empfänger bleiben immer öffentlich.
 mode = "off"
