@@ -541,13 +541,12 @@ final class Application
         $rows = [];
         $deadline = microtime(true) + $this->callbookBudgetSeconds;
         $pending = false;
-        $this->callbookFailed = false;
         foreach ($paged['items'] as $qso) {
-            [$email, $source, $emailPending] = $this->emailForStartPage($qso, $deadline);
+            [$email, $source, $emailPending] = $this->emailForStartPage($qso);
             if ($emailPending) {
                 $pending = true;
             }
-            $contact = $this->resolveContactNames($qso, true, $deadline);
+            $contact = $this->resolveContactNames($qso, true, $deadline, false);
             $rows[] = [
                 'qso' => $qso,
                 'email' => $email,
@@ -558,10 +557,7 @@ final class Application
             ];
         }
         if ($pending) {
-            $notes[] = 'Die Adresssuche ist noch nicht für alle QSOs abgeschlossen.';
-        }
-        if ($this->callbookFailed) {
-            $errors[] = 'Die Adresssuche ist fehlgeschlagen.';
+            $notes[] = 'Fehlende Adressen holt der Hintergrundlauf. Bis dahin lässt sich das QSO nicht zum Versand auswählen.';
         }
         return [
             'stations' => $stations,
@@ -2356,7 +2352,7 @@ final class Application
     }
 
     /** @return array{0:?string,1:?string,2:bool} */
-    private function emailForStartPage(array $qso, float $deadline): array
+    private function emailForStartPage(array $qso): array
     {
         $fromQso = EmailResolve::normalizeEmail($qso['email'] ?? null);
         if ($fromQso !== null) {
@@ -2369,14 +2365,90 @@ final class Application
         if ($this->qrzLookup === null && $this->hamqthLookup === null) {
             return [null, null, false];
         }
-        $remaining = $deadline - microtime(true);
-        if ($remaining < 0.2) {
-            return [null, null, true];
+        return [null, null, true];
+    }
+
+    /**
+     * Looks up missing partner addresses for every account and stores them in that account's cache.
+     * The overview reads only the QSO field and this cache.
+     *
+     * @return array{accounts:int,checked:int,found:int,missing:int,failed:int,skipped:int,incomplete:bool}
+     */
+    public function lookupMissingAddresses(float $budgetSeconds = 60.0): array
+    {
+        $deadline = microtime(true) + max(1.0, $budgetSeconds);
+        $stats = [
+            'accounts' => 0,
+            'checked' => 0,
+            'found' => 0,
+            'missing' => 0,
+            'failed' => 0,
+            'skipped' => 0,
+            'incomplete' => false,
+        ];
+        $accountIds = $this->config->authMode === Auth::MODE_OFF
+            ? [Store::LEGACY_ACCOUNT_ID]
+            : $this->store->listAccountIds();
+        foreach ($accountIds as $accountId) {
+            if (microtime(true) >= $deadline) {
+                $stats['incomplete'] = true;
+                break;
+            }
+            $this->activateAccount($accountId, $this->config->authMode === Auth::MODE_OFF);
+            if ($this->wavelog === null) {
+                $stats['skipped']++;
+                continue;
+            }
+            $stats['accounts']++;
+            try {
+                $stations = $this->wavelog->listStations();
+            } catch (WavelogError) {
+                $stats['failed']++;
+                continue;
+            }
+            foreach ($stations as $station) {
+                if (microtime(true) >= $deadline) {
+                    $stats['incomplete'] = true;
+                    break 2;
+                }
+                try {
+                    $qsos = $this->wavelog->listQsos((int) ($station['id'] ?? 0));
+                } catch (WavelogError) {
+                    $stats['failed']++;
+                    continue;
+                }
+                foreach ($qsos as $qso) {
+                    if (microtime(true) >= $deadline) {
+                        $stats['incomplete'] = true;
+                        break 3;
+                    }
+                    if (EmailResolve::normalizeEmail($qso['email'] ?? null) !== null) {
+                        continue;
+                    }
+                    if ($this->cachedCallbook($qso) !== null) {
+                        continue;
+                    }
+                    $remaining = $deadline - microtime(true);
+                    if ($remaining < 0.2) {
+                        $stats['incomplete'] = true;
+                        break 3;
+                    }
+                    $this->qrzClient?->setTimeout($remaining);
+                    $this->hamqthClient?->setTimeout($remaining);
+                    $stats['checked']++;
+                    [$email] = $this->lookupAndRemember($qso);
+                    if ($this->lookupFailed) {
+                        $stats['failed']++;
+                    } elseif ($email !== null) {
+                        $stats['found']++;
+                    } else {
+                        $stats['missing']++;
+                    }
+                    $this->resolveContactNames($qso, true, $deadline, true);
+                }
+            }
         }
-        $this->qrzClient?->setTimeout($remaining);
-        $this->hamqthClient?->setTimeout($remaining);
-        [$email, $source] = $this->lookupAndRemember($qso);
-        return [$email, $source, false];
+        return $stats;
     }
 
     /** @return array{0:?string,1:?string} */
@@ -2432,7 +2504,7 @@ final class Application
     }
 
     /** @return array{first_name:string,last_name:string} */
-    private function resolveContactNames(array $qso, bool $allowLookup = true, ?float $deadline = null): array
+    private function resolveContactNames(array $qso, bool $allowLookup = true, ?float $deadline = null, bool $allowCallbook = true): array
     {
         $direct = Mapping::extractSeparateNames($qso);
         if ($direct['first_name'] !== '' || $direct['last_name'] !== '') {
@@ -2480,7 +2552,7 @@ final class Application
                 return ['first_name' => '', 'last_name' => ''];
             }
         }
-        if ($this->qrzClient !== null) {
+        if ($allowCallbook && $this->qrzClient !== null) {
             $contact = $this->qrzContacts[$callsign] ?? null;
             if ($contact === null) {
                 if ($deadline !== null && ($deadline - microtime(true)) < 0.2) {

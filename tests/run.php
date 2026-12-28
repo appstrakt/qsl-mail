@@ -495,8 +495,12 @@ $sent = &$env->sent;
 $lookups = &$env->lookups;
 $page = $app->handle('GET', '/');
 check($page->status === 200 && str_contains($page->body, 'DL1ABC'), 'Operator listet offenes QSO');
-check(str_contains($page->body, 'dl1abc@qrz.test') && str_contains($page->body, 'QRZ'), 'Operator zeigt QRZ-E-Mail');
-check($lookups['qrz'] === ['DL1ABC'] && $lookups['hamqth'] === [], 'HamQTH wird bei QRZ-Treffer nicht gefragt');
+check($lookups['qrz'] === [] && $lookups['hamqth'] === [] && str_contains($page->body, 'Adresse wird gesucht'), 'Übersicht fragt QRZ und HamQTH nicht und zeigt die fehlende Adresse als offen');
+$addressRun = $app->lookupMissingAddresses();
+check($addressRun['found'] === 1 && $lookups['qrz'] === ['DL1ABC'] && $lookups['hamqth'] === [], 'Hintergrundlauf nimmt QRZ vor HamQTH');
+$page = $app->handle('GET', '/');
+check(str_contains($page->body, 'dl1abc@qrz.test') && str_contains($page->body, 'QRZ'), 'Operator zeigt die vom Hintergrundlauf gespeicherte QRZ-E-Mail');
+check($lookups['qrz'] === ['DL1ABC'], 'Übersicht verwendet die gespeicherte Adresse ohne neue Suche');
 $indexPage = $app->handle('GET', '/index.php');
 check($indexPage->status === 200 && str_contains($indexPage->body, 'DL1ABC'), 'index.php zeigt die Operator-Startseite');
 
@@ -675,6 +679,9 @@ $noMailQso = sampleQso();
 $noMailQso['email'] = '';
 $noMail = new Harness($noMailQso, true, fn(string $call) => null, fn(string $call) => null);
 $page = $noMail->app->handle('GET', '/');
+check(str_contains($page->body, 'Adresse wird gesucht'), 'fehlende Adresse wird vor dem Hintergrundlauf als offen angezeigt');
+$noMail->app->lookupMissingAddresses();
+$page = $noMail->app->handle('GET', '/');
 check(str_contains($page->body, 'keine E-Mail'), 'fehlende E-Mail wird angezeigt');
 $skip = $noMail->app->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['42']]));
 check(str_contains($skip->headers['Location'] ?? '', 'ohne'), 'ohne E-Mail wird nicht gesendet');
@@ -711,8 +718,8 @@ $budgetStarted = microtime(true);
 $budgetPage = $budgetApp->handle('GET', '/');
 $budgetElapsed = microtime(true) - $budgetStarted;
 check($budgetPage->status === 200 && str_contains($budgetPage->body, 'DL1ABC'), 'Startseite liefert HTML trotz offener Adresssuche');
-check($budgetLookups === 0 && str_contains($budgetPage->body, 'Adresssuche offen'), 'Startseite wartet nicht auf die Adresssuche');
-check(str_contains($budgetPage->body, 'noch nicht für alle QSOs abgeschlossen'), 'Startseite weist auf die offene Adresssuche hin');
+check($budgetLookups === 0 && str_contains($budgetPage->body, 'Adresse wird gesucht'), 'Startseite wartet nicht auf die Adresssuche');
+check(str_contains($budgetPage->body, 'Hintergrundlauf'), 'Startseite weist auf den Hintergrundlauf hin');
 check($budgetElapsed < 2.0, 'Startseite antwortet innerhalb weniger Sekunden');
 
 $failApp = new Application(
@@ -728,7 +735,9 @@ $failApp = new Application(
     },
 );
 $failPage = $failApp->handle('GET', '/');
-check($failPage->status === 200 && str_contains($failPage->body, 'Adresssuche ist fehlgeschlagen'), 'Startseite zeigt fehlgeschlagene Adresssuche');
+check($failPage->status === 200 && str_contains($failPage->body, 'Adresse wird gesucht') && !str_contains($failPage->body, 'Adresssuche ist fehlgeschlagen'), 'Startseite sucht die Adresse nicht selbst');
+$failRun = $failApp->lookupMissingAddresses();
+check($failRun['failed'] === 1 && $failApp->store->callbookLookup(42) === null, 'fehlgeschlagene Adresssuche wird nicht gespeichert');
 $failAgain = 0;
 $failRetry = new Application(
     $budgetConfig,
@@ -744,8 +753,8 @@ $failRetry = new Application(
     },
     $failApp->store,
 );
-$failRetry->handle('GET', '/');
-check($failAgain === 1 && $failRetry->store->callbookLookup(42) === null, 'fehlgeschlagene Adresssuche wird nicht gespeichert');
+$failRetry->lookupMissingAddresses();
+check($failAgain === 1 && $failRetry->store->callbookLookup(42) === null, 'fehlgeschlagene Adresssuche wird beim nächsten Lauf erneut versucht');
 
 $cacheCalls = [];
 $cacheConfig = new Config(
@@ -777,16 +786,22 @@ $cacheApp = new Application(
     1.0,
 );
 $firstLoad = $cacheApp->handle('GET', '/');
-check($cacheCalls === ['DL1ABC'], 'erste Suche nimmt nur das erste QSO ohne gespeicherte Adresse');
-check(str_contains($firstLoad->body, 'dl1abc@example.org') && str_contains($firstLoad->body, 'Adresssuche offen'), 'gefundene Adresse steht auf der ersten Seite');
+check($cacheCalls === [], 'Übersicht sucht keine Adresse bei QRZ');
+check(!str_contains($firstLoad->body, 'dl1abc@example.org') && str_contains($firstLoad->body, 'Adresse wird gesucht'), 'fehlende Adresse bleibt auf der Übersicht offen');
+$firstRun = $cacheApp->lookupMissingAddresses(1.0);
+check($cacheCalls === ['DL1ABC'] && $firstRun['incomplete'] === true, 'erster Hintergrundlauf nimmt nur das erste QSO innerhalb des Zeitbudgets');
 $stored = $cacheApp->store->callbookLookup(42);
 check(($stored['email'] ?? '') === 'dl1abc@example.org' && ($stored['email_source'] ?? '') === 'qrz', 'gefundene E-Mail wird je QSO gespeichert');
 check(!array_key_exists('token', $stored ?? []), 'gespeicherte Adresse enthält kein Token');
 $secondLoad = $cacheApp->handle('GET', '/');
-check($cacheCalls === ['DL1ABC', 'DL2XYZ'], 'nächstes Laden setzt die Suche beim offenen QSO fort');
-check(str_contains($secondLoad->body, 'dl1abc@example.org') && str_contains($secondLoad->body, 'dl2xyz@example.org'), 'gespeicherte und neu gefundene Adressen werden angezeigt');
-check(!str_contains($secondLoad->body, 'Adresssuche offen'), 'nach dem Fortsetzen bleibt keine offene Adresssuche');
+check($cacheCalls === ['DL1ABC'] && str_contains($secondLoad->body, 'dl1abc@example.org') && str_contains($secondLoad->body, 'Adresse wird gesucht'), 'gespeicherte Adresse erscheint, die offene Suche bleibt sichtbar');
+$secondRun = $cacheApp->lookupMissingAddresses(5.0);
+check($cacheCalls === ['DL1ABC', 'DL2XYZ'] && $secondRun['found'] === 1, 'nächster Lauf setzt die Suche beim offenen QSO fort');
+$thirdLoad = $cacheApp->handle('GET', '/');
+check(str_contains($thirdLoad->body, 'dl1abc@example.org') && str_contains($thirdLoad->body, 'dl2xyz@example.org'), 'gespeicherte Adressen werden angezeigt');
+check(!str_contains($thirdLoad->body, '<span class="missing">Adresse wird gesucht</span>'), 'nach dem Lauf bleibt keine offene Adresssuche');
 $thirdCalls = $cacheCalls;
+$cacheApp->lookupMissingAddresses();
 $cacheApp->handle('GET', '/');
 check($cacheCalls === $thirdCalls, 'gespeicherte Adressen werden ohne neue Suche verwendet');
 
@@ -5148,6 +5163,47 @@ check(
     && str_contains($handbookPage->body, 'durchgestrichene Null')
     && is_file(QSLMAIL_ROOT . '/assets/fonts/LICENSE-JetBrainsMono.txt'),
     'Rufzeichen nutzen eine lokale Schrift mit durchgestrichener Null, die gespeicherte Schreibweise bleibt gleich'
+);
+
+$cronData = tempDir();
+$cronRun = static function (array $args) use ($cronData): array {
+    $process = proc_open(
+        array_merge([PHP_BINARY, QSLMAIL_ROOT . '/bin/adressen.php'], $args),
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        null,
+        ['QSLMAIL_CONFIG' => '/nonexistent/config.toml', 'QSLMAIL_DATA' => $cronData, 'PATH' => (string) getenv('PATH')],
+    );
+    fclose($pipes[0]);
+    $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    return [proc_close($process), $out];
+};
+[$cronUsageCode] = $cronRun(['--falsch']);
+[$cronCode, $cronOut] = $cronRun([]);
+$cronLog = is_file($cronData . '/adressen.log') ? (string) file_get_contents($cronData . '/adressen.log') : '';
+$cronLock = fopen($cronData . '/adressen.lock', 'c');
+flock($cronLock, LOCK_EX);
+[$cronBusyCode, $cronBusyOut] = $cronRun([]);
+flock($cronLock, LOCK_UN);
+fclose($cronLock);
+$helpOverviewCron = \QslMail\Help::page('overview');
+$helpCronText = $helpOverviewCron['intro'] . implode(' ', $helpOverviewCron['items']);
+check(
+    $cronUsageCode === 2
+    && $cronCode === 0
+    && str_contains($cronOut, 'Konten')
+    && str_contains($cronLog, 'Konten')
+    && !str_contains($cronLog, 'wl2_')
+    && $cronBusyCode === 0
+    && str_contains($cronBusyOut, 'läuft bereits')
+    && str_contains($helpCronText, 'php bin/adressen.php')
+    && str_contains($helpCronText, '15 Minuten')
+    && str_contains($handbookMd, 'php bin/adressen.php')
+    && str_contains($handbookPage->body, 'php bin/adressen.php')
+    && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/README.md'), 'php bin/adressen.php'),
+    'Adresslauf lässt sich starten, sperrt einen zweiten Lauf und ist in Hilfe und Handbuch beschrieben'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

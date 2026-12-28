@@ -166,6 +166,18 @@ Hinter dem Rufzeichen zeigt die Übersicht die Flagge des Herkunftslands. Das La
 
 Die Flaggen liegen lokal unter `public/static/flags/`. Es gibt keine Abrufe bei einem fremden Dienst. Die SVG-Dateien stammen aus [flag-icons](https://github.com/lipis/flag-icons) und stehen unter der MIT-Lizenz, siehe `public/static/flags/LICENSE.txt`.
 
+## Hintergrundlauf für Adressen
+
+Die Übersicht zeigt nur Adressen aus dem Wavelog-QSO oder aus dem gespeicherten Ergebnis. Fehlt die Adresse, holt `php bin/adressen.php` sie bei QRZ und danach bei HamQTH und speichert sie je Konto. Solange die Adresse fehlt, steht auf der Übersicht „Adresse wird gesucht“ und das QSO lässt sich nicht zum Versand auswählen.
+
+Auf dem Server den Befehl etwa alle 15 Minuten starten, als geplante Aufgabe in Plesk oder in der crontab, zum Beispiel:
+
+```bash
+*/15 * * * * php /pfad/zu/qsl-mail/bin/adressen.php
+```
+
+Von Hand geht derselbe Befehl. Ein zweiter Lauf startet nicht, solange der erste die Sperre `data/adressen.lock` hält. Das Zeitbudget ist 60 Sekunden, änderbar mit `--budget=90`. Das Ergebnis steht in `data/adressen.log`, ohne Token oder Passwörter. Den Befehl als denselben Benutzer ausführen, unter dem die Website läuft.
+
 ## Hilfe
 
 Auf jeder Betreiberseite, der Anmeldung, der Vorschau und der Bestätigungsseite gibt es **Hilfe zu dieser Seite**. Fragezeichen an Filtern, Häkchen, Designwahl, Token, Layoutfeldern und Rollen zeigen einen kurzen Hinweis. Das **Handbuch** steht im Menü unter `/handbuch` und als Text in `docs/handbuch.md`.

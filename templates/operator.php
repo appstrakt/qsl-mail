@@ -168,7 +168,7 @@ require __DIR__ . '/_help.php';
                     <?= $h($row['email']) ?>
                     <div class="muted">Quelle: <?= $h($sources[$row['email_source']] ?? $row['email_source']) ?></div>
                   <?php elseif (!empty($row['email_pending'])): ?>
-                    <span class="missing">Adresssuche offen</span>
+                    <span class="missing">Adresse wird gesucht</span>
                   <?php else: ?>
                     <span class="missing">keine E-Mail</span>
                   <?php endif; ?>

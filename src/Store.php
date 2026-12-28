@@ -1301,6 +1301,14 @@ final class Store
         ];
     }
 
+    /** @return list<int> */
+    public function listAccountIds(): array
+    {
+        $rows = $this->pdo->query('SELECT id FROM accounts ORDER BY id ASC');
+        $ids = $rows === false ? [] : $rows->fetchAll(\PDO::FETCH_COLUMN);
+        return array_map(static fn(mixed $id): int => (int) $id, $ids);
+    }
+
     /** @return array{id:int,label:string,has_token:bool,token_enc:?string,token_hint:string,token_owner:string,token_user_id:?int,token_invalid:bool,token_saved_at:?string}|null */
     public function getAccount(int $accountId): ?array
     {
