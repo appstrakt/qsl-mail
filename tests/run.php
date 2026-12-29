@@ -3442,7 +3442,7 @@ $protectedPosts = [
     '/senden', '/kartenfelder', '/kartendesign/hochladen', '/kartendesign/umbenennen', '/kartendesign/entfernen',
     '/kartendesigner/speichern', '/kartendesigner/zuruecksetzen', '/kartendesigner/logo',
     '/vorlagen/speichern', '/vorlagen/loeschen', '/erhaltene-karten/aktion',
-    '/erhaltene-karten/status', '/bestaetigen/vorschau', '/abmelden', '/benutzer/anlegen', '/konto/passwort',
+    '/erhaltene-karten/status', '/bestaetigen/vorschau', '/abmelden', '/benutzer/anlegen', '/konto/passwort', '/konto/qth',
 ];
 $openPosts = [];
 foreach ($protectedPosts as $protectedPath) {
@@ -3561,7 +3561,7 @@ $formPages = [
     '/kartendesign' => ['/kartendesign/hochladen', '/kartendesign/umbenennen', '/kartendesign/entfernen'],
     '/bestaetigen/vorschau' => ['/bestaetigen/vorschau'],
     '/benutzer' => ['/benutzer/anlegen'],
-    '/konto' => ['/konto/passwort'],
+    '/konto' => ['/konto/passwort', '/konto/qth'],
 ];
 $formsWithoutCsrf = [];
 foreach ($formPages as $formPage => $actions) {
@@ -6871,6 +6871,102 @@ check(
 
 proc_terminate($imapProc);
 proc_close($imapProc);
+
+// --- Eigenes QTH im Konto ---
+$qthEnv = new Harness(sampleQso());
+$qthApp = $qthEnv->app;
+$qthApp->auth = new Auth($qthApp->store, Auth::MODE_WAVELOG, null, new WavelogUserDirectory($qthApp->store, $qthEnv->fake));
+$qthLogin = static function (string $call, int $id) use ($qthEnv, $qthApp): array {
+    $token = 'wl2_' . bin2hex(random_bytes(20));
+    $qthEnv->fake->tokenOwners[$token] = ['owner' => $call, 'user_id' => $id];
+    $qthEnv->tokenFakes[$token] = new FakeWavelog(qsos: [sampleQso()]);
+    [, $cookie] = loginAs($qthApp, $call, $token);
+    $cookies = [Auth::SESSION_COOKIE => $cookie];
+    wlSetPassword($qthApp, $cookies, 'qth-passwort-123');
+    return [$cookies, $qthEnv->tokenFakes[$token], (int) $qthApp->store->accountIdForIdentity('wavelog', (string) $id)];
+};
+[$qthA, $qthFakeA, $qthIdA] = $qthLogin('DL1QTH', 71);
+[$qthB] = $qthLogin('DL2QTH', 72);
+$qthGet = static fn(string $path, array $query = [], ?array $who = null): Response => $qthApp->handle('GET', $path, $query, [], [], null, $who ?? $qthA);
+$qthCsrf = csrfFrom($qthGet('/konto')->body);
+$qthSave = static fn(mixed $value): Response => $qthApp->handle('POST', '/konto/qth', [], ['csrf_token' => $qthCsrf, 'qth' => $value], [], null, $qthA);
+$qthStored = static function () use ($qthApp, $qthIdA): string {
+    $qthApp->store->useAccount($qthIdA);
+    return (string) $qthApp->store->getSetting(Store::SETTING_QTH, '');
+};
+$qthQ = ['station_id' => '1'];
+$qthCardQ = $qthQ + ['design' => 'station'];
+$qthBefore = $qthGet('/vorschau/42/karte', $qthCardQ)->body;
+$qthConfirmBefore = $qthGet('/bestaetigen/vorschau/karte', $qthQ)->body;
+$qthNoCsrf = $qthApp->handle('POST', '/konto/qth', [], ['qth' => 'Fremd'], [], null, $qthA);
+$qthSaved = $qthSave("  Hof\x07heim\tam\r\n Taunus\u{202E} ");
+$qthPage = $qthGet('/konto', ['hinweis' => 'qth-gespeichert', 'lang' => 'de'])->body;
+$qthPageEn = $qthGet('/konto', ['lang' => 'en'])->body;
+$qthGet('/konto', ['lang' => 'de']);
+check(
+    $qthNoCsrf->status === 403
+    && ($qthSaved->headers['Location'] ?? '') === '/konto?hinweis=qth-gespeichert'
+    && $qthStored() === 'Hofheim am Taunus'
+    && str_contains($qthPage, 'value="Hofheim am Taunus"') && str_contains($qthPage, 'Das eigene QTH wurde gespeichert.')
+    && str_contains($qthPage, '<h2>Eigenes QTH</h2>') && str_contains($qthPage, 'anstelle des Orts aus Wavelog')
+    && str_contains($qthPageEn, '<h2>Own QTH</h2>') && str_contains($qthPageEn, 'in place of the city from Wavelog')
+    && !str_contains($qthGet('/konto', [], $qthB)->body, 'Hofheim'),
+    'Eigenes QTH wird bereinigt je Konto gespeichert und auf Deutsch und Englisch wieder angezeigt'
+);
+$qthLong = $qthSave(str_repeat('ü', 81));
+$qthKept = $qthStored();
+$qthMax = $qthSave(str_repeat('ü', 80));
+$qthSave('Hofheim am Taunus');
+check(
+    $qthLong->status === 400 && str_contains($qthLong->body, 'höchstens 80 Zeichen lang') && $qthKept === 'Hofheim am Taunus'
+    && $qthMax->status === 303,
+    'Ein zu langes QTH wird abgelehnt, 80 Zeichen sind erlaubt'
+);
+
+$qthDesignerValues = static function () use ($qthGet, $qthCardQ): array {
+    preg_match('#id="designer-config">(.*?)</script>#s', $qthGet('/kartendesigner', $qthCardQ)->body, $m);
+    return json_decode($m[1] ?? '{}', true)['values'] ?? [];
+};
+$qthAfter = $qthGet('/vorschau/42/karte', $qthCardQ)->body;
+$qthDesignerAfter = $qthGet('/kartendesigner/karte', $qthCardQ + ['qso_id' => '42'])->body;
+$qthConfirmAfter = $qthGet('/bestaetigen/vorschau/karte', $qthQ)->body;
+$qthFakeA->stations[0]['city'] = 'Hofheim am Taunus';
+$qthSave('');
+$qthExpected = $qthGet('/vorschau/42/karte', $qthCardQ)->body;
+$qthDesignerExpected = $qthGet('/kartendesigner/karte', $qthCardQ + ['qso_id' => '42'])->body;
+$qthConfirmExpected = $qthGet('/bestaetigen/vorschau/karte', $qthQ)->body;
+$qthFakeA->stations[0]['city'] = 'Kelkheim';
+$qthSave('Hofheim am Taunus');
+check(
+    str_contains($qthGet('/', $qthQ)->body, '· Hofheim am Taunus')
+    && str_contains($qthGet('/kartendesign', $qthQ)->body, '· Hofheim am Taunus')
+    && str_contains($qthGet('/vorlagen', $qthQ)->body, 'Hofheim am Taunus')
+    && ($qthDesignerValues()['my_qth'] ?? '') === 'Hofheim am Taunus'
+    && $qthAfter !== $qthBefore && $qthAfter === $qthExpected
+    && $qthDesignerAfter === $qthDesignerExpected
+    && $qthConfirmAfter !== $qthConfirmBefore && $qthConfirmAfter === $qthConfirmExpected
+    && !str_contains($qthGet('/', $qthQ, $qthB)->body, 'Hofheim'),
+    'Eigenes QTH ersetzt den Wavelog-Ort in Übersicht, Designer, E-Mail-Vorlagen und Kartenvorschauen'
+);
+
+$qthApp->store->useAccount($qthIdA);
+$qthFixed = QslMail\CardLayout::normalize(['elements' => [['id' => 't1', 'type' => 'text', 'text' => 'Fester Ort', 'x' => 0.1, 'y' => 0.2, 'w' => 0.5, 'size' => 12]]]);
+$qthApp->store->saveLayout('station:1', $qthFixed);
+$qthApp->store->saveMailTemplate(null, 'QTH', 'QTH', 'Aus {{station_ort}} {{bestaetigungslink}}', true);
+$qthApp->handle('POST', '/senden', [], withDesign(['csrf_token' => $qthCsrf, 'station_id' => '1', 'qso_id' => ['42']], 'station'), [], null, $qthA);
+$qthApp->store->useAccount($qthIdA);
+check(
+    str_contains($qthEnv->sent[0]['text'] ?? '', 'Aus Hofheim am Taunus')
+    && ($qthApp->store->getLayout('station:1')['elements'][0]['text'] ?? '') === 'Fester Ort',
+    'Verschickte Mail nutzt das eigene QTH, freier Text im Layout bleibt unverändert'
+);
+
+$qthCleared = $qthSave('   ');
+check(
+    ($qthCleared->headers['Location'] ?? '') === '/konto?hinweis=qth-entfernt'
+    && $qthStored() === '' && str_contains($qthGet('/', $qthQ)->body, '· Kelkheim'),
+    'Ein leeres QTH stellt den Ort aus Wavelog wieder her'
+);
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

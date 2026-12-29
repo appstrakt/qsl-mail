@@ -40,6 +40,7 @@ final class Store
     public const DESIGN_LIBRARY_FLAG = 'design_library_migrated_at';
     /** Account setting: design preselected for stations without an own last choice (legacy DO4XY card). */
     public const SETTING_DESIGN_DEFAULT = 'design_choice_default';
+    public const SETTING_QTH = 'own_qth';
     /** A send run older than this without finish counts as aborted and no longer blocks removing its design. */
     private const ACTIVE_RUN_SECONDS = 7200;
 

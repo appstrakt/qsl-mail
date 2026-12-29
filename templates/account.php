@@ -54,6 +54,21 @@ $scopeCodes = static fn(array $scopes): string => implode(', ', array_map(static
 <?php endif; ?>
         <p class="muted"><?= $h($tr('account.private')) ?></p>
       </section>
+<?php if (!$mustChange): ?>
+      <section class="panel card" id="eigenes-qth">
+        <h2><?= $h($tr('account.qth')) ?></h2>
+        <p class="muted" id="qth-help"><?= $h($tr('account.qth_help')) ?></p>
+        <form class="auth-form" method="post" action="<?= $h($basePath) ?>/konto/qth<?= $h($stationQuery) ?>">
+          <?= $csrfField ?? '' ?>
+          <label><?= $h($tr('account.qth_label')) ?>
+            <input type="text" id="qth" name="qth" class="text-input" value="<?= $h($qth ?? '') ?>" maxlength="<?= \QslMail\Application::MAX_QTH_LENGTH ?>" placeholder="<?= $h($tr('account.qth_placeholder')) ?>" autocomplete="address-level2" aria-describedby="qth-help">
+          </label>
+          <div class="row actions">
+            <button type="submit"><?= $h($tr('account.qth_save')) ?></button>
+          </div>
+        </form>
+      </section>
+<?php endif; ?>
 <?php if (!empty($manages_passwords)): ?>
       <section class="panel card">
         <h2><?= $h($mustChange && !$requireCurrent ? $tr('account.set_password') : $tr('account.change_password')) ?></h2>

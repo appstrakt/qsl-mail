@@ -96,6 +96,17 @@ final class Mapping
         return in_array(strtoupper(self::text($qso['qsl_rcvd'] ?? '')), ['Y', 'V'], true);
     }
 
+    /** One line of text without control characters, bidi overrides or invalid UTF-8. */
+    public static function normalizeQth(string $value): string
+    {
+        if (preg_match('//u', $value) !== 1) {
+            $value = function_exists('mb_scrub') ? mb_scrub($value, 'UTF-8') : (string) preg_replace('/[^\x20-\x7e]/', '', $value);
+        }
+        $value = (string) preg_replace('/[\s\x{85}\x{2028}\x{2029}]+/u', ' ', $value);
+        $value = (string) preg_replace('/[\p{Cc}\x{200B}\x{200E}\x{200F}\x{202A}-\x{202E}\x{2066}-\x{2069}\x{FEFF}]/u', '', $value);
+        return trim((string) preg_replace('/ {2,}/', ' ', $value));
+    }
+
     public static function normalizeComment(mixed $value): string
     {
         $text = self::text($value);
