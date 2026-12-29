@@ -6,7 +6,9 @@ declare(strict_types=1);
 //   php bin/kartenlayouts.php export <verzeichnis>
 //   php bin/kartenlayouts.php import <verzeichnis>
 // Als derselbe Systembenutzer ausführen, unter dem PHP für die Website läuft,
-// damit data/ lesbar bzw. schreibbar bleibt.
+// damit data/ lesbar bzw. schreibbar bleibt. Import erst, nachdem die Seite einmal geöffnet wurde.
+// <verzeichnis> ist ein frei gewählter Ordner, zum Beispiel /tmp/qsl-kartenlayouts,
+// nicht assets/karten/ und nicht data/.
 // Exportiert werden nur die gemeinsamen Admin-Layouts und ihre Logos.
 // Benutzerkopien, Konten und Token bleiben unberührt.
 
@@ -26,7 +28,12 @@ Verwendung:
   php bin/kartenlayouts.php export <verzeichnis>  Admin-Layouts und Logos der Standardkarten schreiben
   php bin/kartenlayouts.php import <verzeichnis>  Diese Layouts auf dieser Installation einlesen
 
-Die Zielinstallation muss schon einmal gestartet worden sein, damit die Standardkarten registriert sind.
+<verzeichnis> ist ein frei gewählter Ordner, zum Beispiel /tmp/qsl-kartenlayouts, nicht assets/karten/ und nicht data/.
+Export legt den Ordner an, falls er fehlt. Ein vorhandener Ordner muss leer sein.
+Export schreibt kartenlayouts.json und, falls vorhanden, die Logos unter logos/.
+Diesen Ordner auf die Zielinstallation kopieren. Import braucht den vorhandenen Ordner mit kartenlayouts.json.
+Beide Befehle im Installationsordner von qsl-mail ausführen, als derselbe Systembenutzer wie die Website.
+Import erst, nachdem die Seite einmal geöffnet wurde.
 Zuordnung über den Dateinamen in assets/karten/. Eigene Layouts der Benutzer bleiben unverändert.
 
 TXT;

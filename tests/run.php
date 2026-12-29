@@ -6189,7 +6189,7 @@ $emptyData = tempDir();
 $emptyCards = $emptyData . '/karten';
 mkdir($emptyCards, 0775, true);
 [$emptyCode, $emptyOut] = $layoutCli(['import', $exportDir], $emptyData, $emptyCards);
-[$usageCode] = $layoutCli([], $sourceData, $sourceCards);
+[$usageCode, $usageOut] = $layoutCli([], $sourceData, $sourceCards);
 check(
     $exportCode === 0
     && str_contains($exportOut, 'über den Dateinamen')
@@ -6209,6 +6209,12 @@ check(
     && is_file($importedLogo)
     && $emptyCode !== 0 && str_contains($emptyOut, 'zuerst einmal starten')
     && $usageCode === 2
+    && str_contains($usageOut, '/tmp/qsl-kartenlayouts')
+    && str_contains($usageOut, 'nicht assets/karten/ und nicht data/')
+    && str_contains($usageOut, 'Ein vorhandener Ordner muss leer sein')
+    && str_contains($usageOut, 'kartenlayouts.json')
+    && str_contains($usageOut, 'Import braucht den vorhandenen Ordner')
+    && str_contains($usageOut, 'nachdem die Seite einmal geöffnet wurde')
     && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/docs/handbuch.md'), 'php bin/kartenlayouts.php export')
     && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/README.md'), 'php bin/kartenlayouts.php import'),
     'Admin-Layouts der Standardkarten lassen sich über den Dateinamen exportieren und einlesen, ohne Benutzerkopien'
