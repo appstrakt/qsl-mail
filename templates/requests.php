@@ -55,6 +55,7 @@ $langSwitchQuery = $stationId > 0 ? ['station_id' => (string) $stationId] : [];
           </dl>
           <?php if ($item['upload_name'] !== ''): $src = $basePath . '/anfragen/' . (int) $item['id'] . '/karte'; ?>
           <a href="<?= $h($src) ?>" target="_blank" rel="noopener"><img class="preview request-upload" src="<?= $h($src) ?>" alt="<?= $h($tr('requests.upload_alt', $in['call'])) ?>"></a>
+          <p class="muted request-tnx-hint"><?= $h($tr('requests.tnx_hint')) ?></p>
           <?php else: ?>
           <p class="muted"><?= $h($tr('requests.no_upload')) ?></p>
           <?php endif; ?>

@@ -17,6 +17,17 @@ final class MailTemplates
         . "Confirm receipt and optionally upload your card:\n"
         . "{{bestaetigungslink}}\n\n"
         . "73\n";
+    /** Fixed text for a QSL request that came with the requester's card or photo. */
+    public const THANKS_NAME = 'Dank für erhaltene Karte (DE/EN)';
+    public const THANKS_BODY = "Hallo {{anrede}},\n\n"
+        . "vielen Dank für das QSO und für die Karte bzw. das Foto zu deiner QSL-Anfrage. Alles ist gut angekommen.\n"
+        . "Anbei die QSL-Karte von {{station}} für unser QSO am {{datum}} um {{zeit}} UTC.\n"
+        . "Damit ist unser Austausch abgeschlossen, eine weitere Antwort ist nicht nötig.\n\n"
+        . "Hello {{anrede}},\n\n"
+        . "thank you for the QSO and for the card or photo you sent with your QSL request. It arrived safely.\n"
+        . "Please find attached the QSL card from {{station}} for our QSO on {{datum}} at {{zeit}} UTC.\n"
+        . "This completes our exchange, no further reply is needed.\n\n"
+        . "73\n";
     /** Appended to every outgoing mail while replies by e-mail are enabled, also for saved templates. */
     public const REPLY_HINT = "Die eigene QSL-Karte kann auch einfach als Antwort auf diese E-Mail geschickt werden (PNG, JPEG oder WebP, eingefügt oder angehängt).\n"
         . 'You can also send your QSL card by simply replying to this e-mail (PNG, JPEG or WebP, inserted or attached).';
@@ -38,7 +49,7 @@ final class MailTemplates
             ['token' => '{{mode}}', 'label' => 'Mode', 'group' => 'QSO', 'description' => 'Betriebsart (z. B. SSB, FT8, CW)'],
             ['token' => '{{rst}}', 'label' => 'RST', 'group' => 'QSO', 'description' => 'Gesendeter Rapport (RST)'],
             ['token' => '{{via}}', 'label' => 'QSL Via', 'group' => 'QSO', 'description' => 'QSL-Via aus dem QSO'],
-            ['token' => '{{pse_tnx}}', 'label' => 'PSE / TNX', 'group' => 'QSL & Station', 'description' => 'Aktive QSL-Häkchen (PSE QSL, TNX QSL oder beides)'],
+            ['token' => '{{pse_tnx}}', 'label' => 'PSE / TNX', 'group' => 'QSL & Station', 'description' => 'Aktives QSL-Häkchen (PSE QSL oder TNX QSL)'],
             ['token' => '{{pse_qsl}}', 'label' => 'PSE QSL', 'group' => 'QSL & Station', 'description' => 'PSE QSL wenn angehakt, sonst leer'],
             ['token' => '{{tnx_qsl}}', 'label' => 'TNX QSL', 'group' => 'QSL & Station', 'description' => 'TNX QSL wenn angehakt, sonst leer'],
             ['token' => '{{kommentar}}', 'label' => 'Kommentar', 'group' => 'QSL & Station', 'description' => 'Kommentarfeld der QSL-Karte'],
@@ -64,6 +75,23 @@ final class MailTemplates
     }
 
     /**
+     * Replaces any saved template, which may ask for a reply. Only the embedded card is kept.
+     *
+     * @return array{id:int,name:string,subject:string,body:string,is_default:bool}
+     */
+    public static function thanksTemplate(?array $usual = null): array
+    {
+        $inline = str_contains((string) ($usual['body'] ?? ''), '{{qsl_karte}}');
+        return [
+            'id' => 0,
+            'name' => self::THANKS_NAME,
+            'subject' => self::DEFAULT_SUBJECT,
+            'body' => self::THANKS_BODY . ($inline ? "\n{{qsl_karte}}\n" : ''),
+            'is_default' => false,
+        ];
+    }
+
+    /**
      * @param array<string, mixed> $fields
      * @return array<string, string>
      */
@@ -78,12 +106,12 @@ final class MailTemplates
             $displayName = $fullName;
         }
         $salutation = $firstName !== '' ? "{$firstName} ({$theirCall})" : $theirCall;
+        $fields = Mapping::exclusiveTicks($fields);
         $pse = !empty($fields['pse_qsl']);
         $tnx = !empty($fields['tnx_qsl']);
         $pseText = $pse ? 'PSE QSL' : '';
         $tnxText = $tnx ? 'TNX QSL' : '';
         $pseTnx = match (true) {
-            $pse && $tnx => 'PSE / TNX QSL',
             $pse => 'PSE QSL',
             $tnx => 'TNX QSL',
             default => '',

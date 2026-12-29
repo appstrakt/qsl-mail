@@ -50,11 +50,11 @@ Den Hintergrundlauf startet `php bin/adressen.php`, im Installationsordner von q
 
 Rufzeichen und Benutzername zeigen die 0 als durchgestrichene Null. Das gilt nur für die Anzeige auf Übersicht, Erhaltene Karten, Protokoll, Vorschau, Bestätigung, Konto, Benutzer und im Menü. Gespeichert und gesucht wird die normale Ziffer 0. Datum, Frequenz und RST bleiben unverändert.
 
-PSE QSL, TNX QSL und der Kommentar werden beim Ändern gespeichert und auf die Karte gedruckt. Die **Vorschau** zeigt die Karte des einzelnen QSOs.
+PSE QSL, TNX QSL und der Kommentar werden beim Ändern gespeichert und auf die Karte gedruckt. Es kann nur PSE QSL oder TNX QSL gesetzt sein. Wer eines anhakt, entfernt das andere. Die **Vorschau** zeigt die Karte des einzelnen QSOs.
 
 Vor dem Senden genau ein Kartendesign wählen und die Bestätigung anhaken. Ohne beides wird nichts versendet. Die Wahl gilt für alle Karten dieses Laufs. Optional eine E-Mail-Vorlage wählen.
 
-Nach erfolgreichem Versand setzt qsl-mail in Wavelog den Papier-QSL-Status. Bei nur PSE QSL ohne TNX QSL wird der Status auf angefordert gesetzt, sonst als per E-Mail gesendet mit dem heutigen Datum.
+Nach erfolgreichem Versand setzt qsl-mail in Wavelog den Papier-QSL-Status. Bei PSE QSL wird der Status auf angefordert gesetzt, sonst als per E-Mail gesendet mit dem heutigen Datum.
 
 Der Filter „Als gesendet markierte Papier-QSLs ausblenden“ ist standardmäßig aus. Der Filter „Bereits elektronisch bestätigte QSOs ausblenden (LoTW, eQSL, Club Log, QRZ)“ ist standardmäßig an. Wer ihn noch nie umgestellt hat, sieht ihn an. Eine schon gespeicherte Einstellung bleibt erhalten.
 
@@ -116,6 +116,6 @@ Unter /request können andere Funkamateure ohne Anmeldung eine QSL-Karte anforde
 
 Verglichen werden die Rufzeichen, die Zeit innerhalb der Toleranz, das Band und die Gruppe der Betriebsart (Sprechfunk, CW, digital). Der RST-Wert wird nicht verglichen, weil Richtung und Schreibweise oft abweichen.
 
-Bei automatischem Versand geht die Voreinstellung der Station sofort hinaus, und eine hochgeladene Gegenkarte wird dem QSO zugeordnet. Ohne Voreinstellung gilt das zuletzt genutzte Design, sonst die Stationskarte. Je QSO ist eine Anfrage möglich. Wurde für das QSO schon eine Karte verschickt, wartet die Anfrage auf Freigabe.
+Bei automatischem Versand geht die Voreinstellung der Station sofort hinaus, und eine hochgeladene Gegenkarte wird dem QSO zugeordnet. Ohne Voreinstellung gilt das zuletzt genutzte Design, sonst die Stationskarte. Je QSO ist eine Anfrage möglich. Wurde für das QSO schon eine Karte verschickt, wartet die Anfrage auf Freigabe. Wurde mit der Anfrage eine Karte oder ein Foto hochgeladen, trägt die gesendete Karte TNX QSL. Die E-Mail nutzt dann einen festen Dankestext ohne Bitte um Bestätigung oder Antwort.
 
 Jedes Konto kann den automatischen Versand unter QSL-Anfragen abschalten. Offene Anfragen werden auf der Übersicht gemeldet und unter QSL-Anfragen freigegeben oder abgelehnt. Administratoren schalten auf derselben Seite die Funktion für alle ein oder aus und stellen die Zeittoleranz ein.

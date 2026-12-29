@@ -100,6 +100,7 @@ final class Cards
             }
             self::drawCentered($image, self::scaleBox($box, $width, $height), $value, $font, $fontSize, $color, $padX);
         }
+        $fields = Mapping::exclusiveTicks($fields);
         if (!empty($fields['pse_qsl'])) {
             self::drawCheck($image, self::scaleBox(self::PSE_BOX, $width, $height), $color);
         }

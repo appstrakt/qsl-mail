@@ -269,10 +269,10 @@ $overridden = Mapping::cardFields(sampleQso(), $station, [
     'comment' => "  Vielen Dank\tfür das\nQSO, 73!  ",
 ]);
 check(
-    $overridden['pse_qsl'] === true
+    $overridden['pse_qsl'] === false
     && $overridden['tnx_qsl'] === true
     && $overridden['comment'] === 'Vielen Dank für das QSO, 73!',
-    'Kartenfelder übernehmen PSE, TNX und normalisierten Kommentar'
+    'Kartenfelder behalten bei PSE und TNX nur TNX und übernehmen den normalisierten Kommentar'
 );
 $commentOnly = Mapping::cardFields(sampleQso(), $station, ['comment' => '73 de DO4XY']);
 check(
@@ -378,10 +378,10 @@ check(
     'Der Editor rechnet die Schrift wie GD mit 96 dpi (4/3 px je Einheit) und gleichem Zeilenabstand'
 );
 
-$bothAndComment = $overridden;
+$bothAndComment = ['pse_qsl' => true] + $overridden;
 $bothPng = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $bothAndComment);
 checkA6Png($bothPng, true, 'Gerenderte Karte mit beiden Häkchen und Kommentar');
-check(boxChangedPixels($designA6, $bothPng, [48, 948, 73, 972]) > 10, 'PSE QSL wird bei beiden Häkchen sichtbar gerendert');
+check(boxChangedPixels($designA6, $bothPng, [48, 948, 73, 972]) === 0, 'PSE QSL bleibt bei beiden Häkchen leer');
 check(boxChangedPixels($designA6, $bothPng, [205, 948, 230, 972]) > 10, 'TNX QSL wird bei beiden Häkchen sichtbar gerendert');
 check(boxChangedPixels($designA6, $bothPng, [364, 947, 821, 977]) > 10, 'Kommentarfeld rechts neben TNX QSL wird sichtbar auf DIN A6 gerendert');
 
@@ -1077,7 +1077,7 @@ $optReloadedApp = new Application(
 );
 $optReloadedPage = $optReloadedApp->handle('GET', '/');
 check(
-    str_contains($optReloadedPage->body, 'name="pse_qsl[101]" value="1" checked')
+    str_contains($optReloadedPage->body, 'name="pse_qsl[101]" value="1">')
     && str_contains($optReloadedPage->body, 'name="tnx_qsl[101]" value="1" checked')
     && str_contains($optReloadedPage->body, 'name="comment[101]" value="Vielen Dank für das QSO, 73!"')
     && str_contains($optReloadedPage->body, 'name="pse_qsl[102]" value="1">')
@@ -1090,7 +1090,7 @@ $optPreviewResp = $optReloadedApp->handle('GET', '/vorschau/101/karte', ['statio
 check(
     $optPreviewResp->status === 200
     && ($optPreviewResp->headers['Cache-Control'] ?? '') === 'no-store'
-    && boxChangedPixels($designA6, $optPreviewResp->body, [48, 948, 73, 972]) > 10
+    && boxChangedPixels($designA6, $optPreviewResp->body, [48, 948, 73, 972]) === 0
     && boxChangedPixels($designA6, $optPreviewResp->body, [205, 948, 230, 972]) > 10
     && boxChangedPixels($designA6, $optPreviewResp->body, [364, 947, 821, 977]) > 10,
     'Vorschaukarte rendert gespeicherte Häkchen und Kommentar'
@@ -1335,7 +1335,7 @@ check(
     str_contains($filterReloadedPage->body, 'name="hide_electronic" value="1" checked')
     && str_contains($filterReloadedPage->body, 'DL1OPEN')
     && !str_contains($filterReloadedPage->body, 'DL2LOTW')
-    && str_contains($filterReloadedPage->body, 'name="pse_qsl[201]" value="1" checked')
+    && str_contains($filterReloadedPage->body, 'name="pse_qsl[201]" value="1">')
     && str_contains($filterReloadedPage->body, 'name="tnx_qsl[201]" value="1" checked')
     && str_contains($filterReloadedPage->body, 'name="comment[201]" value="Trotz Filter gespeichert"'),
     'Filtereinstellung sowie PSE/TNX-Häkchen und Kommentar bleiben beim Neuladen erhalten'
@@ -5276,7 +5276,7 @@ $cardApp->handle('POST', '/kartenfelder', [], [
 $qslCardOff = $cardGet('neu', '/kartendesigner/karte', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']);
 $qslDesignerOff = $cardGet('neu', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']);
 check(
-    str_contains($qslDesigner->body, '"pse_qsl":"×"')
+    str_contains($qslDesigner->body, '"pse_qsl":""')
     && str_contains($qslDesigner->body, '"tnx_qsl":"×"')
     && str_contains($qslDesigner->body, 'nur ein Kreuz')
     && str_contains($qslDesigner->body, '"comment":"vy 73 aus Hamburg"')
@@ -7434,6 +7434,78 @@ check(count($rqSolo->sent) === 1, 'QSL-Anfragen funktionieren auch im Betrieb oh
 $rqStore->purgeAccount($rqUsers['user']['id']);
 check((int) $rqDb->query('SELECT COUNT(*) FROM qsl_requests')->fetchColumn() === 0, 'Beim Löschen des Kontos verschwinden seine Anfragen');
 $rqDb = null;
+
+// --- PSE QSL und TNX QSL schließen sich aus; Dankesmail für Anfragen mit Upload ---
+$txEnv = new Harness(sampleQso());
+$txApp = $txEnv->app;
+$txStore = $txApp->store;
+foreach ([43, 44, 45] as $txId) {
+    $txEnv->fake->qsos[$txId] = ['id' => $txId, 'qso_date' => '2026-06-0' . ($txId - 40) . ' 14:05:00'] + sampleQso();
+}
+$txCfg = $txApp->config;
+$txCfg->inboxEnabled = true;
+$txCfg->inboxReplyAddr = 'inbox@example.org';
+$txCfg->inboxHost = '127.0.0.1';
+$txCfg->inboxPort = 1;
+$txCfg->inboxSecurity = 'none';
+$txCfg->inboxUsername = 'inbox@example.org';
+$txCfg->inboxPassword = 'x';
+$txBase = Cards::toPng((string) file_get_contents(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png'));
+$txMarks = static fn(string $png): array => [boxChangedPixels($txBase, $png, [48, 948, 73, 972]) > 10, boxChangedPixels($txBase, $png, [205, 948, 230, 972]) > 10];
+$txTicks = static function (int $id) use ($txStore): array { $o = $txStore->cardOptions($id) ?? []; return [$o['pse_qsl'] ?? null, $o['tnx_qsl'] ?? null]; };
+
+$txApp->handle('POST', '/kartenfelder', [], ['ajax' => '1', 'card_present' => ['45' => '1'], 'pse_qsl' => ['45' => '1'], 'tnx_qsl' => ['45' => '1']]);
+$txBoth = $txTicks(45);
+$txApp->handle('POST', '/kartenfelder', [], ['pse_qsl' => ['45' => '1']]);
+$txOnlyPse = $txTicks(45);
+$txApp->handle('POST', '/kartenfelder', [], ['tnx_qsl' => ['45' => '1']]);
+check($txBoth === [false, true] && $txOnlyPse === [true, false] && $txTicks(45) === [false, true], 'Speichern lässt nur eines der Häkchen PSE QSL und TNX QSL zu');
+$txDb = new PDO('sqlite:' . $txStore->dataDir . '/qslmail.db');
+$txDb->exec('UPDATE card_options SET pse_qsl = 1, tnx_qsl = 1 WHERE qso_id = 45');
+$txDb = null;
+$txPage = $txApp->handle('GET', '/')->body;
+$txRaw = ['pse_qsl' => true, 'tnx_qsl' => true] + \QslMail\MailTemplates::sampleFields();
+check(str_contains($txPage, 'name="pse_qsl[45]" value="1">') && str_contains($txPage, 'name="tnx_qsl[45]" value="1" checked')
+    && str_contains($txPage, 'other.checked = false')
+    && $txMarks(Cards::renderBytes($txBase, $txRaw)) === [false, true]
+    && CardLayout::values($txRaw)['pse_qsl'] === '' && \QslMail\MailTemplates::variablesFromFields($txRaw, '')['{{pse_tnx}}'] === 'TNX QSL'
+    && Mapping::cardFields(['qsl_rcvd' => 'Y'] + sampleQso(), [], ['pse_qsl' => true])['tnx_qsl'] === false,
+    'Früher doppelt gespeicherte Häkchen ergeben überall nur TNX QSL');
+$txApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['45'], 'card_present' => ['45' => '1'], 'pse_qsl' => ['45' => '1'], 'tnx_qsl' => ['45' => '1']]));
+check(count($txEnv->sent) === 1 && $txMarks($txEnv->sent[0]['attachment']) === [false, true] && $txTicks(45) === [false, true]
+    && str_contains($txEnv->sent[0]['text'], '/bestaetigen/'), 'Manueller Versand mit beiden Häkchen sendet nur TNX QSL');
+
+$txAsk = static function (string $date, ?string $img) use ($txApp, $rqForm): void {
+    $hit = $txApp->handle('POST', '/request', [], ['target' => 'DO4XY', 'date' => $date, 'time' => '14:05'] + $rqForm);
+    $txApp->handle('POST', (string) parse_url($hit->headers['Location'] ?? '', PHP_URL_PATH), [], [], $img === null ? [] : ['card' => uploadFile($img, 'foto.png')]);
+};
+$txIsThanks = static fn(array $m): bool => str_contains($m['text'] ?? '', 'vielen Dank für das QSO') && str_contains($m['text'] ?? '', 'no further reply is needed')
+    && !str_contains($m['text'], '/bestaetigen/') && !str_contains($m['text'], 'EIGENE VORLAGE') && !str_contains($m['text'], \QslMail\MailTemplates::REPLY_HINT) && !isset($m['reply_to']);
+$txStore->saveMailTemplate(null, 'Eigene', 'Eigen', 'EIGENE VORLAGE {{bestaetigungslink}}', true);
+$txStore->saveCardOptions(42, true, false, 'Gruß');
+$txStore->saveCardOptions(43, true, false, '');
+$txAsk('2026-06-01', pngBytes(300, 200));
+$txAuto = $txEnv->sent[1] ?? [];
+check($txApp->inboxActive() && $txIsThanks($txAuto) && $txMarks($txAuto['attachment']) === [false, true]
+    && $txTicks(42) === [false, true] && $txStore->cardOptions(42)['comment'] === 'Gruß', 'Automatische Antwort auf Anfrage mit Upload nutzt TNX QSL und den Dankestext');
+$txApp->handle('POST', '/anfragen/automatik');
+$txAsk('2026-06-03', pngBytes(300, 200));
+$txAsk('2026-06-04', null);
+$txList = $txApp->handle('GET', '/anfragen')->body;
+check(substr_count($txList, 'request-tnx-hint') === 1 && str_contains($txApp->handle('GET', '/anfragen', ['lang' => 'en'])->body, 'will be sent with TNX QSL'), 'Freigabeseite weist bei Upload auf TNX QSL hin');
+foreach ($txStore->qslRequests(true) as $txReq) {
+    $txApp->handle('POST', '/anfragen/senden', [], ['id' => (string) $txReq['id'], 'design' => '1']);
+}
+$txByDay = [];
+foreach (array_slice($txEnv->sent, 2) as $txMail) {
+    $txByDay[$txIsThanks($txMail) ? 'thanks' : 'usual'] = $txMail;
+}
+check(isset($txByDay['thanks'], $txByDay['usual']) && str_contains($txByDay['thanks']['text'], '2026-06-03') && $txMarks($txByDay['thanks']['attachment']) === [false, true]
+    && str_contains($txByDay['usual']['text'], 'EIGENE VORLAGE') && str_contains($txByDay['usual']['text'], \QslMail\MailTemplates::REPLY_HINT) && $txMarks($txByDay['usual']['attachment']) === [true, false],
+    'Freigabe mit Upload nutzt TNX QSL und Dankestext, ohne Upload bleibt die übliche Vorlage');
+check(str_contains(\QslMail\MailTemplates::thanksTemplate(['body' => '{{qsl_karte}}'])['body'], '{{qsl_karte}}')
+    && str_contains($txApp->handle('GET', '/vorlagen')->body, 'QSL-Anfragen mit hochgeladener Karte')
+    && str_contains($txApp->handle('GET', '/vorlagen', ['lang' => 'en'])->body, 'QSL requests with an uploaded card'), 'Vorlagenseite zeigt den festen Dankestext');
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

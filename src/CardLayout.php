@@ -126,7 +126,7 @@ final class CardLayout
             'my_qth' => trim((string) ($fields['station_city'] ?? '')),
             'my_grid' => strtoupper(trim((string) ($fields['station_gridsquare'] ?? ''))),
             'my_country' => trim((string) ($fields['station_country'] ?? '')),
-            'pse_qsl' => !empty($fields['pse_qsl']) ? self::MARK : '',
+            'pse_qsl' => !empty($fields['pse_qsl']) && empty($fields['tnx_qsl']) ? self::MARK : '',
             'tnx_qsl' => !empty($fields['tnx_qsl']) ? self::MARK : '',
             'comment' => Mapping::normalizeComment($fields['comment'] ?? ''),
         ];

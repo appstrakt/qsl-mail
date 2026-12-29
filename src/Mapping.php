@@ -131,13 +131,25 @@ final class Mapping
         ];
     }
 
+    /** PSE QSL and TNX QSL exclude each other; when both arrive set, TNX QSL wins. */
+    public static function exclusiveTicks(array $fields): array
+    {
+        if (!empty($fields['pse_qsl']) && !empty($fields['tnx_qsl'])) {
+            $fields['pse_qsl'] = false;
+        }
+        return $fields;
+    }
+
     public static function cardFields(array $qso, array $station, ?array $options = null, ?array $contact = null): array
     {
         [$dateUtc, $timeUtc] = self::parseQsoDatetime($qso['qso_date'] ?? '');
         $received = self::qslAlreadyReceived($qso);
         $mode = self::text($qso['submode'] ?? '') ?: self::text($qso['mode'] ?? '');
-        $pseQsl = ($options !== null && isset($options['pse_qsl'])) ? (bool) $options['pse_qsl'] : !$received;
-        $tnxQsl = ($options !== null && isset($options['tnx_qsl'])) ? (bool) $options['tnx_qsl'] : $received;
+        $pseGiven = isset($options['pse_qsl']) ? (bool) $options['pse_qsl'] : null;
+        $tnxGiven = isset($options['tnx_qsl']) ? (bool) $options['tnx_qsl'] : null;
+        $pseQsl = $pseGiven ?? (!$received && $tnxGiven !== true);
+        $tnxQsl = $tnxGiven ?? ($received && $pseGiven !== true);
+        $pseQsl = $pseQsl && !$tnxQsl;
         $comment = ($options !== null && isset($options['comment'])) ? self::normalizeComment($options['comment']) : '';
         $qsoNames = self::extractSeparateNames($qso);
         $contactNames = self::extractSeparateNames($contact);

@@ -679,7 +679,7 @@ final class Store
         }
         return [
             'qso_id' => (int) $row['qso_id'],
-            'pse_qsl' => $row['pse_qsl'] === null ? null : ((int) $row['pse_qsl'] !== 0),
+            'pse_qsl' => $row['pse_qsl'] === null ? null : ((int) $row['pse_qsl'] !== 0 && (int) ($row['tnx_qsl'] ?? 0) === 0),
             'tnx_qsl' => $row['tnx_qsl'] === null ? null : ((int) $row['tnx_qsl'] !== 0),
             'comment' => (string) ($row['comment'] ?? ''),
             'updated_at' => (string) ($row['updated_at'] ?? ''),
@@ -688,6 +688,9 @@ final class Store
 
     public function saveCardOptions(int $qsoId, ?bool $pseQsl, ?bool $tnxQsl, string $comment): void
     {
+        if ($pseQsl === true && $tnxQsl === true) {
+            $pseQsl = false;
+        }
         $stmt = $this->pdo->prepare(
             'INSERT INTO card_options (account_id, qso_id, pse_qsl, tnx_qsl, comment, updated_at)
              VALUES (?, ?, ?, ?, ?, ?)

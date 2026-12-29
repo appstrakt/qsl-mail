@@ -431,6 +431,13 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
           const qsoId = row.dataset.qsoId;
           row.querySelectorAll('input[type="checkbox"].card-option-input').forEach((box) => {
             box.addEventListener('change', () => {
+              if (box.checked) {
+                row.querySelectorAll('input[type="checkbox"].card-option-input').forEach((other) => {
+                  if (other !== box) {
+                    other.checked = false;
+                  }
+                });
+              }
               saveRow(row);
             });
           });

@@ -178,6 +178,15 @@ foreach ($variables as $item) {
             </div>
           </div>
         </section>
+
+        <section class="panel card" id="thanks-mail-panel">
+          <h2><?= $h($tr('templates.thanks')) ?></h2>
+          <p class="muted" style="margin-top:0"><?= $h($tr('templates.thanks_help')) ?></p>
+          <div class="mail-preview-box">
+            <div class="mail-preview-header"><span class="muted"><?= $h($tr('templates.subject_label')) ?></span> <strong><?= $h($thanks_preview['subject'] ?? '') ?></strong></div>
+            <div class="mail-preview-body"><pre class="mail-preview-text"><?= $h($thanks_preview['text'] ?? '') ?></pre></div>
+          </div>
+        </section>
       </div>
     </div>
   </main>

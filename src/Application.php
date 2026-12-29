@@ -1544,7 +1544,13 @@ final class Application
                     continue;
                 }
                 $contact = $this->resolveContactNames($qso, true, null);
-                $fields = $this->cardFieldsFor($request !== null && $request['received'] ? ['qsl_rcvd' => 'Y'] + $qso : $qso, $station, $contact);
+                $fields = $this->cardFieldsFor($qso, $station, $contact);
+                $thanks = $request !== null && $request['received'];
+                if ($thanks) {
+                    $fields['pse_qsl'] = false;
+                    $fields['tnx_qsl'] = true;
+                    $template = MailTemplates::thanksTemplate($template);
+                }
                 $png = Cards::renderBytes($designBytes, $fields, $layout, $qso);
                 $record = $this->store->createSend(
                     (int) $qso['id'],
@@ -1565,8 +1571,8 @@ final class Application
                     (string) ($station['callsign'] ?? ''),
                 );
                 $recordToken = (string) $record['token'];
-                $confirmUrl = $this->confirmUrl($recordToken);
-                $reply = $this->inboxActive()
+                $confirmUrl = $thanks ? '' : $this->confirmUrl($recordToken);
+                $reply = !$thanks && $this->inboxActive()
                     ? SmtpMailer::replyHeaders($this->config, $this->store->assignReplyKey($recordToken))
                     : null;
                 $message = SmtpMailer::build(
@@ -1588,6 +1594,9 @@ final class Application
                 $mailSent = true;
                 if ($request !== null) {
                     $request['token'] = $recordToken;
+                    if ($thanks) {
+                        $this->store->saveCardOptions((int) $qso['id'], false, true, $fields['comment']);
+                    }
                 }
                 $this->store->logEvent(
                     Store::EVENT_CARD_SENT,
@@ -3582,6 +3591,14 @@ final class Application
                 ? Mapping::normalizeComment($commentRaw)
                 : ($hasPresent ? '' : ($existing['comment'] ?? ''));
 
+            if ($pse === true && $tnx === true) {
+                // A single newly posted tick replaces the stored one; both at once resolve to TNX QSL.
+                if ($tnxRaw === null) {
+                    $tnx = false;
+                } else {
+                    $pse = false;
+                }
+            }
             $this->store->saveCardOptions($qsoId, $pse, $tnx, $comment);
             $saved++;
         }
@@ -3733,6 +3750,7 @@ final class Application
             'reply_hint' => $replyHint,
             'preview_card_url' => $previewCardUrl,
             'preview' => $renderedPreview,
+            'thanks_preview' => MailTemplates::render(MailTemplates::thanksTemplate(), $sampleVariables, $sampleAttachment),
             'notice' => isset($query['notice']) ? (string) $query['notice'] : null,
             'error' => isset($query['error']) ? (string) $query['error'] : null,
         ]));
