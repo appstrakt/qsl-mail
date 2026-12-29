@@ -21,3 +21,4 @@ foreach ($themeSheets as $sheetUrl):
   </style>
 <?php endif; ?>
   <link rel="stylesheet" href="<?= $h($assetBase) ?>/static/app.css<?= ($assetVersion ?? '') !== '' ? '?v=' . $h($assetVersion) : '' ?>">
+  <link rel="icon" type="image/x-icon" href="<?= $h($basePath ?? '') ?>/favicon.ico<?= ($faviconVersion ?? '') !== '' ? '?v=' . $h($faviconVersion) : '' ?>">

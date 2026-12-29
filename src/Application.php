@@ -155,6 +155,7 @@ final class Application
         return preg_match('#^/uploads/[^/]+$#', $path) === 1
             || $path === '/logo'
             || $path === '/app-logo'
+            || $path === '/favicon.ico'
             || $path === '/static/app.css'
             || preg_match('#^/static/flags/[a-z0-9-]{2,8}\.svg$#', $path) === 1
             || preg_match('#^/static/fonts/JetBrainsMono-(?:Regular|Bold)\.ttf$#', $path) === 1;
@@ -275,6 +276,9 @@ final class Application
             }
             if ($method === 'GET' && $path === '/app-logo') {
                 return $this->showLogo('QSL-Mail.png');
+            }
+            if ($method === 'GET' && $path === '/favicon.ico') {
+                return $this->showLogo('favicon.ico', 'image/x-icon');
             }
             if ($method === 'GET' && $path === '/static/app.css') {
                 $css = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css');
@@ -472,6 +476,17 @@ final class Application
             return [$scriptDir, $assetBase];
         }
         return ['', ''];
+    }
+
+    /** Content hash for the favicon link, so browsers drop a cached older icon. */
+    public static function faviconVersion(): string
+    {
+        static $version = null;
+        if ($version === null) {
+            $hash = @hash_file('sha256', QSLMAIL_ROOT . '/assets/favicon.ico');
+            $version = is_string($hash) ? substr($hash, 0, 12) : '';
+        }
+        return $version;
     }
 
     /** Content hash for app.css links: Apache serves the file without Cache-Control, so browsers would otherwise keep stale CSS. */
@@ -1219,14 +1234,14 @@ final class Application
         return is_array($qso) ? $qso : [];
     }
 
-    private function showLogo(string $file): Response
+    private function showLogo(string $file, string $type = 'image/png'): Response
     {
         $path = QSLMAIL_ROOT . '/assets/' . $file;
         if (!is_file($path)) {
             return new Response(404, '');
         }
         return new Response(200, (string) file_get_contents($path), [
-            'Content-Type' => 'image/png',
+            'Content-Type' => $type,
             'Cache-Control' => 'public, max-age=86400',
         ]);
     }
@@ -2737,6 +2752,7 @@ final class Application
         $context['basePath'] = $this->basePath;
         $context['assetBase'] = $this->assetBase;
         $context['assetVersion'] = self::assetVersion();
+        $context['faviconVersion'] = self::faviconVersion();
         $context['authUser'] = $this->session?->user;
         $context['csrfField'] = $this->session !== null
             ? '<input type="hidden" name="csrf_token" value="' . htmlspecialchars($this->session->csrfToken, ENT_QUOTES, 'UTF-8') . '">'

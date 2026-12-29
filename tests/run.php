@@ -2854,6 +2854,25 @@ check(
     'Route /app-logo liefert assets/QSL-Mail.png (auch unter /qsl-mail/); /logo liefert weiter das AppStrakt-Logo'
 );
 
+$faviconResp = $app->handle('GET', '/favicon.ico');
+$subFavicon = $subRoot->app->handle('GET', Application::stripBase('/qsl-mail/favicon.ico', '/qsl-mail'));
+$faviconQuery = '/favicon.ico?v=' . Application::faviconVersion();
+$faviconTag = '<link rel="icon" type="image/x-icon" href="' . $faviconQuery . '">';
+$faviconPages = [$page, $designOverviewPage, $rcAfterFilterClamp, $templatesNavPage, $previewPageResp, $confirm, $confirmPreviewPageLogo, $confirmErrorPage, $operatorErrorPage, $designErrorPage];
+$faviconTemplates = array_filter(glob(QSLMAIL_ROOT . '/templates/*.php') ?: [], static fn(string $f): bool => str_contains((string) file_get_contents($f), '<head>'));
+check(
+    $faviconResp->status === 200 && ($faviconResp->headers['Content-Type'] ?? '') === 'image/x-icon'
+    && str_starts_with($faviconResp->body, "\x00\x00\x01\x00")
+    && $faviconResp->body === file_get_contents(QSLMAIL_ROOT . '/assets/favicon.ico')
+    && Application::faviconVersion() !== ''
+    && $subFavicon->status === 200 && $subFavicon->body === $faviconResp->body
+    && str_contains($subRootOverview->body, 'href="/qsl-mail' . $faviconQuery . '"')
+    && array_filter($faviconPages, static fn($p): bool => !str_contains($p->body, $faviconTag)) === []
+    && $faviconTemplates !== []
+    && array_filter($faviconTemplates, static fn(string $f): bool => !str_contains((string) file_get_contents($f), '_theme_head.php')) === [],
+    'Route /favicon.ico liefert das Favicon (auch unter /qsl-mail/) und alle Seiten verlinken es'
+);
+
 $footerLogoTag = '<img class="footer-logo" src="/logo" alt="AppStrakt">';
 $footerPages = [$page, $designOverviewPage, $rcAfterFilterClamp, $templatesNavPage, $previewPageResp, $confirm, $confirmPreviewPageLogo, $confirmErrorPage, $operatorErrorPage, $designErrorPage];
 $footerOk = true;
@@ -3404,6 +3423,7 @@ $pubCard = $authApp->handle('GET', '/bestaetigen/' . $authToken . '/karte');
 $pubLogo = $authApp->handle('GET', '/logo');
 $pubAppLogo = $authApp->handle('GET', '/app-logo');
 $pubCss = $authApp->handle('GET', '/static/app.css');
+$pubFavicon = $authApp->handle('GET', '/favicon.ico');
 $pubUploadPath = tempnam(sys_get_temp_dir(), 'qsl');
 file_put_contents($pubUploadPath, pngBytes());
 $pubConfirmPost = $authApp->handle('POST', '/bestaetigen/' . $authToken, [], [], [
@@ -3415,6 +3435,7 @@ check(
     && $pubConfirm->status === 200 && str_contains($pubConfirm->body, 'Empfang bestätigen')
     && $pubCard->status === 200 && ($pubCard->headers['Content-Type'] ?? '') === 'image/png'
     && $pubLogo->status === 200 && $pubAppLogo->status === 200 && $pubCss->status === 200
+    && $pubFavicon->status === 200 && str_contains($pubConfirm->body, $faviconTag)
     && $pubConfirmPost->status === 200 && str_contains($pubConfirmPost->body, 'Empfang bestätigt')
     && $pubUpload->status === 200 && ($pubUpload->headers['Content-Type'] ?? '') === 'image/png',
     'Öffentlich ohne Anmeldung: Bestätigungsseite mit Token (GET und POST), Kartenbild, Upload, Logo und Stylesheet'
