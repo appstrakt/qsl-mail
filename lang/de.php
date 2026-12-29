@@ -963,6 +963,7 @@ return array (
       array (
         0 => 'Auf der Kartendesign-Seite öffnet „Layout bearbeiten“ den Designer. Felder und freie Texte setzt man auf die Karte. Schrift, Größe, Farbe, Fett, Ausrichtung und Breite gelten für das gewählte Element. PSE QSL und TNX QSL drucken nur ein Kreuz, wenn das Häkchen in der Übersicht gesetzt ist. Das Feld ist ein Zeichen groß. Schon platzierte Felder übernehmen das ohne neues Setzen.',
         1 => 'Ein echtes QSO der Station dient als Vorschau. Speichern gilt für dieses Design. Bei einer Standardkarte speichert jedes Konto sein eigenes Layout; die Kartendatei bleibt unverändert. Ohne gespeichertes Layout bleibt die bisherige Beschriftung. „Bisherige Beschriftung wiederherstellen“ löscht das Layout.',
+        2 => 'Die Admin-Layouts der Standardkarten liegen in der Datenbank. php bin/kartenlayouts.php export <verzeichnis> schreibt nur diese gemeinsamen Layouts und ihre Logos, zugeordnet über den Dateinamen in assets/karten. php bin/kartenlayouts.php import <verzeichnis> liest sie auf einer Installation ein, die schon einmal gestartet wurde. Eigene Layouts der Benutzer, Konten und Token bleiben unberührt.',
       ),
     ),
     8 => 

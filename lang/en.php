@@ -963,6 +963,7 @@ return array (
       array (
         0 => 'On the card design page, “Edit layout” opens the designer. Fields and free text are placed on the card. Font, size, color, bold, alignment, and width apply to the selected element. PSE QSL and TNX QSL print only a cross when the tick in the overview is set. The field is one character in size. Fields that are already placed take this without being placed again.',
         1 => 'A real QSO of the station serves as the preview. Saving applies to this design. For a standard card each account stores its own layout; the card file stays unchanged. Without a saved layout the previous lettering stays. “Restore previous lettering” deletes the layout.',
+        2 => 'Administrator layouts of the standard cards live in the database. php bin/kartenlayouts.php export <directory> writes only these shared layouts and their logos, matched by the file name in assets/karten. php bin/kartenlayouts.php import <directory> reads them on an installation that has already been started once. Own user layouts, accounts, and tokens stay untouched.',
       ),
     ),
     8 => 

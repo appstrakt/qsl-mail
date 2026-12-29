@@ -6113,5 +6113,106 @@ check(
     'Cookie-Hinweis erscheint beim ersten Besuch, Sprach-Cookie erst nach Zustimmung, Anmelde-Cookie ohne Frage'
 );
 
+$layoutCli = static function (array $args, string $dataDir, string $cardsDir): array {
+    $process = proc_open(
+        array_merge([PHP_BINARY, QSLMAIL_ROOT . '/bin/kartenlayouts.php'], $args, ['--karten=' . $cardsDir]),
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        null,
+        ['QSLMAIL_CONFIG' => '/nonexistent/config.toml', 'QSLMAIL_DATA' => $dataDir, 'PATH' => (string) getenv('PATH')],
+    );
+    fclose($pipes[0]);
+    $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    return [proc_close($process), $out];
+};
+$layoutCard = static function (int $r, int $g, int $b): string {
+    $image = imagecreatetruecolor(592, 420);
+    imagefilledrectangle($image, 0, 0, 591, 419, imagecolorallocate($image, $r, $g, $b));
+    ob_start();
+    imagepng($image);
+    return (string) ob_get_clean();
+};
+$sourceData = tempDir();
+$sourceCards = $sourceData . '/karten';
+mkdir($sourceCards, 0775, true);
+file_put_contents($sourceCards . '/Stars.png', $layoutCard(20, 30, 80));
+$sourceStore = new Store($sourceData, $sourceCards);
+$sourceStore->syncSharedCards();
+$sourceCard = $sourceStore->blankCardByFile('Stars.png');
+$sourceKey = 'd:' . (string) $sourceCard['id'];
+$adminLayout = CardLayout::normalize(['elements' => [[
+    'id' => 'admin1', 'type' => 'field', 'field' => 'call', 'x' => 0.1, 'y' => 0.2, 'w' => 0.3,
+    'font' => 'mono', 'size' => 9, 'bold' => false, 'color' => '#0c1c5c', 'align' => 'left',
+]]]);
+$sourceStore->saveSharedLayout($sourceKey, $adminLayout);
+$sourceStore->saveLogo(Store::GLOBAL_ACCOUNT_ID, $sourceKey, $layoutCard(200, 20, 20));
+$sourceUser = $sourceStore->createUser('layoutuser', LocalUserDirectory::hashPassword('layout-passwort'), AuthUser::ROLE_OPERATOR, false);
+$sourceAccount = $sourceStore->createAccount('layoutuser');
+$sourceStore->linkIdentity('local', (string) $sourceUser, $sourceAccount);
+$sourceStore->useAccount($sourceAccount);
+$sourceStore->saveLayout($sourceKey, CardLayout::normalize(['elements' => [[
+    'id' => 'usergeheim', 'type' => 'text', 'text' => 'nur-benutzerkopie', 'x' => 0.1, 'y' => 0.1, 'w' => 0.3,
+    'font' => 'mono', 'size' => 9, 'bold' => false, 'color' => '#0c1c5c', 'align' => 'left',
+]]]));
+$exportDir = $sourceData . '/export';
+[$exportCode, $exportOut] = $layoutCli(['export', $exportDir], $sourceData, $sourceCards);
+$exportJson = (string) file_get_contents($exportDir . '/kartenlayouts.json');
+$exportAgain = $layoutCli(['export', $exportDir], $sourceData, $sourceCards);
+
+$targetData = tempDir();
+$targetCards = $targetData . '/karten';
+mkdir($targetCards, 0775, true);
+file_put_contents($targetCards . '/Andere.png', $layoutCard(10, 80, 10));
+file_put_contents($targetCards . '/Stars.png', $layoutCard(20, 30, 80));
+$targetStore = new Store($targetData, $targetCards);
+$targetStore->syncSharedCards();
+$targetCard = $targetStore->blankCardByFile('Stars.png');
+$targetKey = 'd:' . (string) $targetCard['id'];
+$targetUser = $targetStore->createUser('zieluser', LocalUserDirectory::hashPassword('ziel-passwort-1'), AuthUser::ROLE_OPERATOR, false);
+$targetAccount = $targetStore->createAccount('zieluser');
+$targetStore->linkIdentity('local', (string) $targetUser, $targetAccount);
+$targetStore->useAccount($targetAccount);
+$targetOwn = CardLayout::normalize(['elements' => [[
+    'id' => 'zielkopie', 'type' => 'text', 'text' => 'eigene-kopie', 'x' => 0.2, 'y' => 0.2, 'w' => 0.3,
+    'font' => 'mono', 'size' => 9, 'bold' => false, 'color' => '#0c1c5c', 'align' => 'left',
+]]]);
+$targetStore->saveLayout($targetKey, $targetOwn);
+[$importCode, $importOut] = $layoutCli(['import', $exportDir], $targetData, $targetCards);
+$targetStore->useAccount(Store::GLOBAL_ACCOUNT_ID);
+$importedLayout = $targetStore->getSharedLayout($targetKey);
+$targetStore->useAccount($targetAccount);
+$keptCopy = $targetStore->getLayout($targetKey);
+$importedLogo = $targetStore->logoPath(Store::GLOBAL_ACCOUNT_ID, $targetKey);
+$emptyData = tempDir();
+$emptyCards = $emptyData . '/karten';
+mkdir($emptyCards, 0775, true);
+[$emptyCode, $emptyOut] = $layoutCli(['import', $exportDir], $emptyData, $emptyCards);
+[$usageCode] = $layoutCli([], $sourceData, $sourceCards);
+check(
+    $exportCode === 0
+    && str_contains($exportOut, 'über den Dateinamen')
+    && str_contains($exportOut, 'Benutzerkopien, Konten und Token')
+    && str_contains($exportJson, '"file": "Stars.png"')
+    && str_contains($exportJson, '"admin1"')
+    && !str_contains($exportJson, 'nur-benutzerkopie')
+    && !str_contains($exportJson, 'usergeheim')
+    && !str_contains($exportJson, $sourceKey)
+    && is_file($exportDir . '/logos/Stars.png.png')
+    && $exportAgain[0] !== 0
+    && $sourceCard['id'] !== $targetCard['id']
+    && $importCode === 0
+    && str_contains($importOut, 'Eigene Layouts der Benutzer bleiben unverändert')
+    && $importedLayout !== null && ($importedLayout['elements'][0]['id'] ?? '') === 'admin1'
+    && $keptCopy !== null && ($keptCopy['elements'][0]['id'] ?? '') === 'zielkopie'
+    && is_file($importedLogo)
+    && $emptyCode !== 0 && str_contains($emptyOut, 'zuerst einmal starten')
+    && $usageCode === 2
+    && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/docs/handbuch.md'), 'php bin/kartenlayouts.php export')
+    && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/README.md'), 'php bin/kartenlayouts.php import'),
+    'Admin-Layouts der Standardkarten lassen sich über den Dateinamen exportieren und einlesen, ohne Benutzerkopien'
+);
+
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

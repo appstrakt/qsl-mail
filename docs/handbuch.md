@@ -84,6 +84,8 @@ Auf der Kartendesign-Seite öffnet **Layout bearbeiten** den Designer. Felder un
 
 Ein echtes QSO der Station dient als Vorschau. Speichern gilt für dieses Design. Bei einer Standardkarte speichert jedes Konto sein eigenes Layout; die Kartendatei bleibt unverändert. Ohne gespeichertes Layout bleibt die bisherige Beschriftung. **Bisherige Beschriftung wiederherstellen** löscht das Layout.
 
+Die Admin-Layouts der Standardkarten liegen in der Datenbank, nicht im Repository. Von einer laufenden Installation schreibt `php bin/kartenlayouts.php export <verzeichnis>` nur diese gemeinsamen Layouts und ihre Logos, zugeordnet über den Dateinamen in `assets/karten/`. Auf einer Zielinstallation, die schon einmal gestartet wurde, liest `php bin/kartenlayouts.php import <verzeichnis>` sie ein und ordnet sie der neuen Design-ID zu. Eigene Layouts der Benutzer, Konten und Token bleiben unberührt.
+
 ## E-Mail-Vorlagen
 
 Unter **E-Mail-Vorlagen** legt man Name, Betreff und Text fest. Platzhalter wie `{{rufzeichen}}` oder `{{bestaetigungslink}}` werden beim Versand ersetzt. Die Karte hängt immer als PNG an. `{{qsl_karte}}` bettet sie zusätzlich in die Nachricht ein.

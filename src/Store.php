@@ -746,6 +746,27 @@ final class Store
         return $row === false ? null : self::hydrateDesign($row);
     }
 
+    /** Visible standard cards, keyed later by file name rather than by the local id. @return list<array<string, mixed>> */
+    public function listBlankCards(): array
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT * FROM card_designs WHERE scope = ? AND removed_at IS NULL ORDER BY id"
+        );
+        $stmt->execute([self::DESIGN_BLANK]);
+        return array_map(self::hydrateDesign(...), $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    public function blankCardByFile(string $fileName): ?array
+    {
+        $wanted = strtolower(basename($fileName));
+        foreach ($this->listBlankCards() as $design) {
+            if (strtolower(basename((string) $design['file_name'])) === $wanted) {
+                return $design;
+            }
+        }
+        return null;
+    }
+
     /** Own designs belong to the active account; blank cards to nobody in particular. */
     public function addDesign(string $scope, string $name, string $pngBytes): int
     {
