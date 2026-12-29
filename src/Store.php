@@ -772,6 +772,90 @@ final class Store
         return 'design_choice_station_' . max(0, $stationId);
     }
 
+    /** Key of the active account's own copy of a standard card's layout for one station. */
+    public static function stationLayoutKey(string $designKey, int $stationId): string
+    {
+        return $designKey . '@' . $stationId;
+    }
+
+    /**
+     * Layout key holding the active account's copy of a standard card for this station, or null.
+     * Copies saved before they were kept per station use the plain key and apply to every station.
+     */
+    public function layoutCopyKey(string $designKey, int $stationId): ?string
+    {
+        if ($stationId > 0 && $this->getLayout(self::stationLayoutKey($designKey, $stationId)) !== null) {
+            return self::stationLayoutKey($designKey, $stationId);
+        }
+        return $this->getLayout($designKey) !== null ? $designKey : null;
+    }
+
+    /**
+     * Default card chosen for one station of the active account. The send page preselects it and a
+     * later automatic send is meant to use the same value. "available" is false once the chosen card,
+     * or the chosen copy of a standard card, has been deleted.
+     *
+     * @return array{key:string,name:string,available:bool}|null
+     */
+    public function defaultDesign(int $stationId): ?array
+    {
+        $data = json_decode((string) $this->getSetting('default_design_station_' . $stationId, ''), true);
+        if (!is_array($data) || !is_string($data['key'] ?? null) || $data['key'] === '') {
+            return null;
+        }
+        $key = $data['key'];
+        $available = empty($data['gone']);
+        $name = (string) ($data['name'] ?? '');
+        if ($available && $key !== 'station') {
+            $design = ctype_digit($key) ? $this->visibleDesign((int) $key) : null;
+            $available = $design !== null && is_file($this->designFilePath($design));
+            if ($available) {
+                $name = (string) $design['name'];
+            }
+        }
+        return ['key' => $key, 'name' => $name, 'available' => $available];
+    }
+
+    public function setDefaultDesign(int $stationId, string $key, string $name): void
+    {
+        $this->setSetting('default_design_station_' . $stationId, json_encode(['key' => $key, 'name' => $name], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+    }
+
+    public function clearDefaultDesign(int $stationId): void
+    {
+        $this->pdo->prepare('DELETE FROM settings WHERE account_id = ? AND key = ?')
+            ->execute([$this->accountId, 'default_design_station_' . $stationId]);
+    }
+
+    /** Remembers that the copy behind the default card was deleted, until another default is chosen. */
+    public function dropDefaultDesignCopy(int $stationId, string $key): void
+    {
+        $current = $this->defaultDesign($stationId);
+        if ($current !== null && $current['key'] === $key) {
+            $this->setSetting('default_design_station_' . $stationId, json_encode(['key' => $key, 'name' => $current['name'], 'gone' => true], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
+        }
+    }
+
+    /** Lets every default of one account that named $from follow the card to $to. */
+    public function moveDefaultDesign(int $accountId, string $from, string $to, ?int $stationId = null): void
+    {
+        $previous = $this->accountId;
+        $this->accountId = $accountId;
+        try {
+            $stmt = $this->pdo->prepare("SELECT key FROM settings WHERE account_id = ? AND key LIKE 'default\\_design\\_station\\_%' ESCAPE '\\'");
+            $stmt->execute([$accountId]);
+            foreach ($stmt->fetchAll(\PDO::FETCH_COLUMN) as $setting) {
+                $id = (int) substr((string) $setting, strlen('default_design_station_'));
+                $current = $this->defaultDesign($id);
+                if (($stationId === null || $stationId === $id) && $current !== null && $current['available'] && $current['key'] === $from) {
+                    $this->setDefaultDesign($id, $to, $current['name']);
+                }
+            }
+        } finally {
+            $this->accountId = $previous;
+        }
+    }
+
     /** Blank cards for everyone plus the active account's own designs, own first. @return list<array<string, mixed>> */
     public function listDesigns(): array
     {
@@ -954,16 +1038,16 @@ final class Store
         return $layout;
     }
 
-    /** @return list<array{account_id:int,layout_json:string}> */
+    /** @return list<array{account_id:int,design_key:string,layout_json:string}> */
     public function layoutsForDesign(string $designKey): array
     {
         $stmt = $this->pdo->prepare(
-            'SELECT account_id, layout_json FROM card_layouts WHERE design_key = ? AND account_id != ?'
+            'SELECT account_id, design_key, layout_json FROM card_layouts WHERE (design_key = ? OR design_key LIKE ?) AND account_id != ?'
         );
-        $stmt->execute([$designKey, self::GLOBAL_ACCOUNT_ID]);
+        $stmt->execute([$designKey, $designKey . '@%', self::GLOBAL_ACCOUNT_ID]);
         $rows = [];
         foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
-            $rows[] = ['account_id' => (int) $row['account_id'], 'layout_json' => (string) $row['layout_json']];
+            $rows[] = ['account_id' => (int) $row['account_id'], 'design_key' => (string) $row['design_key'], 'layout_json' => (string) $row['layout_json']];
         }
         return $rows;
     }

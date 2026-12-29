@@ -188,6 +188,12 @@ final class Application
             if ($method === 'POST' && ($path === '/kartendesign/umbenennen' || $path === '/kartendesign/entfernen')) {
                 return $this->changeDesign($path === '/kartendesign/entfernen', $post);
             }
+            if ($method === 'POST' && $path === '/kartendesign/kopie-loeschen') {
+                return $this->deleteLayoutCopy($post);
+            }
+            if ($method === 'POST' && $path === '/kartendesign/vorgabe') {
+                return $this->chooseDefaultDesign($post);
+            }
             if ($method === 'GET' && $path === '/kartendesigner') {
                 return $this->cardDesignerPage($query);
             }
@@ -622,6 +628,7 @@ final class Application
         $currentStationId = $currentStation !== null ? (int) $currentStation['id'] : 0;
         $context['design_choices'] = $currentStation !== null ? $this->designChoices($currentStationId, $currentStation) : [];
         $context['preselected_design'] = $currentStationId > 0 ? $this->preselectedDesignKey($currentStationId) : null;
+        $context['default_design'] = $currentStationId > 0 ? $this->store->defaultDesign($currentStationId) : null;
         return Response::html($this->render('operator', $context));
     }
 
@@ -775,6 +782,7 @@ final class Application
             'station' => $station,
             'designs' => $this->designChoices($currentStationId, $station),
             'preselected_design' => $currentStationId > 0 ? $this->preselectedDesignKey($currentStationId) : null,
+            'default_design' => $currentStationId > 0 ? $this->store->defaultDesign($currentStationId) : null,
             'is_admin' => $this->isAdmin(),
             'token_missing' => $loadError !== null && $this->tokenProblem !== 'unconfigured' && $this->wavelog === null,
             'notice' => $notice,
@@ -841,6 +849,44 @@ final class Application
         return $this->designPageRedirect($stationId, 'notice', I18n::t('msg.design_renamed', (string) $design['name'], $renamed));
     }
 
+    /** Deletes the active account's layout copy of one standard card for one station; the card itself stays. */
+    private function deleteLayoutCopy(array $post): Response
+    {
+        $stationId = (int) ($post['station_id'] ?? 0);
+        $design = $this->resolveDesign(self::designKey($post['design'] ?? null), $stationId);
+        if ($design === null || !$this->hasLayoutCopy($design, $stationId)) {
+            return $this->designPageRedirect($stationId, 'error', I18n::t('msg.copy_missing'));
+        }
+        try {
+            $this->dropLayoutCopy($design, $stationId);
+        } catch (WavelogError $exc) {
+            return $this->designPageRedirect($stationId, 'error', self::shownWavelog($exc));
+        }
+        return $this->designPageRedirect($stationId, 'notice', I18n::t('msg.copy_deleted', (string) $design['name']));
+    }
+
+    private function chooseDefaultDesign(array $post): Response
+    {
+        $stationId = (int) ($post['station_id'] ?? 0);
+        if ($stationId <= 0) {
+            return $this->designPageRedirect(0, 'error', I18n::t('msg.default_needs_station'));
+        }
+        $key = self::designKey($post['design'] ?? null);
+        if ($key === '') {
+            $this->store->clearDefaultDesign($stationId);
+            if (($post['zurueck'] ?? '') === 'uebersicht') {
+                return Response::redirect($this->localUrl('/?' . http_build_query(['station_id' => $stationId, 'notice' => I18n::t('msg.default_cleared')])));
+            }
+            return $this->designPageRedirect($stationId, 'notice', I18n::t('msg.default_cleared'));
+        }
+        $design = $this->resolveDesign($key, $stationId);
+        if ($design === null) {
+            return $this->designPageRedirect($stationId, 'error', I18n::t('msg.not_found_design'));
+        }
+        $this->store->setDefaultDesign($stationId, (string) $design['key'], (string) $design['name']);
+        return $this->designPageRedirect($stationId, 'notice', I18n::t('msg.default_saved', (string) $design['name']));
+    }
+
     private function designPageRedirect(int $stationId, string $key, string $message): Response
     {
         $params = $stationId > 0 ? ['station_id' => $stationId] : [];
@@ -876,9 +922,15 @@ final class Application
     /** Raw image of one selectable design; foreign own designs and removed ones are not found. */
     private function showDesignImage(array $query): Response
     {
-        $design = $this->resolveDesign(self::designKey($query['design'] ?? null), (int) ($query['station_id'] ?? 0));
+        $stationId = (int) ($query['station_id'] ?? 0);
+        $design = $this->resolveDesign(self::designKey($query['design'] ?? null), $stationId);
         if ($design === null) {
             return new Response(404, I18n::t('msg.design_missing_plain'), ['Content-Type' => 'text/plain; charset=UTF-8']);
+        }
+        if (($query['kopie'] ?? '') === '1' && $this->hasLayoutCopy($design, $stationId)) {
+            $fields = MailTemplates::sampleFields($this->tryLoadStation($stationId));
+            $png = Cards::render($design['path'], $fields, $this->layoutFor($design, $stationId));
+            return new Response(200, $png, ['Content-Type' => 'image/png', 'Cache-Control' => 'no-store']);
         }
         return Response::bytes(Cards::toPng((string) file_get_contents($design['path'])), 'image/png');
     }
@@ -903,10 +955,75 @@ final class Application
             : 'd:' . (string) ($design['key'] ?? '');
     }
 
+    /** True when the active account keeps its own layout copy of a standard card instead of editing the shared one. */
+    private function usesLayoutCopy(array $design): bool
+    {
+        return ($design['kind'] ?? '') === Store::DESIGN_BLANK && !$this->isAdmin();
+    }
+
+    /** Key of the active account's own layout for this design and station. */
+    private function personalLayoutKey(array $design, int $stationId): string
+    {
+        $key = $this->layoutKey($design, $stationId);
+        if (($design['kind'] ?? '') !== Store::DESIGN_BLANK) {
+            return $key;
+        }
+        return $this->store->layoutCopyKey($key, $stationId)
+            ?? ($stationId > 0 && $this->usesLayoutCopy($design) ? Store::stationLayoutKey($key, $stationId) : $key);
+    }
+
+    private function hasLayoutCopy(array $design, int $stationId): bool
+    {
+        $kind = (string) ($design['kind'] ?? '');
+        if ($kind !== 'standard' && !$this->usesLayoutCopy($design)) {
+            return false;
+        }
+        return $this->store->getLayout($this->personalLayoutKey($design, $stationId)) !== null;
+    }
+
+    /** Before one station changes an older account-wide copy, every station gets that copy for itself. */
+    private function writableLayoutKey(array $design, int $stationId): string
+    {
+        $key = $this->personalLayoutKey($design, $stationId);
+        if ($stationId <= 0 || !$this->usesLayoutCopy($design) || $key !== $this->layoutKey($design, $stationId)) {
+            return $key;
+        }
+        $legacy = $this->store->getLayout($key);
+        if ($legacy !== null) {
+            $ids = [$stationId => true];
+            foreach ($this->requireWavelog()->listStations() as $station) {
+                if (is_array($station) && (int) ($station['id'] ?? 0) > 0) {
+                    $ids[(int) $station['id']] = true;
+                }
+            }
+            $account = $this->store->accountId();
+            foreach (array_keys($ids) as $id) {
+                $target = Store::stationLayoutKey($key, $id);
+                if ($this->store->getLayout($target) === null) {
+                    $this->store->saveLayout($target, $legacy);
+                    $this->store->copyLogo($account, $account, $key, $target);
+                }
+            }
+            $this->store->clearLayout($key);
+            $this->store->deleteLogo($account, $key);
+        }
+        return Store::stationLayoutKey($key, $stationId);
+    }
+
+    private function dropLayoutCopy(array $design, int $stationId): void
+    {
+        $key = $this->writableLayoutKey($design, $stationId);
+        if ($this->hasLayoutCopy($design, $stationId)) {
+            $this->store->dropDefaultDesignCopy($stationId, (string) $design['key']);
+        }
+        $this->store->clearLayout($key);
+        $this->store->deleteLogo($this->store->accountId(), $key);
+    }
+
     private function layoutFor(array $design, int $stationId): ?array
     {
         $key = $this->layoutKey($design, $stationId);
-        $layout = $this->store->getLayout($key);
+        $layout = $this->store->getLayout($this->personalLayoutKey($design, $stationId));
         if ($layout === null && ($design['kind'] ?? '') === Store::DESIGN_BLANK) {
             $layout = $this->store->adoptSharedLayout($key);
         }
@@ -915,7 +1032,7 @@ final class Application
         }
         $portrait = Cards::isPortrait((string) $design['path']);
         $layout = CardLayout::fitMarks($layout, $portrait ? Cards::A6_SHORT_PX : Cards::A6_LONG_PX);
-        $logo = $this->store->logoPath($this->logoOwner($design, $stationId), $key);
+        $logo = $this->activeLogoPath($design, $stationId);
         if (is_file($logo)) {
             $layout['logoPath'] = $logo;
         }
@@ -923,16 +1040,15 @@ final class Application
     }
 
     /** Personal layout uses this account's logo; an inherited standard-card layout uses the shared logo. */
-    private function logoOwner(array $design, int $stationId): int
+    private function activeLogoPath(array $design, int $stationId): string
     {
         $key = $this->layoutKey($design, $stationId);
-        if ($this->store->getLayout($key) !== null) {
-            return $this->store->accountId();
+        $personal = $this->personalLayoutKey($design, $stationId);
+        if ($this->store->getLayout($personal) === null
+            && ($design['kind'] ?? '') === Store::DESIGN_BLANK && $this->store->getSharedLayout($key) !== null) {
+            return $this->store->logoPath(Store::GLOBAL_ACCOUNT_ID, $key);
         }
-        if (($design['kind'] ?? '') === Store::DESIGN_BLANK && $this->store->getSharedLayout($key) !== null) {
-            return Store::GLOBAL_ACCOUNT_ID;
-        }
-        return $this->store->accountId();
+        return $this->store->logoPath($this->store->accountId(), $personal);
     }
 
     /** Before a used standard card disappears, each personal layout keeps its own image and fields. */
@@ -947,9 +1063,11 @@ final class Application
         $previous = $this->store->accountId();
         foreach ($this->store->layoutsForDesign($key) as $row) {
             $copyId = $this->store->copyDesignToAccount($row['account_id'], (string) $design['name'], $bytes);
-            $this->store->moveLayout($row['account_id'], $key, 'd:' . $copyId);
-            $this->store->copyLogo($row['account_id'], $row['account_id'], $key, 'd:' . $copyId);
-            $this->store->deleteLogo($row['account_id'], $key);
+            $from = $row['design_key'];
+            $this->store->moveLayout($row['account_id'], $from, 'd:' . $copyId);
+            $this->store->copyLogo($row['account_id'], $row['account_id'], $from, 'd:' . $copyId);
+            $this->store->deleteLogo($row['account_id'], $from);
+            $this->store->moveDefaultDesign($row['account_id'], (string) $design['id'], (string) $copyId, $from === $key ? null : (int) substr($from, strlen($key) + 1));
         }
         $this->store->useAccount($previous);
         $this->store->clearSharedLayout($key);
@@ -1020,7 +1138,7 @@ final class Application
         $layout = $this->layoutFor($design, $currentStationId);
         $layoutView = $layout ?? ['elements' => []];
         unset($layoutView['logoPath']);
-        $logoPath = $this->store->logoPath($this->logoOwner($design, $currentStationId), $this->layoutKey($design, $currentStationId));
+        $logoPath = $this->activeLogoPath($design, $currentStationId);
         return Response::html($this->render('card_designer', [
             'stations' => $stations,
             'station' => $station,
@@ -1028,7 +1146,7 @@ final class Application
             'design_portrait' => Cards::isPortrait($design['path']),
             'layout' => $layoutView,
             'has_layout' => $layout !== null,
-            'layout_personal' => $this->store->getLayout($this->layoutKey($design, $currentStationId)) !== null
+            'layout_personal' => $this->store->getLayout($this->personalLayoutKey($design, $currentStationId)) !== null
                 || ($this->isAdmin() && ($design['kind'] ?? '') === Store::DESIGN_BLANK && $layout !== null),
             'is_admin' => $this->isAdmin(),
             'logo_url' => is_file($logoPath)
@@ -1083,13 +1201,14 @@ final class Application
             $portrait = Cards::isPortrait((string) $design['path']);
             $layout = CardLayout::fitMarks($layout, $portrait ? Cards::A6_SHORT_PX : Cards::A6_LONG_PX);
             $key = $this->layoutKey($design, $stationId);
+            $personal = $this->writableLayoutKey($design, $stationId);
             $shared = ($design['kind'] ?? '') === Store::DESIGN_BLANK && $this->isAdmin();
             if (CardLayout::hasLogo($layout)) {
                 $owner = $shared ? Store::GLOBAL_ACCOUNT_ID : $this->store->accountId();
-                if (!$shared && ($design['kind'] ?? '') === Store::DESIGN_BLANK && !is_file($this->store->logoPath($owner, $key))) {
-                    $this->store->copyLogo(Store::GLOBAL_ACCOUNT_ID, $owner, $key, $key);
+                if (!$shared && ($design['kind'] ?? '') === Store::DESIGN_BLANK && !is_file($this->store->logoPath($owner, $personal))) {
+                    $this->store->copyLogo(Store::GLOBAL_ACCOUNT_ID, $owner, $key, $personal);
                 }
-                if (!is_file($this->store->logoPath($owner, $key))) {
+                if (!is_file($this->store->logoPath($owner, $shared ? $key : $personal))) {
                     throw new \InvalidArgumentException(I18n::t('msg.logo_missing'));
                 }
             }
@@ -1097,9 +1216,9 @@ final class Application
                 $this->store->saveSharedLayout($key, $layout);
                 $this->store->clearLayout($key);
             } else {
-                $this->store->saveLayout($key, $layout);
+                $this->store->saveLayout($personal, $layout);
             }
-        } catch (\InvalidArgumentException $exc) {
+        } catch (\InvalidArgumentException | WavelogError $exc) {
             return Response::redirect($this->localUrl($back . '&error=' . rawurlencode($exc->getMessage())));
         }
         $note = ($design['kind'] ?? '') === 'blank'
@@ -1122,8 +1241,11 @@ final class Application
             $this->store->clearSharedLayout($key);
             $this->store->deleteLogo(Store::GLOBAL_ACCOUNT_ID, $key);
         }
-        $this->store->clearLayout($key);
-        $this->store->deleteLogo($this->store->accountId(), $key);
+        try {
+            $this->dropLayoutCopy($design, $stationId);
+        } catch (WavelogError $exc) {
+            return Response::redirect($this->localUrl($back . '&error=' . rawurlencode(self::shownWavelog($exc))));
+        }
         return Response::redirect($this->localUrl($back . '&notice=' . rawurlencode(I18n::t('msg.layout_removed'))));
     }
 
@@ -1134,7 +1256,7 @@ final class Application
         if ($design === null) {
             return new Response(404, '');
         }
-        $path = $this->store->logoPath($this->logoOwner($design, $stationId), $this->layoutKey($design, $stationId));
+        $path = $this->activeLogoPath($design, $stationId);
         if (!is_file($path)) {
             return new Response(404, '');
         }
@@ -1161,13 +1283,14 @@ final class Application
             $content = (string) file_get_contents((string) $file['tmp_name']);
             $png = $this->normalizeLogo($content, isset($file['type']) ? (string) $file['type'] : null);
             $key = $this->layoutKey($design, $stationId);
+            $personal = $this->writableLayoutKey($design, $stationId);
             $shared = ($design['kind'] ?? '') === Store::DESIGN_BLANK && $this->isAdmin();
             $owner = $shared ? Store::GLOBAL_ACCOUNT_ID : $this->store->accountId();
-            $layout = $shared ? $this->store->adoptSharedLayout($key) : $this->store->getLayout($key);
+            $layout = $shared ? $this->store->adoptSharedLayout($key) : $this->store->getLayout($personal);
             if ($layout === null && !$shared && ($design['kind'] ?? '') === Store::DESIGN_BLANK) {
                 $layout = $this->store->adoptSharedLayout($key);
                 if ($layout !== null && CardLayout::hasLogo($layout)) {
-                    $this->store->copyLogo(Store::GLOBAL_ACCOUNT_ID, $owner, $key, $key);
+                    $this->store->copyLogo(Store::GLOBAL_ACCOUNT_ID, $owner, $key, $personal);
                 }
             }
             $layout ??= ['elements' => []];
@@ -1177,12 +1300,12 @@ final class Application
                 ];
             }
             $layout = CardLayout::normalize($layout);
-            $this->store->saveLogo($owner, $key, $png);
+            $this->store->saveLogo($owner, $shared ? $key : $personal, $png);
             if ($shared) {
                 $this->store->saveSharedLayout($key, $layout);
                 $this->store->clearLayout($key);
             } else {
-                $this->store->saveLayout($key, $layout);
+                $this->store->saveLayout($personal, $layout);
             }
         } catch (\Throwable $exc) {
             return Response::redirect($this->localUrl($back . '&error=' . rawurlencode(self::userFacingError($exc))));
@@ -3680,7 +3803,7 @@ final class Application
      * Designs the active account may choose for a station: its own designs, the administrators'
      * blank cards and, with a known station, the standard card of that station profile.
      *
-     * @return list<array{key:string,name:string,kind:string,design_id:?int,station_id:?int,portrait:bool,image_url:string}>
+     * @return list<array{key:string,name:string,kind:string,design_id:?int,station_id:?int,portrait:bool,image_url:string,copy:bool}>
      */
     private function designChoices(int $stationId, ?array $station): array
     {
@@ -3695,7 +3818,21 @@ final class Application
         if ($station !== null) {
             $choices[] = $this->designChoice(self::STANDARD_DESIGN_KEY, self::standardDesignName($station), 'standard', null, $stationId, $stationId, false);
         }
-        return $choices;
+        $own = [];
+        $copies = [];
+        $rest = [];
+        foreach ($choices as $choice) {
+            $choice['copy'] = $choice['kind'] !== Store::DESIGN_OWN && $this->hasLayoutCopy($choice, $stationId);
+            if ($choice['copy']) {
+                $choice['image_url'] .= '&kopie=1';
+                $copies[] = $choice;
+            } elseif ($choice['kind'] === Store::DESIGN_OWN) {
+                $own[] = $choice;
+            } else {
+                $rest[] = $choice;
+            }
+        }
+        return array_merge($own, $copies, $rest);
     }
 
     private function designChoice(string $key, string $name, string $kind, ?int $designId, ?int $designStation, int $stationId, bool $portrait): array
@@ -3747,9 +3884,16 @@ final class Application
         ];
     }
 
-    /** Last choice for the station, else the account default from the migration; never a design the account cannot use. */
+    /**
+     * The default card chosen for the station, else the last choice for the station, else the account
+     * default from the migration; never a design the account cannot use.
+     */
     private function preselectedDesignKey(int $stationId): ?string
     {
+        $default = $this->store->defaultDesign($stationId);
+        if ($default !== null && $default['available']) {
+            return $default['key'];
+        }
         foreach ([Store::designChoiceSetting($stationId), Store::SETTING_DESIGN_DEFAULT] as $setting) {
             $key = (string) $this->store->getSetting($setting, '');
             if ($key === self::STANDARD_DESIGN_KEY || (ctype_digit($key) && $this->store->visibleDesign((int) $key) !== null)) {

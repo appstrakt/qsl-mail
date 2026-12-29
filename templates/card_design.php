@@ -8,10 +8,15 @@ $station = is_array($station ?? null) ? $station : null;
 $designs = is_array($designs ?? null) ? $designs : [];
 $preselected = isset($preselected_design) ? (string) $preselected_design : '';
 $isAdmin = !empty($is_admin);
-$navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'] : '';
-$stationIdValue = !empty($station['id']) ? (int) $station['id'] : 0;
 require __DIR__ . '/_i18n.php';
 require __DIR__ . '/_help.php';
+$defaultKey = is_array($default_design ?? null) && !empty($default_design['available']) ? (string) $default_design['key'] : '';
+$designGroups = [
+    'own' => ['label' => $tr('overview.group_own'), 'items' => []],
+    'shared' => ['label' => $tr('overview.group_blank'), 'items' => []],
+];
+$navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'] : '';
+$stationIdValue = !empty($station['id']) ? (int) $station['id'] : 0;
 $kindLabels = [
     'own' => $tr('design.kind_own'),
     'blank' => $tr('design.kind_blank'),
@@ -19,6 +24,10 @@ $kindLabels = [
 ];
 $langSwitchPath = '/kartendesign';
 $langSwitchQuery = $stationIdValue > 0 ? ['station_id' => (string) $stationIdValue] : [];
+foreach ($designs as $design) {
+    $designGroups[$design['kind'] === 'own' || !empty($design['copy']) ? 'own' : 'shared']['items'][] = $design;
+}
+$copyStation = $station ? trim((string) ($station['callsign'] ?? '') . ((string) ($station['name'] ?? '') !== '' ? ' · ' . $station['name'] : '')) : '';
 $stationCalls = [];
 foreach ($stations as $item) {
     $stationCalls[(int) $item['id']] = (string) ($item['callsign'] ?? '');
@@ -50,6 +59,7 @@ foreach ($stations as $item) {
   <main>
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
+<?php require __DIR__ . '/_default_design_missing.php'; ?>
     <?php qsl_page_help('design'); ?>
 
     <?php if (!empty($stations)): ?>
@@ -78,28 +88,58 @@ foreach ($stations as $item) {
     <section class="panel card">
       <h2><?= $station ? $h($tr('design.available_for')) . '<span class="callsign">' . $h($station['callsign'] ?? '') . '</span>' : $h($tr('design.available')) ?></h2>
       <p class="muted"><?= $h($tr('design.intro')) ?></p>
+      <?php if ($stationIdValue > 0 && $designs !== []): ?><p class="muted"><?= $h($tr($defaultKey !== '' ? 'design.default_intro_set' : 'design.default_intro')) ?></p><?php endif; ?>
       <?php if ($designs === []): ?>
       <p><?= $h($tr('design.none')) ?><?= $isAdmin ? $h($tr('design.none_admin')) : '' ?>.</p>
       <?php else: ?>
-      <div class="design-grid">
-        <?php foreach ($designs as $design): ?>
+      <?php foreach ($designGroups as $groupKey => $group): ?>
+      <?php if ($group['items'] === []) { continue; } ?>
+      <h3 class="design-group-title"><?= $h($group['label']) ?></h3>
+      <div class="design-grid" id="design-group-<?= $groupKey ?>">
+        <?php foreach ($group['items'] as $design): ?>
         <?php
           $kind = (string) $design['kind'];
+          $isCopy = !empty($design['copy']);
+          $isDefault = $defaultKey !== '' && $defaultKey === (string) $design['key'];
           $isPreselected = $preselected !== '' && $preselected === (string) $design['key'];
           $canManage = $kind === 'own' || ($kind === 'blank' && $isAdmin);
           $designStationCall = $design['station_id'] !== null && $kind === 'own' ? ($stationCalls[(int) $design['station_id']] ?? '') : '';
         ?>
-        <article class="design-item design-<?= $h($kind) ?><?= $isPreselected ? ' is-preselected' : '' ?>" data-design-key="<?= $h($design['key']) ?>">
+        <article class="design-item design-<?= $h($kind) ?><?= $isCopy ? ' design-copy' : '' ?><?= $isPreselected ? ' is-preselected' : '' ?>" data-design-key="<?= $h($design['key']) ?>">
           <img class="preview design card-a6<?= !empty($design['portrait']) ? ' card-a6-portrait' : '' ?>" src="<?= $h($design['image_url']) ?>" alt="<?= $h($tr('design.alt', (string) $design['name'])) ?>" loading="lazy">
           <div class="design-meta">
             <strong class="design-name"><?= $h($design['name']) ?></strong>
+            <?php if ($isCopy): ?>
+            <span class="filter-badge copy-badge"><?= $h($tr('design.copy_badge')) ?></span>
+            <span class="design-kind"><?= $h($tr('design.copy_of', (string) $design['name'])) ?></span>
+            <span class="copy-station"><?= $h($copyStation !== '' ? $tr('design.copy_station', $copyStation, $stationIdValue) : $tr('design.copy_all_stations')) ?></span>
+            <?php else: ?>
             <span class="design-kind"><?= $h($kindLabels[$kind] ?? $kind) ?></span>
+            <?php endif; ?>
             <?php if ($designStationCall !== ''): ?><span class="muted"><?= $h($tr('design.used_for', $designStationCall)) ?></span><?php endif; ?>
-            <?php if ($isPreselected): ?><span class="filter-badge"><?= $h($tr('design.last_used', (string) ($station['callsign'] ?? $tr('design.this_station')))) ?></span><?php endif; ?>
+            <?php if ($isDefault): ?><span class="filter-badge default-badge"><?= $h($tr('design.default_badge')) ?></span><?php elseif ($isPreselected): ?><span class="filter-badge"><?= $h($tr('design.last_used', (string) ($station['callsign'] ?? $tr('design.this_station')))) ?></span><?php endif; ?>
             <a class="design-layout-link" href="<?= $h($basePath) ?>/kartendesigner?design=<?= $h(rawurlencode((string) $design['key'])) ?><?= $stationIdValue > 0 ? '&amp;station_id=' . $h($stationIdValue) : '' ?>"><?= $h($tr('design.edit_layout')) ?></a>
           </div>
-          <?php if ($canManage && $design['design_id'] !== null): ?>
+          <?php $canManage = $canManage && $design['design_id'] !== null; ?>
+          <?php if ($canManage || $isCopy || $stationIdValue > 0): ?>
           <div class="design-actions">
+          <?php if ($stationIdValue > 0): ?>
+            <form method="post" action="<?= $h($basePath) ?>/kartendesign/vorgabe" class="design-default">
+              <?= $csrfField ?? '' ?>
+              <input type="hidden" name="station_id" value="<?= $h($stationIdValue) ?>">
+              <input type="hidden" name="design" value="<?= $isDefault ? '' : $h($design['key']) ?>">
+              <button type="submit" class="secondary"><?= $h($tr($isDefault ? 'design.default_clear' : 'design.default_set')) ?></button>
+            </form>
+          <?php endif; ?>
+          <?php if ($isCopy): ?>
+            <form method="post" action="<?= $h($basePath) ?>/kartendesign/kopie-loeschen" class="design-copy-delete" onsubmit="return confirm(<?= $h(json_encode($tr('design.copy_delete_confirm', (string) $design['name']), JSON_UNESCAPED_UNICODE)) ?>)">
+              <?= $csrfField ?? '' ?>
+              <input type="hidden" name="station_id" value="<?= $h($stationIdValue) ?>">
+              <input type="hidden" name="design" value="<?= $h($design['key']) ?>">
+              <button type="submit" class="danger"><?= $h($tr('design.copy_delete')) ?></button>
+            </form>
+          <?php endif; ?>
+          <?php if ($canManage): ?>
             <form method="post" action="<?= $h($basePath) ?>/kartendesign/umbenennen" class="design-rename">
               <?= $csrfField ?? '' ?>
               <input type="hidden" name="station_id" value="<?= $h($stationIdValue) ?>">
@@ -113,11 +153,13 @@ foreach ($stations as $item) {
               <input type="hidden" name="design_id" value="<?= $h($design['design_id']) ?>">
               <button type="submit" class="danger"><?= $h($tr('design.remove')) ?></button>
             </form>
+          <?php endif; ?>
           </div>
           <?php endif; ?>
         </article>
         <?php endforeach; ?>
       </div>
+      <?php endforeach; ?>
       <?php endif; ?>
     </section>
 

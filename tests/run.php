@@ -3470,6 +3470,7 @@ check(
 
 $protectedPosts = [
     '/senden', '/kartenfelder', '/kartendesign/hochladen', '/kartendesign/umbenennen', '/kartendesign/entfernen',
+    '/kartendesign/kopie-loeschen', '/kartendesign/vorgabe',
     '/kartendesigner/speichern', '/kartendesigner/zuruecksetzen', '/kartendesigner/logo',
     '/vorlagen/speichern', '/vorlagen/loeschen', '/erhaltene-karten/aktion',
     '/erhaltene-karten/status', '/bestaetigen/vorschau', '/abmelden', '/benutzer/anlegen', '/konto/passwort', '/konto/qth',
@@ -3588,7 +3589,7 @@ $formPages = [
     '/' => ['/senden'],
     '/erhaltene-karten' => ['/erhaltene-karten/aktion'],
     '/vorlagen' => ['/vorlagen/speichern'],
-    '/kartendesign' => ['/kartendesign/hochladen', '/kartendesign/umbenennen', '/kartendesign/entfernen'],
+    '/kartendesign' => ['/kartendesign/hochladen', '/kartendesign/umbenennen', '/kartendesign/entfernen', '/kartendesign/vorgabe'],
     '/bestaetigen/vorschau' => ['/bestaetigen/vorschau'],
     '/benutzer' => ['/benutzer/anlegen'],
     '/konto' => ['/konto/passwort'],
@@ -7060,6 +7061,195 @@ check(
     && $langInHeader($qthGet('/cookies')->body)
     && $langInHeader($qthGet('/vorschau/42', $qthQ)->body),
     'Ohne Anmeldung und auf Seiten ohne Menü bleibt die Sprachauswahl in der Kopfzeile'
+);
+
+// --- Eigene Kopien geänderter Standardkarten und Voreinstellung ---
+$dcEnv = new Harness(sampleQso());
+$dcApp = $dcEnv->app;
+$dcStore = $dcApp->store;
+$dcApp->auth = new Auth($dcStore, Auth::MODE_WAVELOG, null, new WavelogUserDirectory($dcStore, $dcEnv->fake));
+$dcUsers = [];
+foreach (['admin' => ['DO4XY', 1], 'user' => ['DL2USR', 82], 'other' => ['DL3USR', 83]] as $dcName => [$dcCall, $dcRef]) {
+    $dcToken = 'wl2_' . bin2hex(random_bytes(20));
+    $dcEnv->fake->tokenOwners[$dcToken] = ['owner' => $dcCall, 'user_id' => $dcRef];
+    $dcFake = $dcEnv->tokenFakes[$dcToken] = new FakeWavelog(qsos: [sampleQso()]);
+    $dcFake->stations[] = ['id' => 2, 'name' => 'Portabel', 'active' => false] + $dcFake->stations[0];
+    $dcFake->qsos[43] = ['id' => 43, 'station_id' => 2] + sampleQso();
+    [, $dcCookie] = loginAs($dcApp, $dcCall, $dcToken);
+    $dcCookies = [Auth::SESSION_COOKIE => $dcCookie];
+    wlSetPassword($dcApp, $dcCookies, 'karten-passwort-123');
+    $dcUsers[$dcName] = [
+        'cookies' => $dcCookies,
+        'id' => (int) $dcStore->accountIdForIdentity('wavelog', (string) $dcRef),
+        'csrf' => csrfFrom($dcApp->handle('GET', '/konto', [], [], [], null, $dcCookies)->body),
+    ];
+}
+$dcGet = static fn(string $path, array $query = [], string $who = 'user'): Response => $dcApp->handle('GET', $path, $query, [], [], null, $dcUsers[$who]['cookies']);
+$dcPost = static fn(string $path, array $post, string $who = 'user', array $files = []): string => urldecode((string) ($dcApp->handle('POST', $path, [], $post + ['csrf_token' => $dcUsers[$who]['csrf'], 'station_id' => '1'], $files, null, $dcUsers[$who]['cookies'])->headers['Location'] ?? ''));
+$dcAs = static function (string $who = 'user') use ($dcStore, $dcUsers): Store {
+    $dcStore->useAccount($dcUsers[$who]['id']);
+    return $dcStore;
+};
+$dcLayout = static fn(string $text, float $y = 0.2): array => ['elements' => [['id' => 't1', 'type' => 'text', 'text' => $text, 'x' => 0.1, 'y' => $y, 'w' => 0.6, 'size' => 20, 'color' => '#ff0000']]];
+$dcSave = static fn(string $design, string $text, string $station = '1', string $who = 'user'): string => $dcPost('/kartendesigner/speichern', ['design' => $design, 'station_id' => $station, 'layout' => json_encode($dcLayout($text))], $who);
+$dcGroup = static function (string $html, string $group): string {
+    preg_match('#id="design-group-' . $group . '">(.*?)(?=<h3 class="design-group-title"|</section>)#s', $html, $m);
+    return $m[1] ?? '';
+};
+$dcSelected = static function (string $html): string {
+    preg_match('#<option value="([^"]*)" data-image-url="[^"]*" data-name="[^"]*" selected>#', $html, $m);
+    return $m[1] ?? '';
+};
+$dcPage = static fn(string $station = '1', string $who = 'user'): string => $dcGet('/kartendesign', ['station_id' => $station], $who)->body;
+$dcHome = static fn(string $station = '1', string $who = 'user'): string => $dcGet('/', ['station_id' => $station], $who)->body;
+$dcPreview = static fn(string $design, string $station = '1'): string => $dcGet('/vorschau/' . ($station === '1' ? '42' : '43') . '/karte', ['station_id' => $station, 'design' => $design])->body;
+$dcImage = imagecreatetruecolor(592, 420);
+imagefilledrectangle($dcImage, 0, 0, 591, 419, imagecolorallocate($dcImage, 230, 240, 250));
+ob_start();
+imagepng($dcImage);
+$dcPng = (string) ob_get_clean();
+$dcBlank = (string) $dcStore->addDesign(Store::DESIGN_BLANK, 'Leuchtturm', $dcPng);
+$dcKey = 'd:' . $dcBlank;
+$dcSave($dcBlank, 'Admin', '1', 'admin');
+$dcOriginal = $dcPreview($dcBlank);
+$dcOriginal2 = $dcPreview($dcBlank, '2');
+$dcBefore = $dcPage();
+
+$dcSave($dcBlank, 'Meine Kopie');
+$dcAfter = $dcPage();
+$dcOwnGroup = $dcGroup($dcAfter, 'own');
+$dcQ = ['design' => $dcBlank, 'station_id' => '1'];
+$dcCopyImage = $dcGet('/kartendesign/bild', $dcQ + ['kopie' => '1']);
+$dcRawImage = $dcGet('/kartendesign/bild', $dcQ);
+check(
+    !str_contains($dcBefore, 'design-copy') && !str_contains($dcPage('1', 'admin'), 'design-copy')
+    && str_contains($dcOwnGroup, 'data-design-key="' . $dcBlank . '"')
+    && str_contains($dcOwnGroup, 'Geänderte Standardkarte')
+    && str_contains($dcOwnGroup, 'Eigene Kopie der Standardkarte „Leuchtturm“ mit geändertem Layout')
+    && preg_match('#Gilt für Station DO4XY · [^<]+ \(ID 1\)#', $dcOwnGroup) === 1
+    && !str_contains($dcGroup($dcAfter, 'shared'), 'data-design-key="' . $dcBlank . '"')
+    && str_contains($dcGroup($dcPage('2'), 'shared'), 'data-design-key="' . $dcBlank . '"')
+    && !str_contains($dcPage('1', 'other'), 'design-copy'),
+    'Geänderte Standardkarte steht als markierte Kopie mit Station unter den eigenen Designs'
+);
+check(
+    $dcCopyImage->status === 200 && $dcCopyImage->body !== $dcRawImage->body
+    && $dcGet('/kartendesign/bild', $dcQ + ['kopie' => '1'], 'other')->body === $dcRawImage->body
+    && $dcPreview($dcBlank) !== $dcOriginal && $dcPreview($dcBlank, '2') === $dcOriginal2
+    && preg_match('#<optgroup label="Eigene Designs">\s*<option value="' . $dcBlank . '"[^>]*>Leuchtturm \(geänderte Kopie\)</option>#', $dcHome()) === 1,
+    'Die Kopie gilt nur für ihre Station und steht auch in der Versandauswahl bei den eigenen Designs'
+);
+$dcEn = $dcGet('/kartendesign', ['station_id' => '1', 'lang' => 'en'])->body;
+$dcGet('/kartendesign', ['lang' => 'de']);
+check(
+    str_contains($dcEn, 'Changed standard card') && str_contains($dcEn, 'Applies to station DO4XY')
+    && str_contains($dcEn, 'Delete copy') && str_contains($dcEn, 'Set as default'),
+    'Kopien und Voreinstellung sind auch auf Englisch beschriftet'
+);
+
+$dcSave($dcBlank, 'Zweite Kopie', '2');
+$dcPost('/kartendesigner/logo', ['design' => $dcBlank], 'user', ['logo' => uploadFile($dcPng, 'logo.png')]);
+$dcLogo = $dcStore->logoPath($dcUsers['user']['id'], $dcKey . '@1');
+$dcHadLogo = is_file($dcLogo) && $dcGet('/kartendesigner/logo', $dcQ)->status === 200 && $dcGet('/kartendesigner/logo', ['design' => $dcBlank, 'station_id' => '2'])->status === 404;
+$dcForeignDelete = $dcPost('/kartendesign/kopie-loeschen', ['design' => $dcBlank], 'other');
+$dcAdminDelete = $dcPost('/kartendesign/kopie-loeschen', ['design' => $dcBlank], 'admin');
+$dcDeleted = $dcPost('/kartendesign/kopie-loeschen', ['design' => $dcBlank]);
+$dcShared = $dcStore->getSharedLayout($dcKey);
+check(
+    $dcHadLogo && !is_file($dcLogo)
+    && str_contains($dcForeignDelete, 'error=') && str_contains($dcAdminDelete, 'error=')
+    && str_contains($dcDeleted, 'Eigene Kopie von „Leuchtturm“ gelöscht')
+    && $dcAs()->getLayout($dcKey . '@1') === null
+    && ($dcAs()->getLayout($dcKey . '@2')['elements'][0]['text'] ?? '') === 'Zweite Kopie'
+    && ($dcShared['elements'][0]['text'] ?? '') === 'Admin'
+    && $dcStore->getDesign((int) $dcBlank)['removed_at'] === null
+    && $dcPreview($dcBlank) === $dcOriginal
+    && str_contains($dcGroup($dcPage(), 'shared'), 'data-design-key="' . $dcBlank . '"'),
+    'Kopie löschen stellt die Standardkarte nur für diese Station wieder her; die Admin-Karte bleibt'
+);
+
+$dcStationOriginal = $dcPreview('station');
+$dcSave('station', 'Station geändert');
+$dcStationCopy = str_contains($dcGroup($dcPage(), 'own'), 'data-design-key="station"');
+$dcPost('/kartendesign/kopie-loeschen', ['design' => 'station']);
+check(
+    $dcStationCopy && $dcAs()->getLayout('station:1') === null && $dcPreview('station') === $dcStationOriginal,
+    'Auch die geänderte Stationskarte erscheint als löschbare Kopie'
+);
+
+$dcAs()->clearLayout($dcKey . '@2');
+$dcAs()->saveLayout($dcKey, QslMail\CardLayout::normalize($dcLayout('Altbestand')));
+$dcAs()->saveLogo($dcUsers['user']['id'], $dcKey, $dcPng);
+$dcLegacyBoth = str_contains($dcPage(), 'design-copy') && str_contains($dcPage('2'), 'design-copy');
+$dcPost('/kartendesign/kopie-loeschen', ['design' => $dcBlank]);
+check(
+    $dcLegacyBoth && $dcAs()->getLayout($dcKey) === null && $dcAs()->getLayout($dcKey . '@1') === null
+    && ($dcAs()->getLayout($dcKey . '@2')['elements'][0]['text'] ?? '') === 'Altbestand'
+    && is_file($dcStore->logoPath($dcUsers['user']['id'], $dcKey . '@2'))
+    && $dcPreview($dcBlank) === $dcOriginal,
+    'Eine ältere kontoweite Kopie bleibt beim Löschen für eine Station den anderen Stationen erhalten'
+);
+
+$dcOwn = (string) $dcAs()->addDesign(Store::DESIGN_OWN, 'Privatkarte', $dcPng);
+$dcAs()->setSetting(Store::designChoiceSetting(1), 'station');
+$dcNoDefault = $dcHome();
+$dcForeignDefault = $dcPost('/kartendesign/vorgabe', ['design' => $dcOwn], 'other');
+$dcNoStation = $dcPost('/kartendesign/vorgabe', ['design' => $dcOwn, 'station_id' => '0']);
+$dcSet = $dcPost('/kartendesign/vorgabe', ['design' => $dcOwn]);
+$dcWithDefault = $dcHome();
+check(
+    $dcSelected($dcNoDefault) === 'station' && str_contains($dcNoDefault, 'Vorausgewählt ist das zuletzt genutzte Design')
+    && str_contains($dcForeignDefault, 'error=') && str_contains($dcNoStation, 'error=')
+    && $dcAs('other')->defaultDesign(1) === null && $dcAs()->defaultDesign(2) === null
+    && str_contains($dcSet, '„Privatkarte“ ist jetzt die Voreinstellung')
+    && $dcAs()->defaultDesign(1) === ['key' => $dcOwn, 'name' => 'Privatkarte', 'available' => true]
+    && $dcSelected($dcWithDefault) === $dcOwn
+    && str_contains($dcWithDefault, 'Vorausgewählt ist die für diese Station festgelegte Voreinstellung')
+    && str_contains($dcWithDefault, 'id="send-design-confirmed" required>')
+    && str_contains($dcPage(), 'Voreinstellung für den Versand') && str_contains($dcPage(), 'Voreinstellung aufheben'),
+    'Die gewählte Voreinstellung wird beim Versand vorausgewählt; ohne sie gilt das bisherige Verhalten'
+);
+$dcPost('/senden', withDesign(['qso_id' => ['42']], 'station'));
+check(
+    count($dcEnv->sent) === 1 && $dcSelected($dcHome()) === $dcOwn
+    && $dcGet('/design/1')->body === $dcGet('/kartendesign/bild', ['design' => $dcOwn, 'station_id' => '1'])->body,
+    'Die Voreinstellung bleibt auch nach einem Versand mit einer anderen Karte bestehen'
+);
+$dcPost('/kartendesign/entfernen', ['design_id' => $dcOwn]);
+$dcGoneHome = $dcHome();
+$dcGonePage = $dcPage();
+$dcGone = $dcAs()->defaultDesign(1);
+$dcDismissed = $dcPost('/kartendesign/vorgabe', ['design' => '', 'zurueck' => 'uebersicht']);
+check(
+    str_starts_with($dcDismissed, '/?station_id=1&notice=') &&
+    $dcGone === ['key' => $dcOwn, 'name' => 'Privatkarte', 'available' => false]
+    && $dcSelected($dcGoneHome) === 'station'
+    && str_contains($dcGoneHome, 'Die voreingestellte Karte „Privatkarte“ wurde gelöscht')
+    && str_contains($dcGonePage, 'id="default-design-missing"')
+    && $dcAs()->defaultDesign(1) === null && !str_contains($dcHome(), 'default-design-missing'),
+    'Nach dem Löschen der voreingestellten Karte gilt wieder das bisherige Verhalten mit Hinweis'
+);
+
+$dcSave($dcBlank, 'Vorgabe-Kopie');
+$dcPost('/kartendesign/vorgabe', ['design' => $dcBlank]);
+$dcPost('/kartendesign/kopie-loeschen', ['design' => $dcBlank]);
+check(
+    ($dcAs()->defaultDesign(1)['available'] ?? null) === false && $dcSelected($dcHome()) === 'station'
+    && str_contains($dcHome(), '„Leuchtturm“ wurde gelöscht'),
+    'Wird die als Voreinstellung gewählte Kopie gelöscht, greift ebenfalls der Rückfall'
+);
+
+$dcPost('/kartendesign/vorgabe', ['design' => $dcBlank, 'station_id' => '2']);
+$dcPost('/kartendesign/vorgabe', ['design' => $dcBlank]);
+$dcPost('/kartendesign/entfernen', ['design_id' => $dcBlank], 'admin');
+$dcMoved = $dcAs()->defaultDesign(2);
+check(
+    $dcMoved !== null && $dcMoved['available'] && $dcMoved['key'] !== $dcBlank
+    && ($dcAs()->getLayout('d:' . $dcMoved['key'])['elements'][0]['text'] ?? '') === 'Altbestand'
+    && is_file($dcStore->logoPath($dcUsers['user']['id'], 'd:' . $dcMoved['key']))
+    && $dcSelected($dcHome('2')) === $dcMoved['key']
+    && ($dcAs()->defaultDesign(1)['available'] ?? null) === false,
+    'Entfernt ein Admin die Standardkarte, folgt die Voreinstellung der erhaltenen Kopie dieser Station'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

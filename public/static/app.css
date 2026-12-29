@@ -867,6 +867,16 @@ h2 .callsign,
 .design-rename { flex: 1 1 100%; }
 .design-rename .text-input { flex: 1 1 8rem; min-width: 0; }
 .design-actions button { padding: 0.3rem 0.65rem; font-size: 0.86rem; }
+.design-group-title { margin: 1.25rem 0 0.6rem; font-size: 1.05rem; }
+.design-grid + .design-group-title { margin-top: 1.75rem; }
+.design-meta .copy-badge { background-color: rgba(240, 173, 78, 0.2); border-color: rgba(240, 173, 78, 0.75); }
+.design-meta .default-badge { background-color: rgba(var(--bs-success-rgb, 0, 188, 140), 0.2); border-color: var(--qsl-success); }
+.banner.warning {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem;
+  background: rgba(240, 173, 78, 0.16); border-color: #f0ad4e;
+}
+.banner.warning span { flex: 1 1 320px; }
+.banner.warning form { margin: 0; }
 .design-upload { align-items: flex-end; }
 .design-upload .text-input { min-width: 14rem; }
 .file-field {

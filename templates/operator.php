@@ -36,6 +36,7 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
   <main>
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
+<?php $defaultDismissToOverview = true; require __DIR__ . '/_default_design_missing.php'; ?>
     <?php qsl_page_help('overview'); ?>
 
     <?php if (!empty($stations)): ?>
@@ -253,11 +254,11 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
                 <select name="design" id="send-design" required>
                   <option value=""<?= $preselectedChoice === null ? ' selected' : '' ?>><?= $h($tr('overview.design_choose')) ?></option>
                   <?php foreach ($designGroups as $groupKind => $groupLabel): ?>
-                  <?php $groupItems = array_filter($designChoices, static fn(array $choice): bool => $choice['kind'] === $groupKind); ?>
+                  <?php $groupItems = array_filter($designChoices, static fn(array $choice): bool => (!empty($choice['copy']) ? 'own' : $choice['kind']) === $groupKind); ?>
                   <?php if ($groupItems !== []): ?>
                   <optgroup label="<?= $h($groupLabel) ?>">
                     <?php foreach ($groupItems as $choice): ?>
-                    <option value="<?= $h($choice['key']) ?>" data-image-url="<?= $h($choice['image_url']) ?>" data-name="<?= $h($choice['name']) ?>"<?= $preselectedChoice !== null && $choice['key'] === $preselectedChoice['key'] ? ' selected' : '' ?>><?= $h($choice['name']) ?></option>
+                    <option value="<?= $h($choice['key']) ?>" data-image-url="<?= $h($choice['image_url']) ?>" data-name="<?= $h($choice['name']) ?>"<?= $preselectedChoice !== null && $choice['key'] === $preselectedChoice['key'] ? ' selected' : '' ?>><?= $h(!empty($choice['copy']) ? $tr('design.copy_option', (string) $choice['name']) : $choice['name']) ?></option>
                     <?php endforeach; ?>
                   </optgroup>
                   <?php endif; ?>
@@ -271,7 +272,7 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
                     : $tr('overview.design_need')) ?></span>
                 <?= qsl_help_tip('design_confirm') ?>
               </label>
-              <p class="muted design-choice-hint"><?= $h($preselectedChoice !== null ? $tr('overview.design_preselected') : $tr('overview.design_required')) ?>
+              <p class="muted design-choice-hint"><?= $h($preselectedChoice !== null ? $tr(!empty($default_design['available']) ? 'overview.design_default' : 'overview.design_preselected') : $tr('overview.design_required')) ?>
                 <a href="<?= $h($basePath) ?>/kartendesign?station_id=<?= $h($station['id']) ?>"><?= $h($tr('overview.manage_designs')) ?></a></p>
             </div>
           </div>
