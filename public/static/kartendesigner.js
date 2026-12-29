@@ -86,9 +86,22 @@
   }
   function fontPx(size) {
     const width = stage.getBoundingClientRect().width || config.cardWidth || 874;
-    // The card is shown smaller than 874 px, especially on a phone. Keep the on-screen
-    // text readable; the saved layout and the rendered card still use the chosen point size.
-    return Math.max(11, size * (config.dpi || 150) / 72 * (width / (config.cardWidth || 874)));
+    const cardWidth = config.cardWidth || 874;
+    // GD draws the point size as rounded pixels on the 874 px card. Scale that same size
+    // to the stage so the editor sample matches the rendered preview.
+    const renderedPx = Math.max(6, Math.round(size * (config.dpi || 150) / 72));
+    return renderedPx * (width / cardWidth);
+  }
+  function syncPreviewSize() {
+    const preview = document.getElementById('rendered-preview');
+    if (!preview) {
+      return;
+    }
+    const width = stage.getBoundingClientRect().width;
+    if (width > 0) {
+      preview.style.width = width + 'px';
+      preview.style.maxWidth = '100%';
+    }
   }
   function render() {
     fitMarks();
@@ -122,6 +135,7 @@
     });
     syncForm();
     refreshProps();
+    syncPreviewSize();
   }
   function refreshProps() {
     const item = selected();
@@ -302,6 +316,14 @@
   });
   if (form) {
     form.addEventListener('submit', () => syncForm());
+  }
+  const logoInput = document.getElementById('designer-logo-file');
+  const logoName = document.querySelector('.designer-logo .file-pick-name');
+  if (logoInput && logoName) {
+    logoInput.addEventListener('change', () => {
+      const file = logoInput.files && logoInput.files[0];
+      logoName.textContent = file ? file.name : (logoName.getAttribute('data-empty') || '');
+    });
   }
   window.addEventListener('resize', () => render());
   render();

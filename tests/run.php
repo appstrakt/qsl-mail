@@ -5098,6 +5098,14 @@ check(
     && str_contains($neuDesigner->body, '"defaultFont":"mono"')
     && str_contains($neuDesigner->body, '"defaultSize":9')
     && str_contains($neuDesigner->body, 'id="prop-size" min="6" max="48" step="1" value="9"')
+    && str_contains($neuDesigner->body, 'id="designer-logo-file"')
+    && str_contains($neuDesigner->body, 'Datei auswählen')
+    && str_contains($neuDesigner->body, 'Keine Datei ausgewählt')
+    && str_contains($appCss, '.designer-save {')
+    && str_contains($appCss, 'flex-direction: row;')
+    && str_contains($appCss, 'grid-template-columns: repeat(2, minmax(0, 1fr));')
+    && str_contains($designerJs, 'Math.round(size * (config.dpi || 150) / 72)')
+    && str_contains($designerJs, 'rendered-preview')
     && str_contains($cardGet('neu', '/kartendesign', ['station_id' => '15'])->body, '/kartendesigner?design=' . $neuOwnId)
     && $neuPreviewBefore->status === 200 && str_starts_with($neuPreviewBefore->body, "\x89PNG"),
     'Kartendesigner zeigt die Felder und ein echtes QSO; ohne Layout bleibt die Vorschau die bisherige Karte'

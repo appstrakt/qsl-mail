@@ -146,9 +146,14 @@ $config = [
           <?= $csrfField ?? '' ?>
           <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
           <input type="hidden" name="design" value="<?= $h($designKey) ?>">
-          <label><?= $h($tr('designer.logo')) ?>
-            <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required>
-          </label>
+          <div class="file-field">
+            <span class="file-field-label"><?= $h($tr('designer.logo')) ?></span>
+            <span class="file-pick">
+              <input id="designer-logo-file" class="file-pick-input" type="file" name="logo" accept="image/png,image/jpeg,image/webp" required>
+              <label class="button secondary file-pick-button" for="designer-logo-file"><?= $h($tr('design.file_choose')) ?></label>
+              <span class="file-pick-name" data-empty="<?= $h($tr('design.file_none')) ?>"><?= $h($tr('design.file_none')) ?></span>
+            </span>
+          </div>
           <p class="muted"><?= $h($tr('designer.logo_help')) ?></p>
           <button type="submit" class="secondary"><?= $h($tr('designer.logo_upload')) ?></button>
         </form>
