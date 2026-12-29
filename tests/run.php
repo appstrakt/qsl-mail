@@ -2657,7 +2657,7 @@ $extractTopNav = static function (string $html): array {
     if (!preg_match('/<nav class="top-nav"[^>]*>(.*?)<\/nav>/s', $html, $navMatch)) {
         return [];
     }
-    preg_match_all('/<a\b[^>]*>(.*?)<\/a>/s', $navMatch[1], $linkMatches);
+    preg_match_all('/<a\b(?![^>]*\bhreflang=)[^>]*>(.*?)<\/a>/s', $navMatch[1], $linkMatches);
     return array_map(static fn(string $label): string => trim(strip_tags($label)), $linkMatches[1] ?? []);
 };
 $expectedNavOrder = ['Übersicht', 'Erhaltene Karten', 'E-Mail-Vorlagen', 'Kartendesign', 'Protokoll', 'Handbuch'];
@@ -6966,6 +6966,33 @@ check(
     ($qthCleared->headers['Location'] ?? '') === '/konto?hinweis=qth-entfernt'
     && $qthStored() === '' && str_contains($qthGet('/', $qthQ)->body, '· Kelkheim'),
     'Ein leeres QTH stellt den Ort aus Wavelog wieder her'
+);
+
+// --- Sprachauswahl im Menü ---
+$langInMenu = static fn(string $html): bool => substr_count($html, 'class="lang-switch') === 1
+    && preg_match('#<details class="dropdown" data-nav-menu>.*<li class="nav-lang-item">\s*<div class="lang-switch nav-lang".*</details>#s', $html) === 1;
+$langInHeader = static fn(string $html): bool => substr_count($html, 'class="lang-switch') === 1
+    && str_contains($html, '<nav class="lang-switch"') && !str_contains($html, 'data-nav-menu');
+$langMenuOk = true;
+foreach (['/', '/erhaltene-karten', '/vorlagen', '/kartendesign', '/kartendesigner', '/protokoll', '/handbuch', '/konto', '/benutzer'] as $langPath) {
+    $langMenuOk = $langMenuOk && $langInMenu($qthGet($langPath, $qthQ)->body);
+}
+$langMenuHtml = $qthGet('/protokoll', $qthQ + ['lang' => 'en'])->body;
+$qthGet('/konto', ['lang' => 'de']);
+check(
+    $langMenuOk
+    && preg_match('#href="/konto\?station_id=1">.*?</li>\s*<li class="nav-lang-item">.*nav-logout-form#s', $langMenuHtml) === 1
+    && str_contains($langMenuHtml, 'href="/protokoll?station_id=1&amp;lang=en" lang="en" hreflang="en" class="active" aria-current="true"')
+    && str_contains($langMenuHtml, '<span class="nav-lang-label" aria-hidden="true">Language</span>')
+    && $langInMenu((new Harness(sampleQso()))->app->handle('GET', '/', $qthQ)->body),
+    'Sprachauswahl steht einmal im Menü unter Konto, auch im Betrieb ohne Anmeldung'
+);
+check(
+    $langInHeader($qthApp->handle('GET', '/anmelden')->body)
+    && $langInHeader($qthApp->handle('POST', '/konto/qth')->body)
+    && $langInHeader($qthGet('/cookies')->body)
+    && $langInHeader($qthGet('/vorschau/42', $qthQ)->body),
+    'Ohne Anmeldung und auf Seiten ohne Menü bleibt die Sprachauswahl in der Kopfzeile'
 );
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

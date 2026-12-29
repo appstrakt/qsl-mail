@@ -29,8 +29,9 @@ $langSwitchQuery = [];
           <p><?= $h($tr('error.denied')) ?></p>
         </div>
       </div>
+<?php if (!$signedIn): ?>
 <?php require __DIR__ . '/_lang_switch.php'; ?>
-<?php if ($signedIn): ?>
+<?php else: ?>
 <?php $navCurrent = ''; $navStationQuery = ''; require __DIR__ . '/_operator_nav.php'; ?>
 <?php endif; ?>
     </div>

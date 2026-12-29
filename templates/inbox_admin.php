@@ -42,7 +42,6 @@ $keep = static fn(string $role, int $days): string => $days > 0 ? $tr('inbox.kee
           <p><?= $h($tr('inbox.subtitle')) ?></p>
         </div>
       </div>
-<?php require __DIR__ . '/_lang_switch.php'; ?>
 <?php $navCurrent = 'inbox'; $navStationQuery = $stationQuery; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>

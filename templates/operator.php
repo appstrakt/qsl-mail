@@ -30,7 +30,6 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
           <p><?= $h($tr('overview.subtitle')) ?></p>
         </div>
       </div>
-<?php require __DIR__ . '/_lang_switch.php'; ?>
 <?php $navCurrent = 'overview'; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>

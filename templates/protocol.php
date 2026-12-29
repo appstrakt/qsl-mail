@@ -62,7 +62,6 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventF
           <p><?= $h($tr('protocol.subtitle')) ?></p>
         </div>
       </div>
-<?php require __DIR__ . '/_lang_switch.php'; ?>
 <?php $navCurrent = 'protocol'; $navStationQuery = $stationQuery; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>

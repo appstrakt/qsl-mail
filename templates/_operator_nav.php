@@ -72,6 +72,11 @@ $navLast = array_key_last($navItems);
                 <li><hr class="dropdown-divider"></li>
 <?php endif; ?>
 <?php endforeach; ?>
+<?php if (($langSwitchPath ?? '') !== ''): ?>
+                <li class="nav-lang-item">
+<?php $langSwitchInMenu = true; require __DIR__ . '/_lang_switch.php'; $langSwitchInMenu = false; ?>
+                </li>
+<?php endif; ?>
 <?php if ($navUser !== null): ?>
                 <li><hr class="dropdown-divider"></li>
                 <li>
@@ -92,7 +97,7 @@ $navLast = array_key_last($navItems);
         document.querySelectorAll('details[data-nav-menu]').forEach((menu) => {
           const toggle = menu.querySelector('summary');
           const panel = menu.querySelector('.dropdown-menu');
-          const links = () => Array.from(menu.querySelectorAll('.dropdown-item'));
+          const links = () => Array.from(menu.querySelectorAll('.dropdown-item, .nav-lang a'));
           let openedByHover = false;
           let hoverSuppressed = false;
           let leaveTimer = null;

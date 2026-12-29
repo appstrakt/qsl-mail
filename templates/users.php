@@ -42,7 +42,6 @@ $eventLabel = static function (string $event) use ($tr): string {
           <p><?= $h($wavelogMode ? $tr('users.subtitle_wavelog') : $tr('users.subtitle')) ?></p>
         </div>
       </div>
-<?php require __DIR__ . '/_lang_switch.php'; ?>
 <?php $navCurrent = 'users'; $navStationQuery = $stationQuery; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>

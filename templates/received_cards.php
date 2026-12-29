@@ -50,7 +50,6 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
           <p><?= $h($tr('received.subtitle')) ?></p>
         </div>
       </div>
-<?php require __DIR__ . '/_lang_switch.php'; ?>
 <?php $navCurrent = 'received'; $navStationQuery = $stationQuery; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>

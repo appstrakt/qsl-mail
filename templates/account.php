@@ -37,7 +37,6 @@ $scopeCodes = static fn(array $scopes): string => implode(', ', array_map(static
           <p><?= $h($tr('account.subtitle')) ?></p>
         </div>
       </div>
-<?php require __DIR__ . '/_lang_switch.php'; ?>
 <?php $navCurrent = 'account'; $navStationQuery = $stationQuery; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>

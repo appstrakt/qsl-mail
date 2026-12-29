@@ -44,7 +44,6 @@ foreach ($stations as $item) {
           <p><?= $h($tr('design.subtitle')) ?></p>
         </div>
       </div>
-<?php require __DIR__ . '/_lang_switch.php'; ?>
 <?php $navCurrent = 'design'; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>

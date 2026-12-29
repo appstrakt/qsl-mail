@@ -76,7 +76,6 @@ $config = [
           <p><?= $h($tr('designer.subtitle')) ?></p>
         </div>
       </div>
-<?php require __DIR__ . '/_lang_switch.php'; ?>
 <?php $navCurrent = 'design'; require __DIR__ . '/_operator_nav.php'; ?>
     </div>
   </header>
