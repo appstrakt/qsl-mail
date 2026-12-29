@@ -476,7 +476,7 @@ return array (
     'cookies.csrf' => 'qslmail_login_csrf: protects the sign-in form, 1 hour, HttpOnly. Set before sign-in, as soon as the sign-in page is opened.',
     'cookies.consent' => 'qslmail_consent: remembers this cookie choice, 1 year.',
     'cookies.language' => 'qslmail_lang: chosen language German or English, 1 year. Set only after consent.',
-    'cookies.none_other' => 'There are no other cookies and no browser local storage.',
+    'cookies.none_other' => 'There are no other cookies. When the language is switched on the request page /request, the browser keeps the entries in session storage only until the next page loads.',
     'users.title' => 'Users · QSL-Mail',
     'users.subtitle_wavelog' => 'Sign-ins through Wavelog',
     'users.subtitle' => 'Manage users and roles',
@@ -786,21 +786,23 @@ return array (
         3 => 'Rows per page: 10, 20, 50, or 100. The number stays saved.',
         4 => 'Selection tick: only QSOs with a found email can be ticked for sending. The overview shows the address from the QSO or from the stored result. If it is missing, the background job fetches it from QRZ and then from HamQTH. Until then the page shows “Looking up address”.',
         5 => 'Background job: php bin/adressen.php, on the server about every 15 minutes. A second run does not start while the first is still working. A run can also be started by hand.',
-        6 => 'PSE QSL, TNX QSL, and comment: saved when changed and printed on the card. Only one of PSE QSL and TNX QSL can be set. Ticking one clears the other.',
-        7 => 'Confirmation and upload: show whether the other station confirmed receipt and uploaded its own card.',
+        6 => 'PSE QSL, TNX QSL, and comment: saved when changed and printed on the card. Only one of PSE QSL and TNX QSL can be set. Ticking one clears the other. Without a choice of your own, TNX QSL applies when Wavelog lists the QSO as received, otherwise PSE QSL.',
+        7 => 'Confirmation and upload: show whether receipt is confirmed and whether a return card exists, whether it came by upload, e-mail reply, or QSL request.',
         8 => 'Preview: opens the card of this QSO with the design currently chosen.',
         9 => 'Flag after the callsign: shows the country of origin from the Wavelog QSO data. Hovering, focusing, or tapping names the country. If the country is missing, no flag appears.',
         10 => 'Callsigns show 0 as a slashed zero. Stored and searched is the ordinary digit 0.',
-        11 => 'Card design for this send: choose exactly one design and set the confirmation. Without both, sending stays locked. The chosen default card is preselected, otherwise the design used last.',
-        12 => 'Email template: applies to this send. Edit templates leads to the template page.',
+        11 => 'Card design for this send: choose exactly one design and set the confirmation. Without both, sending stays locked. The chosen default card is preselected, otherwise the design used last. If the default card was deleted, a notice says so.',
+        12 => 'Email template: applies to this send. Edit templates leads to the template page. The template used for the last send is preselected.',
         13 => 'Send selected cards: sends the ticked QSOs. Save card fields stores ticks and comments without sending.',
+        14 => 'Open QSL requests: when requests wait for approval, a notice at the top leads to the QSL requests page.',
+        15 => 'Language: in the menu at the top right, below the menu items, you can switch between German and English.',
       ),
     ),
     'received' => 
     array (
       'title' => 'Received cards',
       'short' => false,
-      'intro' => 'Here are the card images that other stations uploaded on the confirmation page.',
+      'intro' => 'Here are the card images that other stations sent: through the confirmation page, as an e-mail reply, or with a QSL request.',
       'items' => 
       array (
         0 => 'Hide cards already uploaded to Wavelog: on by default. The choice stays saved.',
@@ -810,6 +812,7 @@ return array (
         4 => 'Download selected: downloads the ticked cards of this page.',
         5 => 'Mark as uploaded to Wavelog: sets the tick for every ticked card.',
         6 => 'If receiving by e-mail is enabled, return cards sent as a reply to a QSL mail appear here as well.',
+        7 => 'Images from QSL requests appear here once the request was answered automatically or approved.',
       ),
     ),
     'templates' => 
@@ -823,10 +826,11 @@ return array (
         1 => 'Template name, subject, and body: the name appears in the choice on the overview. Subject and body may contain placeholders.',
         2 => 'Available variables: a click inserts the placeholder at the cursor. When sending it is replaced by the QSO data.',
         3 => 'The QSL card is always attached as a PNG. {{qsl_karte}} also shows it at that place in the email.',
-        4 => 'Use as default template: this template is preselected for a new send.',
+        4 => 'Use as default template: this template is preselected for a new send. After that, qsl-mail remembers the template used for the last send. The same choice applies to QSL requests without an upload.',
         5 => 'Save template, save as a new copy, and delete template: the last remaining template cannot be deleted.',
         6 => 'Live preview: shows subject and body with sample data. View confirmation page opens the preview of the recipient page.',
-        7 => 'If receiving by e-mail is enabled, qsl-mail automatically adds a note to every mail that the recipient can reply with their own card. The preview shows it too.',
+        7 => 'If receiving by e-mail is enabled, qsl-mail automatically adds a note to every mail built from a template that the recipient can reply with their own card. The preview shows it too.',
+        8 => 'QSL requests with an uploaded card: these replies use the fixed German and English thank-you text shown below in place of every template. It contains no confirmation link and no note about replying.',
       ),
     ),
     'design' => 
@@ -839,31 +843,32 @@ return array (
         0 => 'Station profile: decides which standard card, which own copies and which default or last used design are shown.',
         1 => 'Own designs: only this account sees them. Each upload adds another design.',
         2 => 'Standard cards: they live in assets/karten and are available to every user. Only an administrator can place, rename, and remove them. Removal is possible only while no running send uses the card.',
-        3 => 'Standard card: created from callsign, place, country, and grid of the own Wavelog station profile once a token is stored.',
+        3 => 'Standard card: created from callsign, place, country, and grid of the own Wavelog station profile once a token is stored. The own QTH from the account page is used for the place when it applies there.',
         4 => 'Format: DIN A6, landscape or portrait. PNG, JPEG, or WebP, aspect ratio roughly A6. The file is scaled to 150 dpi.',
         5 => 'Edit layout: opens the card designer for this design.',
         6 => 'Rename and remove: for own designs by the own account, for standard cards by administrators. Cards already sent stay traceable in the log.',
         7 => 'Without a station profile: stations and the standard card appear only after a Wavelog token is stored under Account.',
-        8 => 'Changed standard card: a user who changes the layout of a standard card gets an own copy for the chosen station under Own designs. Delete copy restores the unchanged standard card for that station.',
-        9 => 'Set as default: this card is always preselected when sending for the station and is also used for automatic replies to QSL requests. If it is deleted, the last used design applies again and a notice appears.',
+        8 => 'Changed standard card: a user who changes the layout of a standard card gets an own copy for the chosen station under Own designs. Delete copy restores the unchanged standard card for that station. This also applies to the standard card from the station profile. When an administrator saves the layout of a shared standard card, it applies to everyone without an own copy.',
+        9 => 'Set as default: this card is always preselected when sending for the station and is also used for automatic replies to QSL requests. If it is deleted, the last used design applies again and a notice appears. Clear default removes the choice.',
       ),
     ),
     'designer' => 
     array (
       'title' => 'Card designer',
       'short' => false,
-      'intro' => 'Here you place QSO data, free text, and the own callsign on a card design.',
+      'intro' => 'Here you place QSO data, free text, the own callsign, and a logo on a card design.',
       'items' => 
       array (
         0 => 'QSO for the preview: fills the fields with a real QSO of the station. Without a QSO the card shows only free text.',
         1 => 'Fields: tap or drag onto the card. Available are callsign, date, UTC, band, mode, RST sent and received, name, QTH, grid, own callsign, QTH, grid and country, as well as PSE QSL, TNX QSL, and comment.',
-        2 => 'PSE QSL and TNX QSL: only a cross is printed, and only when the tick in the overview is set. The field name is not printed. The field is one character wide and tall, matching the font size. If the tick is off, the place stays empty. A field that is already placed takes the cross and the character size without being placed again. An empty comment stays empty.',
+        2 => 'PSE QSL and TNX QSL: only a cross is printed, and only when the tick in the overview is set. The field name is not printed. The field is one character wide and tall, matching the font size. If the tick is off, the place stays empty. A field that is already placed takes the cross and the character size without being placed again. An empty comment stays empty. At most one of the two crosses is printed.',
         3 => 'Free text: up to 200 characters, then move it on the card.',
-        4 => 'Properties: font Sans, Serif, or Mono, size 6 to 48 pt, bold, color, alignment left, center, or right, width 5 to 100 percent of the card. PSE QSL and TNX QSL stay one character wide; the width follows the font size.',
+        4 => 'Properties: font Sans, Serif, or Mono, size 6 to 48 pt, bold, color, alignment left, center, or right, width 5 to 100 percent of the card. PSE QSL and TNX QSL stay one character wide; the width follows the font size. New fields start with Mono and 9 pt.',
         5 => 'Move: drag or use the keys Up, Left, Right, and Down. Remove element deletes only the selected element.',
-        6 => 'Save layout: applies to this design. For a standard card it applies only to this account; the card file stays unchanged.',
-        7 => 'Restore previous lettering: deletes the saved layout. Without a layout the card is lettered as before.',
+        6 => 'Save layout: applies to this design. For a shared standard card an administrator saves the layout for all users without an own layout. Other users get an own copy for the chosen station, which later changes by the administrator do not overwrite. The card file stays unchanged.',
+        7 => 'Restore previous lettering: deletes the saved layout. For an own copy of a shared standard card the administrator’s layout applies again. Without any layout the card is lettered as before.',
         8 => 'Rendered card: appears once a layout is saved and a QSO is chosen.',
+        9 => 'Logo: PNG, JPEG, or WebP of at most 2 MB and 2000 pixels per side. It can be moved on the card and its width changed.',
       ),
     ),
     'protocol' => 
@@ -873,10 +878,10 @@ return array (
       'intro' => 'Here is the stored history of sends, replies, and Wavelog confirmations.',
       'items' => 
       array (
-        0 => 'Event: all entries, or only card sent, reply received, or confirmed in Wavelog.',
+        0 => 'Event: all entries, or only card sent, reply received, or confirmed in Wavelog. E-mail for review is added when e-mail receipt is on or such entries exist.',
         1 => 'Rows per page: the number stays saved for this page.',
         2 => 'The list shows the newest entries first. All times are UTC.',
-        3 => 'Details of a send name, among other things, the design used and the send run.',
+        3 => 'Details of a send name, among other things, the design used and the send run. Sends and return cards from QSL requests are marked as such.',
         4 => 'Flag after the callsign: appears when a stored country of origin is present for the QSO. The country name is shown on hover, focus, or tap.',
         5 => 'Every entry belongs to the own account. Other accounts do not see it.',
         6 => 'E-mail for review: an e-mail reply was not accepted. The details give the reason; the mail itself is in the review folder of the mailbox.',
@@ -886,7 +891,7 @@ return array (
     array (
       'title' => 'Account',
       'short' => false,
-      'intro' => 'Here you see the own account and store the Wavelog token for the QSO download.',
+      'intro' => 'Here you see the own account, store the Wavelog token and an own QTH, and can export cards or delete the account.',
       'items' => 
       array (
         0 => 'Signed in as: shows name and role. QSOs, cards, designs, templates, filters, and the log of this account are visible only to this account.',
@@ -897,7 +902,9 @@ return array (
         5 => 'Check and save token: the token is checked with Wavelog, stored encrypted, and not shown again afterwards.',
         6 => 'Check connection: tests the stored token without replacing it.',
         7 => 'Status: stored, token from the configuration, rejected by Wavelog, unreadable, or not stored. Without a token qsl-mail shows no QSOs for this account.',
-        8 => 'Own QTH: the QTH from Wavelog takes priority. You can enter your own QTH per station ID, which applies only when Wavelog has none or you explicitly choose to replace it.',
+        8 => 'Own QTH: the QTH from Wavelog takes priority. You can enter your own QTH per station ID, which applies only when Wavelog has none or you explicitly choose to replace it. Up to 80 characters are allowed. An empty field restores the QTH from Wavelog.',
+        9 => 'Export cards: downloads this account’s sent cards, received replies, and images from open QSL requests as a ZIP file.',
+        10 => 'Delete account: after confirmation permanently removes the account with its cards, designs, layouts, templates, requests, and settings. Shared standard cards and the data in Wavelog stay. The last local administrator cannot delete their account.',
       ),
     ),
     'requests' => 
@@ -909,8 +916,11 @@ return array (
       array (
         0 => 'Approve and send: sends the chosen design to the given address. An uploaded return card is assigned to the QSO and appears under received cards. If a card or photo was uploaded with the request, the sent card carries TNX QSL. The email then uses a fixed thank-you text that does not ask for confirmation or a reply.',
         1 => 'Reject: discards the request and any uploaded card. No further request is possible for the same QSO.',
-        2 => 'Automatic sending: applies to your account and is on initially. When off, new requests wait here for approval.',
-        3 => 'System settings: administrators only. They switch the feature for everyone and set the time tolerance (default 15 minutes).',
+        2 => 'Automatic sending: applies to your account and is on initially. It uses the default card of the station, otherwise the last used design, otherwise the station card. When off, new requests wait here for approval.',
+        3 => 'System settings: administrators only. They switch the feature on or off for everyone and set the time tolerance between 0 and 120 minutes (default 15 minutes).',
+        4 => 'Open requests: show the data from Wavelog next to the details of the request. Even with automatic sending a request waits here if a card was already sent for the QSO or sending failed.',
+        5 => 'The email address of the request is not verified. Callsigns, time, band, and mode group are compared; the RST value is only shown.',
+        6 => 'Recently handled: the last 30 sent or rejected requests.',
       ),
     ),
     'inbox' => 
@@ -920,9 +930,10 @@ return array (
       'intro' => 'This page is for administrators only and controls receiving return cards by e-mail.',
       'items' => 
       array (
-        0 => 'Turn receipt on and off: takes effect immediately for new mails and from the next background run. This choice overrides the setting in the configuration.',
-        1 => 'Mailbox usage: queried from the mail server each time the page opens. Without a reported quota, only number and size are shown.',
-        2 => 'Retention: shows after how many days mails in a folder are deleted. Return cards already stored in qsl-mail are not affected.',
+        0 => 'Turn receipt on and off: takes effect immediately for new mails and from the next background run. This choice overrides the setting in the configuration. While receipt is off, new replies stay in the mailbox.',
+        1 => 'Mailbox usage: queried from the mail server each time the page opens. It shows the number and size of mails in the inbox, processed, and review folders and, if the server reports one, the quota.',
+        2 => 'Retention: shows after how many days mails in a folder are deleted. Return cards already stored in qsl-mail are not affected. The default is 90 days for processed mails and no limit for the review folder. The periods are changed in the configuration on the server. Deletion happens only while receipt is on.',
+        3 => 'qsl-mail creates missing target folders on the first run. Reply address, IMAP access, and folder names are set in the configuration.',
       ),
     ),
     'users' => 
@@ -934,10 +945,10 @@ return array (
       array (
         0 => 'In local user mode: a list with role, status, and last sign-in.',
         1 => 'Username and callsign show 0 as a slashed zero. Stored and searched is the ordinary digit 0.',
-        2 => 'Set role: an administrator may do everything including user management and standard cards. An operator sees every page except user management.',
-        3 => 'Disable locks sign-in without deleting the account. Enable lifts the lock.',
+        2 => 'Set role: an administrator may do everything including user management, standard cards, e-mail receipt, and the system settings for QSL requests. An operator sees every page except user management and e-mail receipt.',
+        3 => 'Disable locks sign-in without deleting the account. Enable lifts the lock. No QSL requests are accepted for disabled users.',
         4 => 'Reset password: hand the start password over in person. At the next sign-in an own password must be set. There is no email for passwords.',
-        5 => 'Delete removes the user. The last administrator cannot be removed.',
+        5 => 'Delete permanently removes the user together with their cards, designs, templates, requests, and settings. The last administrator cannot be removed.',
         6 => 'Create user: username, role, and start password. Hand the start password over in person.',
         7 => 'In Wavelog mode: the page shows who has signed in and whether a password is set. Create, roles, and reset are not available here.',
         8 => 'Sign-in log: the last 50 events with time, name, and reason. IP addresses, passwords, and tokens are not stored.',
@@ -970,7 +981,7 @@ return array (
         2 => 'Format, date, time, band, and mode stand above the card, and the card design when one is chosen.',
         3 => 'Download PNG saves exactly this card image.',
         4 => 'Back to overview leads to the QSO list of the same station.',
-        5 => 'PSE QSL, TNX QSL, and the comment from the overview are visible on the card once they are saved.',
+        5 => 'PSE QSL, TNX QSL, and the comment from the overview are visible on the card once they are saved. At most one of the two ticks is shown.',
       ),
     ),
     'confirm' => 
@@ -982,8 +993,9 @@ return array (
       array (
         0 => 'The card shows the send as it was sent.',
         1 => 'Confirm receipt reports that the card arrived.',
-        2 => 'Optionally the own QSL card can be uploaded as an image.',
+        2 => 'Optionally the own QSL card can be uploaded as PNG, JPEG, or WebP up to 8 MB with “Choose file” or by dropping it into the field.',
         3 => 'At the top the language of the page can be changed.',
+        4 => 'Without an image the page asks once whether to upload a photo instead. “Confirm without a card” finishes anyway.',
       ),
     ),
     'handbook' => 
@@ -1007,12 +1019,12 @@ return array (
     'per_page' => 'How many rows a page shows: 10, 20, 50, or 100. The number stays saved.',
     'pse_tnx' => 'PSE QSL asks for the card, TNX QSL thanks for a received card. Only one of PSE QSL and TNX QSL can be set. Ticking one clears the other. The choice is printed on the card and saved when changed.',
     'comment' => 'Short text beside TNX QSL, at most 120 characters. It is saved when the field is left.',
-    'design' => 'Exactly one design for every card of this send. Without a choice nothing is sent.',
+    'design' => 'Exactly one design for every card of this send. Without a choice nothing is sent. The default card of the station is preselected, otherwise the design used last.',
     'design_confirm' => 'Confirms the chosen design for this send. Without this tick, sending stays locked.',
     'mail_template' => 'This email template applies to the current send.',
     'hide_uploaded' => 'Hides cards that are already marked as uploaded to Wavelog. On by default.',
     'wavelog_uploaded' => 'Remembers that this uploaded card was already entered in Wavelog by hand.',
-    'template_default' => 'This template is preselected for a new send on the overview.',
+    'template_default' => 'This template is preselected for a new send on the overview. After that the template used for the last send applies.',
     'template_vars' => 'Placeholders are replaced by the QSO data when sending. The card is always attached as a PNG.',
     'design_upload' => 'PNG, JPEG, or WebP in DIN A6, landscape or portrait. The file is scaled to 150 dpi.',
     'blank_upload' => 'Standard cards from assets/karten are available to every user. Only administrators place them there.',
@@ -1024,9 +1036,9 @@ return array (
     'designer_align' => 'Aligns the text left, center, or right within its width.',
     'designer_width' => 'Width of the element, 5 to 100 percent of the card. Longer text wraps inside it. PSE QSL and TNX QSL stay one character wide.',
     'designer_text' => 'Free text, at most 200 characters, independent of the QSO fields.',
-    'protocol_event' => 'Shows all entries, or only sends, received replies, or confirmations in Wavelog.',
+    'protocol_event' => 'Shows all entries, or only sends, received replies, or confirmations in Wavelog. With e-mail receipt also e-mails for review.',
     'token' => 'Personal Wavelog API v2 token of this account. Needed are station:read, qso:read, and qso:write. The token is not shown again after saving.',
-    'role' => 'An administrator manages users and standard cards. An operator uses the other pages, without user management.',
+    'role' => 'An administrator manages users, standard cards, e-mail receipt, and the system settings for QSL requests. An operator uses the other pages.',
     'login_secret' => 'On the first visit, if the password is forgotten, or after a lockout, enter the personal Wavelog token here. Otherwise the own qsl-mail password.',
   ),
   'handbook' => 
@@ -1038,8 +1050,9 @@ return array (
       'paragraphs' => 
       array (
         0 => 'The sign-in mode is in the configuration under [auth] mode. Without a change (off) the operator pages are reachable without signing in, and the download uses the Wavelog token stored in the configuration.',
-        1 => 'With local, own users sign in with username and password. With wavelog, Wavelog accounts sign in with the callsign. In both modes the operator pages are protected. Confirmation links of the other stations, the card image, and uploaded cards stay reachable without signing in.',
+        1 => 'With local, own users sign in with username and password. With wavelog, Wavelog accounts sign in with the callsign. In both modes the operator pages are protected. Confirmation links of the other stations, the card image, and uploaded cards stay reachable without signing in. The request page /request is also reachable without signing in.',
         2 => 'A session lasts 12 hours. After 5 failed attempts for one name or 50 in total within 15 minutes, sign-in is locked for a while.',
+        3 => 'The operator pages are available in German and English. The choice is in the menu at the top right below the menu items, under Account when signed in. On the sign-in page and in the preview it is at the top of the page. The choice is remembered permanently only if the language cookie is allowed. The cookie choice can be changed through the Cookies link in the footer. Without a choice the browser language applies, otherwise the installation language.',
       ),
     ),
     1 => 
@@ -1048,9 +1061,9 @@ return array (
       'title' => 'First administrator',
       'paragraphs' => 
       array (
-        0 => 'In local mode the first administrator is created on the server before sign-in is switched on: php bin/benutzer.php admin-anlegen <name>. The password is asked in hidden form. Then set mode = "local".',
+        0 => 'In local mode the first administrator is created on the server before sign-in is switched on: php bin/benutzer.php admin-anlegen <name>. The password is asked in hidden form. Then set mode = "local". Deleting a user there also permanently removes their cards, designs, templates, requests, and settings.',
         1 => 'This first administrator takes over the previous data and can keep working with the configuration token without an own token until an own token is stored under Account. An administrator creates further users under Users.',
-        2 => 'In wavelog mode the administrator is the Wavelog account that owns the token entered in the configuration. Every other signed-in Wavelog account is an operator. Accounts are managed in Wavelog; the Users page only shows who has signed in.',
+        2 => 'In wavelog mode the administrator is the Wavelog account that owns the token entered in the configuration. Every other signed-in Wavelog account is an operator. Accounts are managed in Wavelog; the Users page only shows who has signed in. In both modes administrators manage the shared standard cards, e-mail receipt, and the system settings for QSL requests.',
         3 => 'Locked out in local mode: php bin/benutzer.php passwort-setzen <name> sets a new password and ends the sessions of this user.',
       ),
     ),
@@ -1064,7 +1077,8 @@ return array (
         1 => 'Without the rights station:read, qso:read, and qso:write the token is not stored. Recommended in addition are lookup:read (name lookup through Wavelog) and confirmation:read (faster lookup of electronic confirmations). If only these two are missing, the token is still stored and the limitation is named.',
         2 => 'In wavelog mode the token must belong to the signed-in Wavelog account. Without a token qsl-mail shows the account no QSOs. Check connection tests a stored token.',
         3 => 'In wavelog mode the personal token is used instead of the password at the first sign-in, when the password is forgotten, or after a lockout. Afterwards an own password is set under Account.',
-        4 => 'Under Account you can also enter your own QTH for each station ID. The QTH from the Wavelog station profile takes priority. Your own QTH applies to that station only, and only when Wavelog has none or Replace QTH from Wavelog is ticked. It appears on the station\'s standard card, in the footer of cards without a custom layout, in the designer field Own QTH, and in the placeholder for the station place. Free text in the designer and cards already sent stay unchanged.',
+        4 => 'Under Account you can also enter your own QTH for each station ID. The QTH from the Wavelog station profile takes priority. Your own QTH applies to that station only, and only when Wavelog has none or Replace QTH from Wavelog is ticked. It appears on the station\'s standard card, in the footer of cards without a custom layout, in the designer field Own QTH, and in the placeholder for the station place. Free text in the designer and cards already sent stay unchanged. Up to 80 characters are allowed; an empty field restores the QTH from Wavelog.',
+        5 => 'Under Account, Export cards downloads the sent cards, received replies, and images from open QSL requests as a ZIP file. Delete account permanently removes the account after confirmation, including cards, designs, layouts, templates, requests, and settings. Shared standard cards and the data in Wavelog are kept. The last local administrator cannot delete their account.',
       ),
     ),
     3 => 
@@ -1076,8 +1090,8 @@ return array (
         0 => 'On the overview choose the station profile. The list shows the QSOs of this station. After the callsign stands the flag of the country of origin when Wavelog supplies DXCC or country for the QSO. Hovering, focusing, or tapping shows the country name. If the country is missing, the place stays empty. The overview shows an address from the QSO or from the stored result. If it is missing, the background job fetches it from QRZ and then from HamQTH. While the address is missing, the page shows “Looking up address” and the QSO cannot be selected for sending.',
         1 => 'The background job is started with php bin/adressen.php. On the server the command should run about every 15 minutes, for example by crontab or as a scheduled task in Plesk. A second run does not start while the first is still working. The same command works by hand. Each run writes its result to data/adressen.log.',
         2 => 'Callsigns and usernames show 0 as a slashed zero. That applies only to the display. Stored and searched is the ordinary digit 0. Date, frequency, and RST stay unchanged.',
-        3 => 'PSE QSL, TNX QSL, and the comment are saved when changed and printed on the card. Only one of PSE QSL and TNX QSL can be set. Ticking one clears the other. The preview shows the card of the single QSO.',
-        4 => 'Before sending, choose exactly one card design and tick the confirmation. Without both, nothing is sent. The choice applies to every card of this run. Optionally choose an email template.',
+        3 => 'PSE QSL, TNX QSL, and the comment are saved when changed and printed on the card. Only one of PSE QSL and TNX QSL can be set. Ticking one clears the other. The preview shows the card of the single QSO. Without a choice of your own, TNX QSL applies when Wavelog lists the QSO as received, otherwise PSE QSL. If both were set earlier, TNX QSL remains.',
+        4 => 'Before sending, choose exactly one card design and tick the confirmation. Without both, nothing is sent. The choice applies to every card of this run. Optionally choose an email template. The default card of the station is preselected, otherwise the design used last.',
         5 => 'After a successful send, qsl-mail sets the paper QSL status in Wavelog. With PSE QSL, qsl_sent is set to R, otherwise to Y with send path email and today’s date.',
         6 => 'The filter “Hide paper QSLs marked as sent” is off by default. The filter “Hide QSOs already confirmed electronically (LoTW, eQSL, Club Log, QRZ)” is on by default. Anyone who has never changed it sees it on. A setting that is already saved stays.',
       ),
@@ -1088,8 +1102,9 @@ return array (
       'title' => 'Confirmation',
       'paragraphs' => 
       array (
-        0 => 'The email contains a confirmation link. The other station sees the sent card there, can confirm receipt, and optionally upload its own card as an image. The page can be shown in several languages.',
+        0 => 'The email contains a confirmation link, except for QSL requests with an uploaded image. The other station sees the sent card there, can confirm receipt, and optionally upload its own card as an image. The page is available in 11 languages, including the file picker.',
         1 => 'After confirmation, qsl-mail sets receipt of the paper QSL in Wavelog. Uploaded return cards stay in qsl-mail, because Wavelog has no interface for that. The overview shows the state in the columns Confirmation and Upload.',
+        2 => 'The image must be PNG, JPEG, or WebP of at most 8 MB. It is picked with “Choose file” or dragged into the field. Anyone confirming without an image is asked whether to upload a photo instead and can still finish with “Confirm without a card”.',
       ),
     ),
     5 => 
@@ -1098,11 +1113,11 @@ return array (
       'title' => 'Return card by e-mail reply',
       'paragraphs' => 
       array (
-        0 => 'If the operator has enabled receiving by e-mail, the other station can also send its card as a reply to the QSL mail, inserted or attached. As with uploads, PNG, JPEG and WebP up to 8 MB are accepted. Every mail sent then includes a note about this.',
+        0 => 'If an administrator has enabled receiving by e-mail, the other station can also send its card as a reply to the QSL mail, inserted or attached. As with uploads, PNG, JPEG and WebP up to 8 MB are accepted. Every mail sent then includes a note about this, except the thank-you mail for QSL requests with an uploaded image.',
         1 => 'A background job reads the reply mailbox regularly. It matches a reply by the identifier in the original mail or by the quoted confirmation link. The sender address alone is not enough, and with a valid identifier it may differ.',
         2 => 'The card found is stored like an upload and the QSO is confirmed in Wavelog. If Wavelog is unavailable, a later run completes the confirmation. If the mail contains several images, the largest is kept and this is noted in the log. The own card in the quote, small logos, automatic replies and bounce messages are ignored.',
-        3 => 'An existing return card is never replaced by e-mail. qsl-mail moves such mails, replies without a card, unsupported formats and unclear matches to a review folder in the mailbox. If the account is known, the reason appears in the log under “E-mail for review”. Processed mails go to a separate folder. Nobody receives an automatic reply.',
-        4 => 'Administrators turn receipt on and off on the E-mail receipt page and see how full the mailbox is. By default processed mails are deleted 90 days after processing. Mails in the review folder are kept unless a separate period is set, and unprocessed mails are never deleted. If the same card arrives a second time, it is ignored.',
+        3 => 'An existing return card is never replaced by e-mail. qsl-mail moves mails with a different image, replies without a card, unsupported formats and unclear matches to a review folder in the mailbox. If the account is known, the reason appears in the log under “E-mail for review”. Processed mails go to a separate folder. qsl-mail creates missing folders itself. Nobody receives an automatic reply.',
+        4 => 'Administrators turn receipt on and off on the E-mail receipt page and see how full the mailbox is. By default processed mails are deleted 90 days after processing. Mails in the review folder are kept unless a separate period is set, and unprocessed mails are never deleted. If the same card arrives a second time, it is ignored. The usage shows the number and size of mails per folder and the quota if the mail server reports one. The periods are set in the configuration.',
       ),
     ),
     6 => 
@@ -1111,7 +1126,7 @@ return array (
       'title' => 'Received cards',
       'paragraphs' => 
       array (
-        0 => 'Under Received cards are the images that other stations uploaded. They can be viewed, downloaded one by one or together, and entered in Wavelog by hand. qsl-mail does not upload these images to Wavelog itself.',
+        0 => 'Under Received cards are the images that other stations sent through the confirmation page, as an e-mail reply, or with a QSL request. They can be viewed, downloaded one by one or together, and entered in Wavelog by hand. qsl-mail does not upload these images to Wavelog itself.',
         1 => '“Uploaded to Wavelog” remembers the own work state. The filter “Hide cards already uploaded to Wavelog” is on by default.',
       ),
     ),
@@ -1124,7 +1139,7 @@ return array (
         0 => 'Card design shows own designs, the standard cards from assets/karten, and the standard card of the chosen station. The station card is created from the own Wavelog station profile once a token is present.',
         1 => 'Every account can upload, rename, and remove own designs. Only this account sees them. An administrator provides standard cards for everyone, including by placing an image in assets/karten. Removal is possible only while no running send uses the card.',
         2 => 'Uploads are PNG, JPEG, or WebP and must be roughly DIN A6, landscape 148 × 105 mm or portrait 105 × 148 mm. They are scaled to 150 dpi.',
-        3 => 'When a user changes the layout of a standard card, the own copy for that station appears under Own designs. Deleting the copy restores the unchanged standard card. One card per station can be set as the default for sending; it is also used for automatic replies to QSL requests.',
+        3 => 'When a user changes the layout of a standard card, the own copy for that station appears under Own designs. Deleting the copy restores the unchanged standard card. One card per station can be set as the default for sending; it is also used for automatic replies to QSL requests. Without a default, or after the chosen card was deleted, the last used design is preselected.',
       ),
     ),
     8 => 
@@ -1133,8 +1148,8 @@ return array (
       'title' => 'Card designer',
       'paragraphs' => 
       array (
-        0 => 'On the card design page, “Edit layout” opens the designer. Fields and free text are placed on the card. Font, size, color, bold, alignment, and width apply to the selected element. PSE QSL and TNX QSL print only a cross when the tick in the overview is set. The field is one character in size. Fields that are already placed take this without being placed again.',
-        1 => 'A real QSO of the station serves as the preview. Saving applies to this design. For a standard card each account stores its own layout per station as a copy; the card file stays unchanged. Without a saved layout the previous lettering stays. “Restore previous lettering” deletes the layout.',
+        0 => 'On the card design page, “Edit layout” opens the designer. Fields and free text are placed on the card. Font, size, color, bold, alignment, and width apply to the selected element. PSE QSL and TNX QSL print only a cross when the tick in the overview is set. The field is one character in size. Fields that are already placed take this without being placed again. A logo as PNG, JPEG, or WebP of at most 2 MB can also be placed on the card, moved, and resized in width.',
+        1 => 'A real QSO of the station serves as the preview. Saving applies to this design. For a shared standard card an administrator saves the layout for all users without an own layout. Other users store an own copy per station. The card file stays unchanged. “Restore previous lettering” deletes the layout. For an own copy the administrator’s layout then applies again; without any layout the previous lettering does.',
         2 => 'Administrator layouts of the standard cards live in the database. php bin/kartenlayouts.php export <directory> writes only these shared layouts and their logos, matched by the file name in assets/karten. php bin/kartenlayouts.php import <directory> reads them on an installation that has already been started once. Own user layouts, accounts, and tokens stay untouched.',
       ),
     ),
@@ -1146,6 +1161,7 @@ return array (
       array (
         0 => 'Under Email templates you set name, subject, and body. Placeholders such as {{rufzeichen}} or {{bestaetigungslink}} are replaced when sending. The card is always attached as a PNG. {{qsl_karte}} also embeds it in the message.',
         1 => 'A template can be the default for new sends. The last template cannot be deleted. Which template a send uses is chosen on the overview.',
+        2 => 'After a send the template used stays selected. QSL requests with an uploaded image use a fixed German and English thank-you text in place of the templates. The template page shows it.',
       ),
     ),
     10 => 
@@ -1154,7 +1170,7 @@ return array (
       'title' => 'Log',
       'paragraphs' => 
       array (
-        0 => 'The log lists sent cards, received replies, and confirmations in Wavelog, newest first, times in UTC. You can filter by these events. A send entry names the design used and the send run.',
+        0 => 'The log lists sent cards, received replies, and confirmations in Wavelog, newest first, times in UTC. You can filter by these events. A send entry names the design used and the send run. With e-mail receipt, e-mails for review are added. Entries from QSL requests are marked as such.',
       ),
     ),
     11 => 
@@ -1163,10 +1179,10 @@ return array (
       'title' => 'QSL requests',
       'paragraphs' => 
       array (
-        0 => 'On /request other operators can request a QSL card without signing in. They enter both callsigns, date and time in UTC, frequency, mode, RST and their email address.',
+        0 => 'On /request other operators can request a QSL card without signing in. They enter both callsigns, date and time in UTC, frequency, mode, RST and their email address. All fields are required, and the page offers the same 11 languages as the confirmation page. If a QSO matches, the requester has 30 minutes to request the card and optionally upload an own image.',
         1 => 'Matching compares the callsigns, the time within the tolerance, the band and the mode group (phone, CW, digital). RST is not compared because direction and notation often differ.',
-        2 => 'With automatic sending the default card of the station goes out at once and an uploaded return card is assigned to the QSO. Without a default the last used design applies, otherwise the station card. One request per QSO is possible. If a card was already sent for the QSO, the request waits for approval. If a card or photo was uploaded with the request, the sent card carries TNX QSL. The email then uses a fixed thank-you text that does not ask for confirmation or a reply.',
-        3 => 'Each account can turn off automatic sending under QSL requests. Open requests are announced on the overview and approved or rejected under QSL requests. On the same page administrators switch the feature for everyone and set the time tolerance.',
+        2 => 'With automatic sending the default card of the station goes out at once and an uploaded return card is assigned to the QSO. Without a default the last used design applies, otherwise the station card. One request per QSO is possible. If a card was already sent for the QSO, the request waits for approval. If a card or photo was uploaded with the request, the sent card carries TNX QSL. The email then uses a fixed thank-you text that does not ask for confirmation or a reply. A request also waits for approval after a failed send. The email address is not verified.',
+        3 => 'Each account can turn off automatic sending under QSL requests. Open requests are announced on the overview and approved or rejected under QSL requests. On the same page administrators switch the feature for everyone and set the time tolerance. The feature is on initially. The tolerance ranges from 0 to 120 minutes, with a default of 15. Rejecting deletes the uploaded image.',
       ),
     ),
   ),
