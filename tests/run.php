@@ -5408,6 +5408,46 @@ check(
     'Logo lässt sich hochladen, verschieben und in der Größe ändern; Vorschau und fremdes Konto bleiben getrennt'
 );
 
+// Left half transparent, right half opaque green; placed at 437,310 with 200 × 100 px.
+$alphaLogo = imagecreatetruecolor(100, 50);
+imagealphablending($alphaLogo, false);
+imagesavealpha($alphaLogo, true);
+imagefilledrectangle($alphaLogo, 0, 0, 99, 49, imagecolorallocatealpha($alphaLogo, 0, 0, 0, 127));
+imagefilledrectangle($alphaLogo, 50, 0, 99, 49, imagecolorallocatealpha($alphaLogo, 0, 200, 0, 0));
+ob_start();
+imagepng($alphaLogo);
+$alphaLogoPng = (string) ob_get_clean();
+$alphaPost = ['station_id' => '15', 'design' => (string) $neuOwnId];
+$alphaQuery = $alphaPost + ['qso_id' => '501'];
+$cardPost('neu', '/kartendesigner/logo', $alphaPost, ['logo' => uploadFile($alphaLogoPng, 'alpha.png')]);
+$cardPost('neu', '/kartendesigner/speichern', $alphaPost + ['layout' => $layoutJson([
+    ['id' => 'logo1', 'type' => 'logo', 'x' => 0.5, 'y' => 0.5, 'w' => 0.2288],
+    ['id' => 'pse1', 'type' => 'field', 'field' => 'pse_qsl', 'x' => 0.05, 'y' => 0.05, 'w' => 0.03, 'size' => 12],
+])]);
+$alphaDesigner = $cardGet('neu', '/kartendesigner', $alphaQuery);
+$alphaMailsBefore = count($cardMails);
+$cardPost('neu', '/senden', withDesign(['station_id' => '15', 'qso_id' => ['501']], (string) $neuOwnId));
+$alphaCards = [
+    'Designer' => $cardGet('neu', '/kartendesigner/karte', $alphaQuery)->body,
+    'Vorschau' => $cardGet('neu', '/vorschau/501/karte', $alphaPost)->body,
+    'Versand' => (string) ($cardMails[$alphaMailsBefore]['attachment'] ?? ''),
+];
+$alphaMissing = [];
+foreach ($alphaCards as $alphaName => $alphaCard) {
+    $alphaImage = $alphaCard !== '' ? @imagecreatefromstring($alphaCard) : false;
+    $isGreen = static fn(int $x, int $y): bool => $alphaImage !== false && (imagecolorat($alphaImage, $x, $y) & 0xFFFFFF) === 0x00C800;
+    $isBackground = static fn(int $x, int $y): bool => $alphaImage !== false && (imagecolorat($alphaImage, $x, $y) & 0xFFFFFF) === 0x962828;
+    if (!$isGreen(541, 314) || !$isGreen(632, 405) || !$isBackground(480, 360)
+        || !$isBackground(530, 360) || !$isBackground(642, 360) || !$isBackground(590, 305) || !$isBackground(590, 415)) {
+        $alphaMissing[] = $alphaName;
+    }
+}
+check(
+    $alphaMissing === [] && str_contains($alphaDesigner->body, '"type":"logo"') && !str_contains($alphaDesigner->body, 'logoPath'),
+    'Transparentes Logo erscheint in Designer-Karte, Vorschau und Versand an der gespeicherten Stelle'
+    . ($alphaMissing !== [] ? ' (fehlt: ' . implode(', ', $alphaMissing) . ')' : '')
+);
+
 $brandPages = [
     $cardApp->handle('GET', '/anmelden'),
     $cardGet('thomas', '/konto'),

@@ -375,6 +375,8 @@ final class Cards
     {
         $width = imagesx($image);
         $height = imagesy($image);
+        // fitMarks keeps only the elements, so the logo file has to be read first.
+        $logoPath = (string) ($layout['logoPath'] ?? '');
         $layout = CardLayout::fitMarks($layout, $width);
         $values = CardLayout::values($fields, $qso);
         foreach ($layout['elements'] ?? [] as $element) {
@@ -382,7 +384,7 @@ final class Cards
                 continue;
             }
             if (($element['type'] ?? '') === 'logo') {
-                self::drawLogo($image, $element, (string) ($layout['logoPath'] ?? ''));
+                self::drawLogo($image, $element, $logoPath);
                 continue;
             }
             $text = CardLayout::textOf($element, $values);

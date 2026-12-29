@@ -135,6 +135,25 @@
     node.style.height = ((size + (lines.length - 1) * lineHeight + em * 0.24) * scale) + 'px';
     node.appendChild(inner);
   }
+  // Cards::drawLogo shrinks a logo that would reach below the card.
+  function fitLogo(node, item) {
+    const image = node.querySelector('img');
+    if (!image) {
+      return;
+    }
+    if (!image.naturalWidth) {
+      image.onload = () => fitLogo(node, item);
+      return;
+    }
+    const cardHeight = config.cardHeight || 620;
+    let width = Math.max(1, roundPhp((item.w || 0.18) * cardWidth));
+    const height = Math.max(1, roundPhp(width * image.naturalHeight / image.naturalWidth));
+    const top = roundPhp(item.y * cardHeight);
+    if (top + height > cardHeight) {
+      width = Math.max(1, roundPhp(Math.max(1, cardHeight - top) * image.naturalWidth / image.naturalHeight));
+    }
+    node.style.width = (width / cardWidth * 100) + '%';
+  }
   function markWidth(item) {
     const glyph = Math.max(1, gdBox(item, '×').width);
     return Math.min(1, Math.max(0.01, Math.round((glyph / cardWidth) * 10000) / 10000));
@@ -193,6 +212,7 @@
       node.style.left = (item.x * 100) + '%';
       node.style.top = (item.y * 100) + '%';
       node.style.width = ((item.w || 0.28) * 100) + '%';
+      fitLogo(node, item);
       node.style.color = item.color || '#0c1c5c';
       node.addEventListener('pointerdown', (event) => startDrag(event, item.id));
       layer.appendChild(node);
@@ -282,6 +302,7 @@
     if (node) {
       node.style.left = (item.x * 100) + '%';
       node.style.top = (item.y * 100) + '%';
+      fitLogo(node, item);
     }
   });
   function endDrag() {
