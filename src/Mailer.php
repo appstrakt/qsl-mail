@@ -28,6 +28,7 @@ final class SmtpMailer implements Mailer
         string $lastName = '',
         ?array $template = null,
         ?array $fields = null,
+        string $attachmentName = '',
     ): array {
         $firstName = Mapping::text($firstName !== '' ? $firstName : ($fields['first_name'] ?? ''));
         $lastName = Mapping::text($lastName !== '' ? $lastName : ($fields['last_name'] ?? ''));
@@ -37,7 +38,9 @@ final class SmtpMailer implements Mailer
         $effectiveFields['first_name'] = $firstName;
         $effectiveFields['last_name'] = $lastName;
 
-        $attachmentName = "qsl-{$stationCall}-{$theirCall}.png";
+        if ($attachmentName === '') {
+            $attachmentName = Store::cardFileName($stationCall, $theirCall);
+        }
         $activeTemplate = $template ?? MailTemplates::defaultTemplate();
         $variables = MailTemplates::variablesFromFields($effectiveFields, $confirmUrl);
         $rendered = MailTemplates::render($activeTemplate, $variables, $attachmentName);

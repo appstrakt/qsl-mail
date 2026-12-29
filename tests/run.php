@@ -1560,6 +1560,7 @@ $mimeWithInline = $mimeTestMailer->mime(SmtpMailer::build(
     'Sachs',
     ['id' => 2, 'name' => 'Mit Karte', 'subject' => 'QSL Grüße {{rufzeichen}}', 'body' => "Hallo {{vorname}},\n{{qsl_karte}}\n{{bestaetigungslink}}"],
     ['to_radio' => 'DL1SEP', 'station_callsign' => 'DO4XY', 'first_name' => 'Thomas', 'last_name' => 'Sachs'],
+    'qsl-DO4XY-DL1SEP.png',
 ));
 check(
     str_contains($mimeWithInline, 'multipart/alternative')
@@ -1655,7 +1656,8 @@ check(
     ($tplSent[0]['subject'] ?? '') === 'Danke Thomas · QSL DO4XY <> DL1SEP'
     && str_contains((string) ($tplSent[0]['text'] ?? ''), 'Lieber Thomas Sachs,')
     && str_contains((string) ($tplSent[0]['text'] ?? ''), 'vy 73 aus dem Taunus')
-    && str_contains((string) ($tplSent[0]['text'] ?? ''), '[QSL-Karte im Anhang: qsl-DO4XY-DL1SEP.png]')
+    && str_starts_with((string) ($tplSent[0]['attachment_name'] ?? ''), 'qsl-DO4XY-DL1SEP-')
+    && str_contains((string) ($tplSent[0]['text'] ?? ''), '[QSL-Karte im Anhang: ' . ($tplSent[0]['attachment_name'] ?? '') . ']')
     && str_contains((string) ($tplSent[0]['html'] ?? ''), 'cid:qsl-card@qsl-mail')
     && (int) ($tplApp->store->latestByQso(501)['template_id'] ?? 0) === (int) $customTpl['id'],
     'Versand ersetzt Variablen aus der gewählten Vorlage, bettet Karte ein und speichert template_id'
@@ -4891,7 +4893,7 @@ $cardZweiMail = $cardMailTo('sp5abc@example.org');
 check(
     $cardNeuMail !== null && cardArtHash((string) $cardNeuMail['attachment']) === cardArtHash($cardNeuExpected)
     && $cardZweiMail !== null && cardArtHash((string) $cardZweiMail['attachment']) === cardArtHash($cardZweiExpected)
-    && ($cardNeuMail['attachment_name'] ?? '') === 'qsl-DL5NEU-OE1XYZ.png',
+    && str_starts_with((string) ($cardNeuMail['attachment_name'] ?? ''), 'qsl-DL5NEU-OE1XYZ-'),
     'Versendete Karten neuer Benutzer zeigen die Standardkarte der eigenen Station'
 );
 
@@ -6113,6 +6115,92 @@ check(
     && !str_contains($exportZip->body, (string) ($bertSend['token'] ?? 'missing')),
     'Konto-Export enthält nur die eigenen Karten und Antworten als ZIP, auf Deutsch und Englisch'
 );
+
+$twinQso = sampleQso();
+$twinQso['email'] = 'partner@example.org';
+$twinEnv = new Harness($twinQso);
+$twinEnv->fake->qsos[43] = ['id' => 43, 'band' => '40m'] + $twinQso;
+$twinApp = $twinEnv->app;
+$twinApp->auth = new Auth($twinApp->store, Auth::MODE_LOCAL);
+$twinApp->store->createUser('anna', LocalUserDirectory::hashPassword('anna-passwort-1'), AuthUser::ROLE_ADMIN, false);
+[, $twinCookie] = loginAs($twinApp, 'anna', 'anna-passwort-1');
+$twinCookies = [Auth::SESSION_COOKIE => $twinCookie];
+$twinCsrf = csrfFrom($twinApp->handle('GET', '/konto', [], [], [], null, $twinCookies)->body);
+$twinSend = static fn(array $ids) => $twinApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => $ids, 'csrf_token' => $twinCsrf]), [], null, $twinCookies);
+$twinExport = static function () use ($twinApp, $twinCookies): array {
+    $path = tempnam(sys_get_temp_dir(), 'qsl-zip-twin');
+    file_put_contents($path, $twinApp->handle('GET', '/konto/export', [], [], [], null, $twinCookies)->body);
+    $archive = new ZipArchive();
+    $entries = [];
+    if ($archive->open($path) === true) {
+        for ($i = 0; $i < $archive->numFiles; $i++) {
+            $entries[(string) $archive->getNameIndex($i)] = (string) $archive->getFromIndex($i);
+        }
+        $archive->close();
+    }
+    @unlink($path);
+    return $entries;
+};
+$twinSend(['42', '43']);
+$twinRows = [$twinApp->store->latestByQso(42) ?? [], $twinApp->store->latestByQso(43) ?? []];
+$twinNames = array_map(static fn(array $row): string => (string) ($row['card_name'] ?? ''), $twinRows);
+$twinZip = $twinExport();
+$twinOk = count($twinEnv->sent) === 2 && $twinNames[0] !== $twinNames[1] && count($twinZip) === 2;
+foreach ($twinRows as $i => $row) {
+    $mail = $twinEnv->sent[$i] ?? [];
+    $file = $twinApp->store->cardDir . '/' . $twinNames[$i];
+    $twinOk = $twinOk
+        && preg_match('/^qsl-DO4XY-DL1ABC-\d{4}-\d{2}-\d{2}-[0-9a-f]{16}\.png$/', $twinNames[$i]) === 1
+        && !str_contains($twinNames[$i], (string) ($row['token'] ?? 'missing'))
+        && ($mail['to'] ?? '') === 'partner@example.org'
+        && ($mail['attachment_name'] ?? '') === $twinNames[$i]
+        && str_contains($mimeTestMailer->mime($mail), 'filename="' . $twinNames[$i] . '"')
+        && is_file($file) && file_get_contents($file) === ($mail['attachment'] ?? null)
+        && ($twinZip['karten/' . $twinNames[$i]] ?? null) === ($mail['attachment'] ?? false);
+}
+check($twinOk, 'Zwei Karten am selben Tag an denselben Empfänger haben je einen eindeutigen Namen auf dem Server, im Anhang und im Export');
+
+$twinWorkingMailer = $twinApp->mailer;
+$twinFailedNames = [];
+$twinApp->mailer = new SmtpMailer(new Config(), static function (array $message) use (&$twinFailedNames): void {
+    $twinFailedNames[] = (string) $message['attachment_name'];
+    throw new RuntimeException('SMTP nicht erreichbar');
+});
+$twinSend(['42']);
+$twinSend(['42']);
+$twinApp->mailer = $twinWorkingMailer;
+$twinFailedRow = $twinApp->store->latestByQso(42) ?? [];
+$twinAllNames = array_merge($twinNames, $twinFailedNames);
+$twinZip = $twinExport();
+check(
+    count($twinFailedNames) === 2 && count(array_unique($twinAllNames)) === 4
+    && ($twinFailedRow['status'] ?? '') === Store::STATUS_FAILED
+    && ($twinFailedRow['card_name'] ?? '') === $twinFailedNames[1]
+    && count(glob($twinApp->store->cardDir . '/*.png') ?: []) === 4
+    && array_keys($twinZip) === array_map(static fn(string $name): string => 'karten/' . $name, $twinAllNames),
+    'Auch fehlgeschlagene Versuche an denselben Empfänger bekommen eindeutige Kartennamen'
+);
+
+$twinDb = new PDO('sqlite:' . $twinApp->store->dataDir . '/qslmail.db');
+foreach ($twinRows as $i => $row) {
+    $legacyName = $row['token'] . '.png';
+    rename($twinApp->store->cardDir . '/' . $twinNames[$i], $twinApp->store->cardDir . '/' . $legacyName);
+    $twinDb->prepare('UPDATE sends SET card_name = ? WHERE id = ?')->execute([$legacyName, $row['id']]);
+}
+$twinDb = null;
+$twinLegacyZip = $twinExport();
+$twinLegacyNames = array_slice(array_keys($twinLegacyZip), 0, 2);
+$twinLegacyOk = count($twinLegacyZip) === 4 && $twinLegacyZip === $twinExport();
+foreach ($twinRows as $i => $row) {
+    $legacyEntry = $twinLegacyNames[$i] ?? '';
+    $legacyCard = $twinApp->handle('GET', '/bestaetigen/' . $row['token'] . '/karte');
+    $twinLegacyOk = $twinLegacyOk
+        && preg_match('#^karten/qsl-DL1ABC-\d{4}-\d{2}-\d{2}-[0-9a-f]{16}\.png$#', $legacyEntry) === 1
+        && ($twinLegacyZip[$legacyEntry] ?? null) === ($twinEnv->sent[$i]['attachment'] ?? false)
+        && $legacyCard->status === 200 && $legacyCard->body === ($twinEnv->sent[$i]['attachment'] ?? null)
+        && str_contains($twinApp->handle('GET', '/bestaetigen/' . $row['token'])->body, '/bestaetigen/' . $row['token'] . '/karte');
+}
+check($twinLegacyOk, 'Früher gespeicherte Karten bleiben über ihren Bestätigungslink erreichbar und haben eindeutige Exportnamen');
 
 $exportApp->store->useAccount($bertAccount);
 $exportApp->store->saveLayout('1', ['elements' => []]);

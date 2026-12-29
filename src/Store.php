@@ -1136,6 +1136,56 @@ final class Store
         return $dir;
     }
 
+    /**
+     * One file name per sent card, shared by the stored file, the e-mail attachment and the export:
+     * qsl-STATION-CALL-YYYY-MM-DD-<16 hex>.png. The random part is independent of the confirmation token.
+     */
+    public static function cardFileName(string $stationCall, string $callsign, ?string $date = null, ?string $unique = null): string
+    {
+        $parts = ['qsl'];
+        foreach ([$stationCall, $callsign] as $call) {
+            $safe = substr(trim((string) preg_replace('/[^A-Za-z0-9]+/', '_', strtoupper(trim($call))), '_'), 0, 24);
+            if ($safe !== '') {
+                $parts[] = $safe;
+            }
+        }
+        $parts[] = $date !== null && preg_match('/^\d{4}-\d{2}-\d{2}/', $date, $match) === 1 ? $match[0] : gmdate('Y-m-d');
+        $parts[] = $unique ?? bin2hex(random_bytes(8));
+        return implode('-', $parts) . '.png';
+    }
+
+    /** Cards stored before cardFileName() are named after their token, which must not show up in an export. */
+    private static function exportCardName(array $row, string $card): string
+    {
+        if (preg_match('/^qsl(-[A-Z0-9_]+){0,2}-\d{4}-\d{2}-\d{2}-[0-9a-f]{16}\.png$/', $card) === 1) {
+            return $card;
+        }
+        return self::cardFileName('', (string) $row['callsign'], (string) $row['sent_at'], substr(hash('sha256', $row['id'] . ':' . $card), 0, 16));
+    }
+
+    private function writeNewCard(string $stationCall, string $callsign, string $sentAt, string $cardPng): string
+    {
+        for ($attempt = 0; $attempt < 5; $attempt++) {
+            $name = self::cardFileName($stationCall, $callsign, $sentAt);
+            $path = $this->cardDir . '/' . $name;
+            $handle = @fopen($path, 'x');
+            if ($handle === false) {
+                if (file_exists($path)) {
+                    continue;
+                }
+                break;
+            }
+            $written = fwrite($handle, $cardPng);
+            $closed = fclose($handle);
+            if ($written === strlen($cardPng) && $closed) {
+                return $name;
+            }
+            @unlink($path);
+            break;
+        }
+        throw new \RuntimeException('QSL-Karte konnte nicht gespeichert werden');
+    }
+
     public function createSend(
         int $qsoId,
         int $stationId,
@@ -1152,10 +1202,11 @@ final class Store
         ?int $runId = null,
         ?int $designId = null,
         string $designName = '',
+        string $stationCall = '',
     ): array {
         $token = rtrim(strtr(base64_encode(random_bytes(24)), '+/', '-_'), '=');
-        $cardName = $token . '.png';
-        file_put_contents($this->cardDir . '/' . $cardName, $cardPng);
+        $sentAt = gmdate('c');
+        $cardName = $this->writeNewCard($stationCall, $callsign, $sentAt, $cardPng);
         $stmt = $this->pdo->prepare(
             'INSERT INTO sends (account_id, token, qso_id, station_id, callsign, first_name, last_name, email, email_source, sent_at, card_name, qso_json, template_id, status, error_message, run_id, design_id, design_name)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
@@ -1170,7 +1221,7 @@ final class Store
             Mapping::text($lastName),
             $email,
             $emailSource,
-            gmdate('c'),
+            $sentAt,
             $cardName,
             json_encode($qso, JSON_UNESCAPED_SLASHES),
             $templateId,
@@ -1280,7 +1331,7 @@ final class Store
     public function accountExportFiles(): array
     {
         $stmt = $this->pdo->prepare(
-            'SELECT id, callsign, card_name, upload_name FROM sends WHERE account_id = ? ORDER BY id ASC'
+            'SELECT id, callsign, sent_at, card_name, upload_name FROM sends WHERE account_id = ? ORDER BY id ASC'
         );
         $stmt->execute([$this->accountId]);
         $files = [];
@@ -1288,7 +1339,7 @@ final class Store
             $call = preg_replace('/[^A-Za-z0-9]/', '', (string) $row['callsign']) ?: 'QSO';
             $card = basename((string) ($row['card_name'] ?? ''));
             if ($card !== '' && is_file($this->cardDir . '/' . $card)) {
-                $files[] = ['folder' => 'karten', 'name' => $row['id'] . '-' . $call . '.png', 'path' => $this->cardDir . '/' . $card];
+                $files[] = ['folder' => 'karten', 'name' => self::exportCardName($row, $card), 'path' => $this->cardDir . '/' . $card];
             }
             $upload = basename((string) ($row['upload_name'] ?? ''));
             if ($upload !== '' && is_file($this->uploadDir . '/' . $upload)) {

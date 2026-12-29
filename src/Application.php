@@ -1410,6 +1410,7 @@ final class Application
                     $runId,
                     $design['design_id'],
                     $design['name'],
+                    (string) ($station['callsign'] ?? ''),
                 );
                 $recordToken = (string) $record['token'];
                 $confirmUrl = $this->confirmUrl($recordToken);
@@ -1424,6 +1425,7 @@ final class Application
                     $fields['last_name'],
                     $template,
                     $fields,
+                    (string) $record['card_name'],
                 );
                 $this->mailer?->send($message);
                 $this->store->markSent($recordToken);
@@ -3188,7 +3190,7 @@ final class Application
         $sampleConfirmUrl = $this->confirmUrl('vorschau');
         $sampleVariables = MailTemplates::variablesFromFields($sampleFields, $sampleConfirmUrl);
         $stationCall = $sampleVariables['{{station}}'] !== '' ? $sampleVariables['{{station}}'] : 'DO4XY';
-        $sampleAttachment = "qsl-{$stationCall}-{$sampleVariables['{{rufzeichen}}']}.png";
+        $sampleAttachment = Store::cardFileName($stationCall, (string) $sampleVariables['{{rufzeichen}}'], null, '3f9a1c0b7d2e4a61');
         $previewCardUrl = $this->localUrl('/design/' . max(0, $effectiveStationId));
         $renderedPreview = MailTemplates::render($editing, $sampleVariables, $sampleAttachment, $previewCardUrl);
 
