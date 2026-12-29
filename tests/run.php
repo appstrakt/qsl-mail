@@ -2690,7 +2690,7 @@ $extractTopNav = static function (string $html): array {
     preg_match_all('/<a\b(?![^>]*\bhreflang=)[^>]*>(.*?)<\/a>/s', $navMatch[1], $linkMatches);
     return array_map(static fn(string $label): string => trim(strip_tags($label)), $linkMatches[1] ?? []);
 };
-$expectedNavOrder = ['Übersicht', 'Erhaltene Karten', 'QSL-Anfragen', 'E-Mail-Vorlagen', 'Kartendesign', 'Protokoll', 'Handbuch'];
+$expectedNavOrder = ['Übersicht', 'Erhaltene Karten', 'QSL-Anfragen', 'E-Mail-Vorlagen', 'Kartendesign', 'Protokoll', 'Handbuch', 'Sicherung'];
 $protocolNavPage = $pageReloadedApp->handle('GET', '/protokoll', ['station_id' => '1']);
 check(
     $protocolNavPage->status === 200
@@ -2700,7 +2700,7 @@ check(
     && $extractTopNav($templatesNavPage->body) === $expectedNavOrder
     && $extractTopNav($designPage->body) === $expectedNavOrder
     && $extractTopNav($protocolNavPage->body) === $expectedNavOrder,
-    'Top-Navigation zeigt auf den Betreiberseiten die Reihenfolge Übersicht, Erhaltene Karten, QSL-Anfragen, E-Mail-Vorlagen, Kartendesign, Protokoll, Handbuch'
+    'Top-Navigation zeigt auf den Betreiberseiten die Reihenfolge Übersicht, Erhaltene Karten, QSL-Anfragen, E-Mail-Vorlagen, Kartendesign, Protokoll, Handbuch, Sicherung'
 );
 
 $navDropdownState = static function (string $html): ?array {
@@ -2748,6 +2748,7 @@ $expectedNavHrefs = [
     '/kartendesign?station_id=1',
     '/protokoll?station_id=1',
     '/handbuch?station_id=1',
+    '/sicherung?station_id=1',
 ];
 $navDropdownOk = true;
 foreach ($navPagesByLabel as $navLabel => $navPage) {
@@ -2757,7 +2758,7 @@ foreach ($navPagesByLabel as $navLabel => $navPage) {
         || $state['current'] !== $navLabel
         || $state['active'] !== [$navLabel]
         || $state['hrefs'] !== $expectedNavHrefs
-        || $state['dividers'] !== 6
+        || $state['dividers'] !== 7
         || $state['aria_current'] !== 1
         || !str_contains($navPage->body, "querySelectorAll('details[data-nav-menu]')")
     ) {
@@ -2783,7 +2784,7 @@ check(
 check(
     str_contains($navIconCss, 'width: 0.78rem;')
     && str_contains($navIconCss, 'height: 0.78rem;')
-    && substr_count($opStill50->body, '<svg class="nav-icon" width="12" height="12" viewBox="0 0 16 16"') === 7,
+    && substr_count($opStill50->body, '<svg class="nav-icon" width="12" height="12" viewBox="0 0 16 16"') === 8,
     'Menü-Icons sind wie im Wavelog-Header etwa 12,5 px groß, auch ohne Stylesheet höchstens 12 px'
 );
 check(
@@ -3017,6 +3018,7 @@ $subRootNavPages = [
     'Kartendesign' => '/qsl-mail/kartendesign',
     'Protokoll' => '/qsl-mail/protokoll',
     'Handbuch' => '/qsl-mail/handbuch',
+    'Sicherung' => '/qsl-mail/sicherung',
 ];
 $subRootExpectedHrefs = array_map(static fn(string $path): string => $path . '?station_id=1', array_values($subRootNavPages));
 $subRootNavOk = true;
@@ -5546,6 +5548,7 @@ $helpPages = [
     'Konto' => $cardGet('neu', '/konto'),
     'Benutzer' => $cardGet('thomas', '/benutzer'),
     'E-Mail-Empfang' => $cardGet('thomas', '/posteingang'),
+    'Sicherung' => $cardGet('thomas', '/sicherung'),
     'Anmeldung' => $cardApp->handle('GET', '/anmelden'),
     'Vorschau' => $cardGet('neu', '/vorschau/501', ['station_id' => '15']),
     'Bestätigung' => $cardApp->handle('GET', '/bestaetigen/' . $blankToken),
@@ -7506,6 +7509,8 @@ check(isset($txByDay['thanks'], $txByDay['usual']) && str_contains($txByDay['tha
 check(str_contains(\QslMail\MailTemplates::thanksTemplate(['body' => '{{qsl_karte}}'])['body'], '{{qsl_karte}}')
     && str_contains($txApp->handle('GET', '/vorlagen')->body, 'QSL-Anfragen mit hochgeladener Karte')
     && str_contains($txApp->handle('GET', '/vorlagen', ['lang' => 'en'])->body, 'QSL requests with an uploaded card'), 'Vorlagenseite zeigt den festen Dankestext');
+
+require __DIR__ . '/backup_tests.php';
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

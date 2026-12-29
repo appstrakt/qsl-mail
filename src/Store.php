@@ -361,6 +361,145 @@ final class Store
         }
     }
 
+    /** Short-lived rows that neither go into a backup nor survive a restore. */
+    private const TRANSIENT_TABLES = ['sessions', 'login_failures', 'request_limits'];
+
+    /** Consistent copy of the database without sessions. */
+    public function snapshotDatabase(string $target): void
+    {
+        $this->pdo->exec('VACUUM INTO ' . $this->pdo->quote($target));
+        $copy = self::openDatabase($target);
+        $copy->exec('PRAGMA secure_delete = ON');
+        foreach (self::TRANSIENT_TABLES as $table) {
+            $copy->exec('DELETE FROM ' . $table);
+        }
+        $copy = null;
+    }
+
+    private static function openDatabase(string $path): \PDO
+    {
+        $pdo = new \PDO('sqlite:' . $path);
+        $pdo->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+        $pdo->exec('PRAGMA trusted_schema = OFF');
+        return $pdo;
+    }
+
+    /** @return array<string, list<string>> table => columns */
+    private static function schemaOf(\PDO $pdo, string $schema = 'main'): array
+    {
+        $tables = [];
+        foreach ($pdo->query("SELECT name FROM {$schema}.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' ORDER BY name")->fetchAll(\PDO::FETCH_COLUMN) as $table) {
+            $quoted = '"' . str_replace('"', '""', (string) $table) . '"';
+            $tables[(string) $table] = array_map('strval', $pdo->query("PRAGMA {$schema}.table_info({$quoted})")->fetchAll(\PDO::FETCH_COLUMN, 1));
+        }
+        return $tables;
+    }
+
+    private static function copyRows(\PDO $pdo, array $tables): void
+    {
+        foreach ($tables as $table => $columns) {
+            $pdo->exec('DELETE FROM main.' . $table);
+            if ($columns !== [] && !in_array($table, self::TRANSIENT_TABLES, true)) {
+                $list = implode(', ', $columns);
+                $pdo->exec("INSERT INTO main.{$table} ({$list}) SELECT {$list} FROM source.{$table}");
+            }
+        }
+        $pdo->exec('DELETE FROM main.sqlite_sequence');
+        if ($pdo->query("SELECT 1 FROM source.sqlite_master WHERE name = 'sqlite_sequence'")->fetchColumn() !== false) {
+            $names = implode(', ', array_map($pdo->quote(...), array_keys($tables)));
+            $pdo->exec("INSERT INTO main.sqlite_sequence (name, seq) SELECT name, seq FROM source.sqlite_sequence WHERE name IN ({$names})");
+        }
+    }
+
+    /**
+     * Loads the rows of a foreign database into this fresh one. Only data is taken over, never schema.
+     *
+     * @throws \UnexpectedValueException "incomplete" or "newer"
+     */
+    public function importDatabase(string $source): void
+    {
+        if (file_get_contents($source, false, null, 0, 16) !== "SQLite format 3\0") {
+            throw new \UnexpectedValueException('incomplete');
+        }
+        try {
+            $foreign = self::openDatabase($source);
+            $odd = $foreign->query("SELECT COUNT(*) FROM sqlite_master WHERE type IN ('trigger', 'view') OR sql LIKE 'CREATE VIRTUAL%'")->fetchColumn();
+            if ((int) $odd > 0 || $foreign->query('PRAGMA integrity_check')->fetchColumn() !== 'ok') {
+                throw new \UnexpectedValueException('incomplete');
+            }
+            $theirs = self::schemaOf($foreign);
+            $foreign = null;
+            $ours = self::schemaOf($this->pdo);
+            foreach (['sends', 'settings', 'accounts', 'users'] as $needed) {
+                if (!isset($theirs[$needed])) {
+                    throw new \UnexpectedValueException('incomplete');
+                }
+            }
+            $plan = [];
+            foreach ($ours as $table => $columns) {
+                $plan[$table] = array_values(array_intersect($columns, $theirs[$table] ?? []));
+            }
+            foreach ($theirs as $table => $columns) {
+                if (!isset($ours[$table]) || array_diff($columns, $ours[$table]) !== []) {
+                    throw new \UnexpectedValueException('newer');
+                }
+            }
+            $this->replaceRows($source, $plan);
+            $this->pdo->exec('UPDATE send_runs SET finished_at = started_at WHERE finished_at IS NULL');
+            foreach (['SELECT card_name FROM sends', 'SELECT upload_name FROM sends', 'SELECT upload_name FROM qsl_requests', 'SELECT file_name FROM card_designs'] as $sql) {
+                foreach ($this->pdo->query($sql)->fetchAll(\PDO::FETCH_COLUMN) as $name) {
+                    $name = (string) $name;
+                    if ($name === '.' || $name === '..' || preg_match('#[/\\\\\x00]#', $name) === 1) {
+                        throw new \UnexpectedValueException('incomplete');
+                    }
+                }
+            }
+        } catch (\PDOException) {
+            throw new \UnexpectedValueException('incomplete');
+        }
+    }
+
+    private function replaceRows(string $source, array $plan): void
+    {
+        $this->pdo->exec('ATTACH DATABASE ' . $this->pdo->quote($source) . ' AS source');
+        try {
+            $this->pdo->exec('BEGIN IMMEDIATE');
+            try {
+                self::copyRows($this->pdo, $plan);
+                $this->pdo->exec('COMMIT');
+            } catch (\Throwable $exc) {
+                $this->pdo->exec('ROLLBACK');
+                throw $exc;
+            }
+        } finally {
+            $this->pdo->exec('DETACH DATABASE source');
+        }
+    }
+
+    /** Replaces every row with those of a database prepared by importDatabase(), in one transaction. */
+    public function restoreDatabase(string $prepared): void
+    {
+        $this->replaceRows($prepared, self::schemaOf($this->pdo));
+    }
+
+    public function hasActiveLocalAdmin(): bool
+    {
+        return (int) $this->pdo->query("SELECT COUNT(*) FROM users WHERE role = 'admin' AND active = 1")->fetchColumn() > 0;
+    }
+
+    /** @return array{accounts:int,sends:int,received:int,designs:int,layouts:int} */
+    public function dataCounts(): array
+    {
+        $count = fn(string $from): int => (int) $this->pdo->query('SELECT COUNT(*) FROM ' . $from)->fetchColumn();
+        return [
+            'accounts' => $count('accounts'),
+            'sends' => $count('sends'),
+            'received' => $count("sends WHERE upload_name IS NOT NULL AND upload_name != ''"),
+            'designs' => $count('card_designs WHERE removed_at IS NULL'),
+            'layouts' => $count('card_layouts'),
+        ];
+    }
+
     /** Card designs used to live directly in designs/; they belong to the legacy account. */
     private function migrateLegacyDesigns(): void
     {

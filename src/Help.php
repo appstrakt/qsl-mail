@@ -23,6 +23,7 @@ final class Help
             'account',
             'users',
             'inbox',
+            'backup',
             'requests',
             'login',
             'preview',

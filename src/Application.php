@@ -6,6 +6,7 @@ namespace QslMail;
 final class Application
 {
     use RequestFlow;
+    use BackupFlow;
 
     private const SETTING_HIDE_ELECTRONIC = 'hide_electronic_confirmed';
     private const SETTING_HIDE_PAPER_SENT = 'hide_paper_sent';
@@ -179,6 +180,12 @@ final class Application
         }
 
         try {
+            if (self::isBackupPath($path)) {
+                $response = $this->handleBackupRoute($method, $path, $query, $post, $files);
+                if ($response !== null) {
+                    return $response;
+                }
+            }
             if ($method === 'GET' && $path === '/anfragen') {
                 return $this->requestsPage($query);
             }
@@ -468,6 +475,8 @@ final class Application
         $path = self::stripBase($requestPath, $this->basePath);
         $acceptLanguage = ConfirmI18n::readAcceptLanguage();
         $this->clientIp = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
+        $this->crossSite = in_array($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '', ['cross-site', 'same-site'], true);
+        $this->postTooLarge = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && $_POST === [] && $_FILES === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0;
         return $this->handle($_SERVER['REQUEST_METHOD'] ?? 'GET', $path, $_GET, $_POST, $_FILES, $acceptLanguage, $_COOKIE);
     }
 
@@ -2687,6 +2696,10 @@ final class Application
             }
             return $this->accessDenied(I18n::t('msg.login_required'), 403);
         }
+        if ($method === 'POST' && $this->postTooLarge && self::isBackupPath($path) && $this->session->user->isAdmin()) {
+            $this->activateAccount($this->accountIdFor($this->session->user));
+            return $this->backupPage(0, null, '', null, I18n::t('backup.error.too_large'), 413);
+        }
         if ($method === 'POST' && !hash_equals($this->session->csrfToken, (string) ($post['csrf_token'] ?? ''))) {
             return $this->accessDenied(I18n::t('msg.csrf'), 403);
         }
@@ -2764,7 +2777,7 @@ final class Application
         $token = Auth::randomToken();
         $response = Response::html($this->render('login', [
             'error' => $error,
-            'notice' => isset($query['abgemeldet']) ? I18n::t('msg.logged_out') : null,
+            'notice' => isset($query['abgemeldet']) ? I18n::t('msg.logged_out') : (isset($query['wiederhergestellt']) ? I18n::t('backup.restored_login') : null),
             'login_csrf' => $token,
             'weiter' => self::safeReturnPath((string) ($query['weiter'] ?? '')),
             'login_available' => $directory !== null,
@@ -3290,6 +3303,7 @@ final class Application
         $context['assetVersion'] = self::assetVersion();
         $context['faviconVersion'] = self::faviconVersion();
         $context['authUser'] = $this->session?->user;
+        $context['backupNav'] = $this->isAdmin();
         $context['inboxNav'] = $this->isAdmin() && ($name === 'inbox_admin' || $this->auth !== null || $this->config->inboxHost !== '');
         $context['csrfField'] = $this->session !== null
             ? '<input type="hidden" name="csrf_token" value="' . htmlspecialchars($this->session->csrfToken, ENT_QUOTES, 'UTF-8') . '">'

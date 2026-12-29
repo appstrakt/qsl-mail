@@ -133,3 +133,11 @@ Verglichen werden die Rufzeichen, die Zeit innerhalb der Toleranz, das Band und 
 Bei automatischem Versand geht die Voreinstellung der Station sofort hinaus, und eine hochgeladene Gegenkarte wird dem QSO zugeordnet. Ohne Voreinstellung gilt das zuletzt genutzte Design, sonst die Stationskarte. Je QSO ist eine Anfrage möglich. Wurde für das QSO schon eine Karte verschickt, wartet die Anfrage auf Freigabe. Wurde mit der Anfrage eine Karte oder ein Foto hochgeladen, trägt die gesendete Karte TNX QSL. Die E-Mail nutzt dann einen festen Dankestext ohne Bitte um Bestätigung oder Antwort. Auch nach einem fehlgeschlagenen Versand wartet sie auf Freigabe. Die E-Mail-Adresse wird nicht überprüft.
 
 Jedes Konto kann den automatischen Versand unter QSL-Anfragen abschalten. Offene Anfragen werden auf der Übersicht gemeldet und unter QSL-Anfragen freigegeben oder abgelehnt. Administratoren schalten auf derselben Seite die Funktion für alle ein oder aus und stellen die Zeittoleranz ein. Die Funktion ist anfangs eingeschaltet. Die Toleranz reicht von 0 bis 120 Minuten, Vorgabe sind 15. Beim Ablehnen wird das hochgeladene Bild gelöscht.
+
+## Sicherung und Wiederherstellung
+
+Administratoren finden im Menü die Seite Sicherung. Sie lädt ein ZIP-Archiv mit den Daten aller Konten herunter: Datenbank, versendete Karten, Gegenkarten, Kartendesigns, Layouts, Logos und die in qsl-mail gespeicherten Einstellungen. Ohne Anmeldung ist die Seite für alle erreichbar, die qsl-mail öffnen können.
+
+Die Konfigurationsdatei auf dem Server und ihre Zugangsdaten gehören nicht dazu. Zugangsdaten sind nur enthalten, wenn sie bereits in der Datenbank liegen. Der Schlüssel für gespeicherte Wavelog-Token bleibt auf dem Server. Das Archiv enthält E-Mail-Adressen und gültige Bestätigungslinks und sollte geschützt aufbewahrt werden.
+
+Zum Wiederherstellen wird das Archiv hochgeladen und geprüft. Unvollständige oder beschädigte Archive und Archive aus einer neueren Version lehnt qsl-mail ab. Danach zeigt eine Seite den aktuellen Stand neben dem der Sicherung. Erst mit gesetztem Häkchen und Daten jetzt ersetzen werden die Daten überschrieben. Alle Benutzer müssen sich danach neu anmelden.

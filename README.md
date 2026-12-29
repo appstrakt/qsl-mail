@@ -283,6 +283,26 @@ Unter `/request` können andere Funkamateure ohne Anmeldung eine QSL-Karte anfor
 - **Schutz:** Geprüft wird erst mit allen Feldern. Unbekannte Nutzer und fehlende QSOs ergeben dieselbe Meldung. Ein Treffer gilt 30 Minuten. Grenzen für Prüfungen: 10 pro Stunde und IP (IPv6 je /64), 10 pro Tag und Rufzeichenpaar, 60 pro Stunde und Station, 500 pro Stunde insgesamt. Absenden: 5 pro Tag und E-Mail-Adresse, 50 pro Tag und Konto. Die IP kommt aus `REMOTE_ADDR`; hinter einem Reverse Proxy muss der Webserver dort die echte Adresse eintragen.
 - Beide Schalter sind anfangs eingeschaltet. Schalter und Toleranz liegen in `settings` (`requests_enabled`, `request_tolerance`, `request_auto`).
 
+## Sicherung und Wiederherstellung
+
+Administratoren finden die Seite **Sicherung** (`/sicherung`) im Menü. Im Anmeldemodus `off` gilt jeder als Administrator, die Seite ist dann ohne Anmeldung erreichbar.
+
+**Sicherung herunterladen** erzeugt ein unkomprimiertes ZIP-Archiv mit den Daten aller Konten:
+
+- `data/qslmail.db`, eine konsistente Kopie der Datenbank mit Versandverlauf, Protokoll, QSL-Anfragen, Vorlagen, Layouts, Benutzern und Einstellungen
+- `data/cards/`, `data/uploads/`, `data/designs/` und `data/logos/`
+- `shared-cards/` mit den aktiven Standardkarten aus dem gemeinsamen Kartenordner
+- `manifest.json` mit Formatversion und SHA-256-Prüfsumme jeder Datei
+
+Nicht enthalten sind `config.toml` samt Zugangsdaten, `data/secret.key`, die Log- und Sperrdateien der Hintergrundläufe, alte Migrationskopien sowie laufende Sitzungen. Zugangsdaten sind nur dabei, wenn sie schon in der Datenbank liegen (Passwort-Hashes, verschlüsselte Wavelog-Token). Gilt am Ziel ein anderer Schlüssel, müssen die Benutzer ihren Wavelog-Token neu eintragen. Das Archiv enthält E-Mail-Adressen und gültige Bestätigungslinks.
+
+**Wiederherstellen** läuft in zwei Schritten. **Archiv prüfen** lädt das Archiv hoch, bei Bedarf in Teilen, sodass `upload_max_filesize` und `post_max_size` nicht erhöht werden müssen. Abgelehnt werden unvollständige, beschädigte und neu gepackte Archive, Archive mit neuerer Formatversion oder unbekannten Tabellen und Spalten sowie im Modus `local` Sicherungen ohne aktiven Administrator. Danach vergleicht die Seite den aktuellen Stand mit der Sicherung. Erst mit dem Häkchen und **Daten jetzt ersetzen** werden die Daten überschrieben.
+
+- Das geprüfte Archiv liegt in `data/sicherung-tmp/` und gilt eine Stunde. Abgelaufene Reste löscht der nächste Aufruf der Seite. Im Datenverzeichnis sollte etwa das Doppelte der Archivgröße frei sein.
+- Während ein Hintergrundlauf aktiv ist, wird nicht wiederhergestellt. Schlägt das Ersetzen fehl, bleiben die bisherigen Daten erhalten.
+- Übernommen werden nur Datensätze, das Schema legt die installierte Version an. Danach sind alle Sitzungen beendet.
+- Fehlende Standardkarten werden wieder ergänzt. Vorhandene Dateien im gemeinsamen Kartenordner bleiben unverändert.
+
 ## Hilfe
 
 Auf jeder Betreiberseite, der Anmeldung, der Vorschau und der Bestätigungsseite gibt es auf Deutsch und Englisch **Hilfe zu dieser Seite**. Fragezeichen an Filtern, Häkchen, Designwahl, Token, Layoutfeldern und Rollen zeigen einen kurzen Hinweis. Das **Handbuch** steht im Menü unter `/handbuch` und als Text in `docs/handbuch.md`. `docs/handbuch.md` ist deutsch. Die Anfrageseite `/request` hat keine eigene Hilfe.

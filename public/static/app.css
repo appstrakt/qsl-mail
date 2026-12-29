@@ -1472,3 +1472,9 @@ th .help-tip, label .help-tip, legend .help-tip { font-weight: 400; }
 .request-actions { margin-top: 1rem; }
 .request-actions form { margin: 0; }
 .request-settings { display: flex; flex-direction: column; gap: 0.9rem; align-items: flex-start; }
+
+.backup-form { display: flex; flex-direction: column; gap: 0.9rem; align-items: flex-start; margin: 1rem 0 0; }
+.backup-form p, .backup-form .banner { margin: 0; }
+.backup-list { margin: 0 0 1rem; padding-left: 1.25rem; }
+.backup-list li { margin-bottom: 0.3rem; }
+.backup-warning { margin-top: 1rem; }

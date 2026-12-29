@@ -19,6 +19,7 @@ spl_autoload_register(static function (string $class): void {
         'Mailer' => 'Mailer.php',
         'SmtpMailer' => 'Mailer.php',
         'ImapError' => 'ImapClient.php',
+        'BackupError' => 'Backup.php',
     ];
     $path = __DIR__ . '/' . ($map[$short] ?? (str_replace('\\', '/', $short) . '.php'));
     if (is_file($path)) {

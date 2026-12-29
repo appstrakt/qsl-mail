@@ -7,6 +7,8 @@ final class Response
 {
     /** @var list<string> Set-Cookie header values */
     public array $cookies = [];
+    /** Temporary file sent instead of $body and deleted afterwards. */
+    public ?string $tempFile = null;
 
     public function __construct(
         public int $status = 200,
@@ -44,6 +46,14 @@ final class Response
         }
         foreach ($this->cookies as $cookie) {
             header('Set-Cookie: ' . $cookie, false);
+        }
+        if ($this->tempFile !== null) {
+            while (ob_get_level() > 0 && @ob_end_clean()) {
+            }
+            ignore_user_abort(true);
+            readfile($this->tempFile);
+            @unlink($this->tempFile);
+            return;
         }
         echo $this->body;
     }
