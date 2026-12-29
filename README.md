@@ -67,6 +67,43 @@ Das Sprach-Cookie wird nur mit Zustimmung gesetzt. Die Wahl lässt sich über **
 - Das Bild lässt sich auch per Drag-and-drop in das Feld ziehen. Format und Größe werden dabei sofort geprüft.
 - Wer zum ersten Mal ohne Bild bestätigt, wird gefragt, ob stattdessen ein Foto hochgeladen werden soll. **Ohne Karte bestätigen** schließt trotzdem ab.
 
+### Ablauf vom QSO bis zur Gegenkarte
+
+```mermaid
+flowchart TD
+    Q(["QSO in Wavelog"])
+
+    Q --> O["Overview loads QSOs and filters them"]
+    O --> A["Email address from QSO, QRZ or HamQTH"]
+    A --> M["Manual send with PSE or TNX"]
+    M --> S["Card by email with confirmation link"]
+    S --> W1["Wavelog: qsl_sent = R for PSE, else Y"]
+
+    W1 --> C["/bestaetigen"]
+    W1 --> E["Reply by email, if inbox is on"]
+    C -->|"with card"| U
+    C -->|"without card, after the question"| W2
+    E -->|"matched and valid card"| U
+    E -->|"unclear or no valid card"| P["Review folder"]
+
+    Q --> R["/request matches the QSO"]
+    R -->|"no match"| N["Same message either way"]
+    R -->|"match"| F{"Automatic mode on and no send yet?"}
+    F -->|"yes"| D{"Card uploaded?"}
+    F -->|"no, or send failed"| G["Approval under /anfragen"]
+    G -->|"approved"| D
+    G -->|"rejected"| X["Uploaded card is deleted"]
+    D -->|"no"| S
+    D -->|"yes"| T["Thank-you mail with TNX QSL, qsl_sent = Y"]
+    T --> U
+
+    U[("Card stored in data/uploads/ and linked to the send")]
+    U --> W2["Wavelog: qsl_rcvd = Y, qsl_rcvd_via = E, date"]
+    U --> V["Shown under /erhaltene-karten and in the overview"]
+```
+
+Nach einer Bestätigung ohne Karte lässt sich eine Gegenkarte später nachreichen. Schlägt die Aktualisierung in Wavelog fehl, bleibt die Karte gespeichert: Bei E-Mail-Antworten versucht es der nächste Lauf erneut, bei `/request` mit Karte gibt es keinen automatischen Neuversuch.
+
 ## Kartendesigns
 
 - **Kartendesign** zeigt alle Designs, die das Konto nutzen kann: eigene Designs, die Standardkarten aus `assets/karten/` und die Standardkarte der gewählten Station (Rufzeichen, QTH, Land und Locator aus dem eigenen Wavelog-Stationsprofil; sie entsteht, sobald der eigene Token unter **Konto** hinterlegt ist, und wird neu erzeugt, wenn sich das Profil in Wavelog ändert).
