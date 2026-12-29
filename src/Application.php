@@ -1479,37 +1479,41 @@ final class Application
         $perPage = $this->resolvePerPage($query, self::SETTING_PROTOCOL_PER_PAGE);
         $requestedPage = (int) ($query['page'] ?? 1);
         $counts = $this->store->countEventLogsByType();
-        $records = $this->store->listEventLogs($eventFilter !== '' ? $eventFilter : null);
+        $totalItems = $eventFilter !== '' ? (int) ($counts[$eventFilter] ?? 0) : (int) $counts['total'];
+        $totalPages = max(1, (int) ceil($totalItems / $perPage));
+        $page = min(max(1, $requestedPage), $totalPages);
+        $offset = ($page - 1) * $perPage;
+        $records = $this->store->listEventLogPage($eventFilter !== '' ? $eventFilter : null, $perPage, $offset);
         $entries = [];
         foreach ($records as $record) {
-            $meta = self::eventLogMeta((string) ($record['event_type'] ?? ''));
+            $meta = self::eventLogMeta($record['event_type']);
             $entries[] = [
-                'id' => (int) ($record['id'] ?? 0),
-                'event_type' => (string) ($record['event_type'] ?? ''),
+                'id' => $record['id'],
+                'event_type' => $record['event_type'],
                 'event_label' => $meta['label'],
                 'badge_class' => $meta['badge_class'],
-                'qso_id' => (int) ($record['qso_id'] ?? 0),
-                'station_id' => (int) ($record['station_id'] ?? 0),
-                'callsign' => (string) ($record['callsign'] ?? ''),
-                'qso' => $this->storedQsoFor((int) ($record['qso_id'] ?? 0)),
-                'qso_summary' => (string) ($record['qso_summary'] ?? ''),
-                'detail' => (string) ($record['detail'] ?? ''),
-                'created_at' => (string) ($record['created_at'] ?? ''),
-                'created_at_utc' => self::formatUtcTimestamp((string) ($record['created_at'] ?? '')),
+                'qso_id' => $record['qso_id'],
+                'station_id' => $record['station_id'],
+                'callsign' => $record['callsign'],
+                'qso' => $record['qso'],
+                'qso_summary' => $record['qso_summary'],
+                'detail' => $record['detail'],
+                'created_at' => $record['created_at'],
+                'created_at_utc' => self::formatUtcTimestamp($record['created_at']),
             ];
         }
-        $paged = self::paginateItems($entries, $requestedPage, $perPage);
+        $shown = count($entries);
         return Response::html($this->render('protocol', [
             'station_id' => $stationId,
             'event_filter' => $eventFilter,
             'counts' => $counts,
-            'entries' => $paged['items'],
-            'page' => $paged['page'],
-            'per_page' => $paged['per_page'],
-            'total_items' => $paged['total_items'],
-            'total_pages' => $paged['total_pages'],
-            'page_start' => $paged['start_item'],
-            'page_end' => $paged['end_item'],
+            'entries' => $entries,
+            'page' => $page,
+            'per_page' => $perPage,
+            'total_items' => $totalItems,
+            'total_pages' => $totalPages,
+            'page_start' => $shown > 0 ? $offset + 1 : 0,
+            'page_end' => $shown > 0 ? $offset + $shown : 0,
             'allowed_page_sizes' => self::ALLOWED_PAGE_SIZES,
         ]));
     }

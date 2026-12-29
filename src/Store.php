@@ -1185,6 +1185,50 @@ final class Store
         ], $rows);
     }
 
+    /**
+     * One page of the protocol, newest first, each entry with the stored QSO of its latest send.
+     * Only these rows are read, however long the protocol has grown.
+     *
+     * @return list<array{id:int,event_type:string,qso_id:int,station_id:int,callsign:string,qso_summary:string,detail:string,created_at:string,qso:array<string, mixed>}>
+     */
+    public function listEventLogPage(?string $eventType, int $limit, int $offset): array
+    {
+        $filtered = $eventType !== null && in_array($eventType, self::EVENT_TYPES, true);
+        $stmt = $this->pdo->prepare(
+            'SELECT e.id, e.event_type, e.qso_id, e.station_id, e.callsign, e.qso_summary, e.detail, e.created_at,
+                    (SELECT s.qso_json FROM sends s
+                      WHERE s.account_id = e.account_id AND s.qso_id = e.qso_id
+                      ORDER BY s.id DESC LIMIT 1) AS qso_json
+             FROM event_log e
+             WHERE e.account_id = ?' . ($filtered ? ' AND e.event_type = ?' : '') . '
+             ORDER BY e.created_at DESC, e.id DESC
+             LIMIT ? OFFSET ?'
+        );
+        $position = 1;
+        $stmt->bindValue($position++, $this->accountId, \PDO::PARAM_INT);
+        if ($filtered) {
+            $stmt->bindValue($position++, $eventType, \PDO::PARAM_STR);
+        }
+        $stmt->bindValue($position++, max(1, $limit), \PDO::PARAM_INT);
+        $stmt->bindValue($position, max(0, $offset), \PDO::PARAM_INT);
+        $stmt->execute();
+        $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC);
+        return array_map(static function (array $row): array {
+            $qso = json_decode((string) ($row['qso_json'] ?? ''), true);
+            return [
+                'id' => (int) ($row['id'] ?? 0),
+                'event_type' => (string) ($row['event_type'] ?? ''),
+                'qso_id' => (int) ($row['qso_id'] ?? 0),
+                'station_id' => (int) ($row['station_id'] ?? 0),
+                'callsign' => (string) ($row['callsign'] ?? ''),
+                'qso_summary' => (string) ($row['qso_summary'] ?? ''),
+                'detail' => (string) ($row['detail'] ?? ''),
+                'created_at' => (string) ($row['created_at'] ?? ''),
+                'qso' => is_array($qso) ? $qso : [],
+            ];
+        }, $rows);
+    }
+
     /** @return array{total:int,card_sent:int,reply_received:int,wavelog_confirmed:int} */
     public function countEventLogsByType(): array
     {

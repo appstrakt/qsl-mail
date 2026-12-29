@@ -3226,6 +3226,55 @@ check(
     'Protokollseite /protokoll zeigt neueste Einträge zuerst in UTC, unterstützt Filterung und gibt keine Tokens/Secrets aus'
 );
 
+// 8. Die Protokollseite liest nur die angezeigte Seite, das QSO kommt aus derselben Abfrage
+for ($pageLog = 1; $pageLog <= 25; $pageLog++) {
+    $qsoId = 800 + $pageLog;
+    $logApp->store->createSend($qsoId, 1, 'DL' . $pageLog . 'PG', 'page@example.org', null, 'x', ['id' => $qsoId, 'call' => 'DL' . $pageLog . 'PG', 'dxcc' => '230', 'country' => 'FEDERAL REPUBLIC OF GERMANY'], '', '', null, Store::STATUS_SENT, '', null, null, '');
+    $logApp->store->logEvent(Store::EVENT_CARD_SENT, $qsoId, 1, 'DL' . $pageLog . 'PG', 'Seite ' . $pageLog, 'Seite', sprintf('2026-02-%02dT10:00:00+00:00', $pageLog));
+}
+$allLog = $logApp->store->listEventLogs();
+$pageTwo = $logApp->handle('GET', '/protokoll', ['station_id' => '1', 'per_page' => '10', 'page' => '2']);
+$pageFiltered = $logApp->handle('GET', '/protokoll', ['station_id' => '1', 'event' => Store::EVENT_CARD_SENT, 'per_page' => '10', 'page' => '3']);
+$pageTooFar = $logApp->handle('GET', '/protokoll', ['station_id' => '1', 'per_page' => '10', 'page' => '99']);
+$storePage = $logApp->store->listEventLogPage(null, 10, 10);
+$sentOnly = array_values(array_filter($allLog, static fn(array $row): bool => $row['event_type'] === Store::EVENT_CARD_SENT));
+$pageTwoIds = array_map(static fn(array $row): int => (int) $row['qso_id'], array_slice($allLog, 10, 10));
+$pageOneIds = array_map(static fn(array $row): int => (int) $row['qso_id'], array_slice($allLog, 0, 10));
+$filterPageIds = array_map(static fn(array $row): int => (int) $row['qso_id'], array_slice($sentOnly, 20, 10));
+$lastPageIds = array_map(static fn(array $row): int => (int) $row['qso_id'], array_slice($allLog, -9));
+$showsOnly = static function (string $body, array $wanted, array $hidden): bool {
+    foreach ($wanted as $qsoId) {
+        if (!str_contains($body, 'QSO #' . $qsoId)) {
+            return false;
+        }
+    }
+    foreach ($hidden as $qsoId) {
+        if (str_contains($body, 'QSO #' . $qsoId)) {
+            return false;
+        }
+    }
+    return true;
+};
+check(
+    count($allLog) === 29
+    && $pageTwo->status === 200
+    && substr_count($pageTwo->body, 'class="nowrap log-time"') === 10
+    && $showsOnly($pageTwo->body, $pageTwoIds, array_values(array_diff($pageOneIds, $pageTwoIds)))
+    && str_contains($pageTwo->body, 'Zeile 11–20 von 29 (Seite 2 von 3)')
+    && str_contains($pageTwo->body, 'class="origin-flag"')
+    && count($storePage) === 10
+    && array_map(static fn(array $row): int => $row['qso_id'], $storePage) === $pageTwoIds
+    && ($storePage[0]['qso']['id'] ?? 0) === $pageTwoIds[0]
+    && $pageFiltered->status === 200
+    && substr_count($pageFiltered->body, 'Karte verschickt</span>') === count($filterPageIds)
+    && !str_contains($pageFiltered->body, 'Antwort eingegangen</span>')
+    && $showsOnly($pageFiltered->body, $filterPageIds, [])
+    && $pageTooFar->status === 200
+    && substr_count($pageTooFar->body, 'class="nowrap log-time"') === 9
+    && $showsOnly($pageTooFar->body, $lastPageIds, [701]),
+    'Protokollseite lädt nur die angezeigte Seite samt QSO, Filter und Blättern bleiben gleich'
+);
+
 // ---------------------------------------------------------------------------
 // Anmeldung und Benutzerverwaltung (Modus local)
 // ---------------------------------------------------------------------------
