@@ -369,6 +369,14 @@ check(
     && str_contains($designerJs, ": 9"),
     'Neue und schriftlose Layoutfelder nutzen Mono und 9; gespeicherte Schrift und Größe bleiben'
 );
+// DejaVu Sans Mono advances 1233/2048 em per glyph; GD at 96 dpi draws 4/3 px per size unit.
+$gdProbe = imagettfbbox(150, 0, (string) CardLayout::fontFile('mono', false), 'MMMMMMMMMM');
+check(
+    abs(($gdProbe[2] - 10 * 1233 / 2048 * 200) / (10 * 1233 / 2048 * 200)) < 0.02
+    && str_contains($designerJs, 'return size * 96 / 72;')
+    && str_contains($designerJs, 'roundPhp(size * 1.25)'),
+    'Der Editor rechnet die Schrift wie GD mit 96 dpi (4/3 px je Einheit) und gleichem Zeilenabstand'
+);
 
 $bothAndComment = $overridden;
 $bothPng = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $bothAndComment);
@@ -5104,8 +5112,6 @@ check(
     && str_contains($appCss, '.designer-save {')
     && str_contains($appCss, 'flex-direction: row;')
     && str_contains($appCss, 'grid-template-columns: repeat(2, minmax(0, 1fr));')
-    && str_contains($designerJs, 'Math.round(size * (config.dpi || 150) / 72)')
-    && str_contains($designerJs, 'rendered-preview')
     && str_contains($cardGet('neu', '/kartendesign', ['station_id' => '15'])->body, '/kartendesigner?design=' . $neuOwnId)
     && $neuPreviewBefore->status === 200 && str_starts_with($neuPreviewBefore->body, "\x89PNG"),
     'Kartendesigner zeigt die Felder und ein echtes QSO; ohne Layout bleibt die Vorschau die bisherige Karte'

@@ -1180,7 +1180,6 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
 .designer-stage {
   position: relative;
   width: 100%;
-  max-width: min(100%, 148mm);
   aspect-ratio: 148 / 105;
   background-color: #fff;
   background-size: 100% 100%;
@@ -1189,17 +1188,33 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
   touch-action: none;
   overflow: hidden;
 }
-.designer-stage.is-portrait { aspect-ratio: 105 / 148; max-width: min(100%, 105mm); }
+.designer-stage.is-portrait { aspect-ratio: 105 / 148; max-width: 420px; }
 .designer-stage #designer-elements { position: absolute; inset: 0; }
 .designer-placed {
   position: absolute;
   box-sizing: border-box;
   padding: 0;
-  line-height: 1.15;
-  white-space: pre-wrap;
   cursor: move;
   user-select: none;
   outline: 1px dashed transparent;
+}
+.designer-text {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+}
+.designer-line {
+  position: absolute;
+  left: 0;
+  top: 0;
+  margin: 0;
+  padding: 0;
+  line-height: 1.5;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-align: left;
+  white-space: pre;
 }
 .designer-placed.is-selected { outline-color: var(--qsl-accent); background: rgba(255, 255, 255, 0.18); }
 .designer-placed.is-logo { padding: 0; background: transparent; }
@@ -1220,12 +1235,6 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
   color: var(--qsl-text);
   overflow-wrap: anywhere;
   line-height: 1.35;
-}
-.designer-placed.is-mark {
-  overflow: hidden;
-  white-space: nowrap;
-  text-align: center;
-  line-height: 1;
 }
 .designer-props { min-width: 0; }
 .designer-props label, .designer-props select, .designer-props input[type="number"] { display: block; width: 100%; margin-bottom: 0.45rem; }

@@ -35,18 +35,108 @@
   function isMark(item) {
     return item && item.type === 'field' && (item.field === 'pse_qsl' || item.field === 'tnx_qsl');
   }
-  function markWidth(item) {
-    const sizePx = Math.max(6, Math.round((item.size || defaultSize) * (config.dpi || 150) / 72));
-    const canvas = markWidth.canvas || (markWidth.canvas = document.createElement('canvas'));
-    const ctx = canvas.getContext('2d');
-    const face = item.font || defaultFont;
-    const family = face === 'serif' ? 'QslSerif' : (face === 'mono' ? 'QslMono' : 'QslSans');
-    let glyph = sizePx;
-    if (ctx) {
-      ctx.font = (item.bold ? '700 ' : '400 ') + sizePx + 'px ' + family + ', sans-serif';
-      glyph = Math.max(1, Math.ceil(ctx.measureText('×').width));
+  // Mirrors Cards::drawLayout in card pixels, so the editor text keeps the size and
+  // position of the rendered card at any display width.
+  const cardWidth = config.cardWidth || 874;
+  const baselines = {};
+  const measureCtx = document.createElement('canvas').getContext('2d');
+  function roundPhp(value) {
+    return value < 0 ? -Math.round(-value) : Math.round(value);
+  }
+  function fontOf(item) {
+    return fonts[item.font] || fonts[defaultFont];
+  }
+  // Value handed to imagettftext. GD reads it as points at 96 dpi.
+  function gdSize(item) {
+    return Math.max(6, roundPhp((item.size || defaultSize) * (config.dpi || 150) / 72));
+  }
+  function emPx(size) {
+    return size * 96 / 72;
+  }
+  // Approximates imagettfbbox: from the left edge of the ink to the end of the advance.
+  function gdBox(item, text) {
+    const em = emPx(gdSize(item));
+    if (!measureCtx) {
+      return { left: 0, width: Math.round(text.length * em * 0.6) };
     }
-    const cardWidth = config.cardWidth || 874;
+    measureCtx.font = (item.bold ? '700 ' : '400 ') + em + 'px ' + fontOf(item);
+    const metrics = measureCtx.measureText(text);
+    const left = Math.floor(-(metrics.actualBoundingBoxLeft || 0));
+    const right = Math.ceil(metrics.width);
+    return { left: left, width: Math.abs(right - left) };
+  }
+  function wrapLines(item, text, maxWidth) {
+    const words = String(text).trim().split(/\s+/);
+    const lines = [];
+    let current = '';
+    words.forEach((word) => {
+      const trial = current === '' ? word : current + ' ' + word;
+      if (current !== '' && gdBox(item, trial).width > maxWidth) {
+        lines.push(current);
+        current = word;
+      } else {
+        current = trial;
+      }
+    });
+    if (current !== '') {
+      lines.push(current);
+    }
+    return lines.length ? lines : [String(text)];
+  }
+  function setFace(node, item, em) {
+    node.style.fontFamily = fontOf(item);
+    node.style.fontWeight = item.bold ? '700' : '400';
+    node.style.fontSize = em + 'px';
+  }
+  // Distance from the top of a line box to its baseline, measured in this browser.
+  function baselineOf(item, em) {
+    const key = fontOf(item) + (item.bold ? 'b' : 'n') + em;
+    if (baselines[key] === undefined) {
+      const probe = document.createElement('div');
+      probe.className = 'designer-line';
+      probe.style.visibility = 'hidden';
+      setFace(probe, item, em);
+      const marker = document.createElement('i');
+      marker.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+      probe.append('H', marker);
+      layer.appendChild(probe);
+      baselines[key] = marker.getBoundingClientRect().top - probe.getBoundingClientRect().top;
+      probe.remove();
+    }
+    return baselines[key];
+  }
+  function drawText(node, item, scale) {
+    const size = gdSize(item);
+    const em = emPx(size);
+    const boxW = Math.max(isMark(item) ? 1 : 8, roundPhp((item.w || 0.28) * cardWidth));
+    const lines = wrapLines(item, labelOf(item), boxW);
+    const lineHeight = roundPhp(size * 1.25);
+    const baseline = baselineOf(item, em);
+    const inner = document.createElement('div');
+    inner.className = 'designer-text';
+    inner.style.width = boxW + 'px';
+    inner.style.transform = 'scale(' + scale + ')';
+    lines.forEach((line, index) => {
+      const box = gdBox(item, line);
+      let x = 0;
+      if (item.align === 'center') {
+        x = roundPhp((boxW - box.width) / 2);
+      } else if (item.align === 'right') {
+        x = boxW - box.width;
+      }
+      const row = document.createElement('div');
+      row.className = 'designer-line';
+      setFace(row, item, em);
+      row.style.left = (x - box.left) + 'px';
+      row.style.top = (size + index * lineHeight - baseline) + 'px';
+      row.textContent = line;
+      inner.appendChild(row);
+    });
+    node.style.height = ((size + (lines.length - 1) * lineHeight + em * 0.24) * scale) + 'px';
+    node.appendChild(inner);
+  }
+  function markWidth(item) {
+    const glyph = Math.max(1, gdBox(item, '×').width);
     return Math.min(1, Math.max(0.01, Math.round((glyph / cardWidth) * 10000) / 10000));
   }
   function fitMarks() {
@@ -84,28 +174,10 @@
       y: clamp((event.clientY - box.top) / box.height, 0, 0.96),
     };
   }
-  function fontPx(size) {
-    const width = stage.getBoundingClientRect().width || config.cardWidth || 874;
-    const cardWidth = config.cardWidth || 874;
-    // GD draws the point size as rounded pixels on the 874 px card. Scale that same size
-    // to the stage so the editor sample matches the rendered preview.
-    const renderedPx = Math.max(6, Math.round(size * (config.dpi || 150) / 72));
-    return renderedPx * (width / cardWidth);
-  }
-  function syncPreviewSize() {
-    const preview = document.getElementById('rendered-preview');
-    if (!preview) {
-      return;
-    }
-    const width = stage.getBoundingClientRect().width;
-    if (width > 0) {
-      preview.style.width = width + 'px';
-      preview.style.maxWidth = '100%';
-    }
-  }
   function render() {
     fitMarks();
     layer.replaceChildren();
+    const scale = (layer.getBoundingClientRect().width || cardWidth) / cardWidth;
     elements.forEach((item) => {
       const node = document.createElement('div');
       node.className = 'designer-placed' + (isMark(item) ? ' is-mark' : '') + (isLogo(item) ? ' is-logo' : '') + (item.id === selectedId ? ' is-selected' : '');
@@ -116,26 +188,17 @@
         image.alt = config.logoLabel || 'Logo';
         node.appendChild(image);
       } else {
-        node.textContent = labelOf(item);
+        drawText(node, item, scale);
       }
       node.style.left = (item.x * 100) + '%';
       node.style.top = (item.y * 100) + '%';
       node.style.width = ((item.w || 0.28) * 100) + '%';
-      node.style.fontFamily = fonts[item.font] || fonts[defaultFont];
-      node.style.fontSize = fontPx(item.size || defaultSize) + 'px';
-      node.style.fontWeight = item.bold ? '700' : '400';
       node.style.color = item.color || '#0c1c5c';
-      node.style.textAlign = isMark(item) ? 'center' : (item.align || 'left');
-      if (isMark(item)) {
-        node.style.height = fontPx(item.size || defaultSize) + 'px';
-        node.style.lineHeight = fontPx(item.size || defaultSize) + 'px';
-      }
       node.addEventListener('pointerdown', (event) => startDrag(event, item.id));
       layer.appendChild(node);
     });
     syncForm();
     refreshProps();
-    syncPreviewSize();
   }
   function refreshProps() {
     const item = selected();
@@ -327,4 +390,15 @@
   }
   window.addEventListener('resize', () => render());
   render();
+  if (document.fonts && document.fonts.load) {
+    // Line breaks and alignment need the metrics of the real card fonts.
+    const loads = [];
+    Object.keys(fonts).forEach((key) => {
+      ['400', '700'].forEach((weight) => loads.push(document.fonts.load(weight + ' 20px ' + fonts[key])));
+    });
+    Promise.all(loads).then(() => {
+      Object.keys(baselines).forEach((key) => delete baselines[key]);
+      render();
+    }, () => {});
+  }
 })();
