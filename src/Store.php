@@ -40,7 +40,6 @@ final class Store
     public const DESIGN_LIBRARY_FLAG = 'design_library_migrated_at';
     /** Account setting: design preselected for stations without an own last choice (legacy DO4XY card). */
     public const SETTING_DESIGN_DEFAULT = 'design_choice_default';
-    public const SETTING_QTH = 'own_qth';
     /** A send run older than this without finish counts as aborted and no longer blocks removing its design. */
     private const ACTIVE_RUN_SECONDS = 7200;
 
@@ -383,6 +382,39 @@ final class Store
     public function setSetting(string $key, string $value): void
     {
         $this->writeSetting($this->accountId, $key, $value);
+    }
+
+    /**
+     * Own QTH entries of the active account per station id.
+     *
+     * @return array<int, array{qth:string,replace:bool}>
+     */
+    public function stationQths(): array
+    {
+        $stmt = $this->pdo->prepare("SELECT key, value FROM settings WHERE account_id = ? AND key LIKE 'station\\_qth\\_%' ESCAPE '\\'");
+        $stmt->execute([$this->accountId]);
+        $entries = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_KEY_PAIR) as $key => $value) {
+            $data = json_decode((string) $value, true);
+            if (is_array($data) && is_string($data['qth'] ?? null) && $data['qth'] !== '') {
+                $entries[(int) substr((string) $key, strlen('station_qth_'))] = ['qth' => $data['qth'], 'replace' => !empty($data['replace'])];
+            }
+        }
+        return $entries;
+    }
+
+    /** An empty QTH removes the entry of that station. */
+    public function setStationQth(int $stationId, string $qth, bool $replace): void
+    {
+        $delete = $this->pdo->prepare('DELETE FROM settings WHERE account_id = ? AND key = ?');
+        // Left over from a development version that kept one QTH per account.
+        $delete->execute([$this->accountId, 'own_qth']);
+        $key = 'station_qth_' . $stationId;
+        if ($qth === '') {
+            $delete->execute([$this->accountId, $key]);
+            return;
+        }
+        $this->setSetting($key, json_encode(['qth' => $qth, 'replace' => $replace], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
     }
 
     public function getGlobalSetting(string $key, ?string $default = null): ?string

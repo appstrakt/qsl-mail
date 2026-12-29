@@ -57,15 +57,30 @@ $scopeCodes = static fn(array $scopes): string => implode(', ', array_map(static
       <section class="panel card" id="eigenes-qth">
         <h2><?= $h($tr('account.qth')) ?></h2>
         <p class="muted" id="qth-help"><?= $h($tr('account.qth_help')) ?></p>
-        <form class="auth-form" method="post" action="<?= $h($basePath) ?>/konto/qth<?= $h($stationQuery) ?>">
+<?php if (!is_array($qth_stations ?? null)): ?>
+        <p class="muted"><?= $h($tr('account.qth_unavailable')) ?></p>
+<?php elseif ($qth_stations === []): ?>
+        <p class="muted"><?= $h($tr('account.qth_no_stations')) ?></p>
+<?php else: ?>
+<?php foreach ($qth_stations as $qthRow): $qthId = (int) $qthRow['id']; ?>
+        <form class="auth-form qth-station" id="qth-station-<?= $qthId ?>" method="post" action="<?= $h($basePath) ?>/konto/qth<?= $h($stationQuery) ?>">
           <?= $csrfField ?? '' ?>
+          <input type="hidden" name="qth_station" value="<?= $qthId ?>">
+          <div>
+            <h3><span class="callsign"><?= $h($qthRow['callsign']) ?></span><?= $qthRow['name'] !== '' ? ' · ' . $h($qthRow['name']) : '' ?> <span class="muted">(<?= $h($tr('account.qth_station_id', $qthId)) ?>)</span></h3>
+            <p class="qth-wavelog"><?= $h($tr('account.qth_wavelog')) ?> <?= $qthRow['wavelog'] !== '' ? '<strong>' . $h($qthRow['wavelog']) . '</strong>' : '<span class="muted">' . $h($tr('account.qth_wavelog_missing')) . '</span>' ?></p>
+            <p class="qth-effective"><?= $h($tr('account.qth_effective')) ?> <?php if ($qthRow['effective'] !== ''): ?><strong><?= $h($qthRow['effective']) ?></strong> <span class="muted">(<?= $h($tr($qthRow['uses_own'] ? 'account.qth_from_own' : 'account.qth_from_wavelog')) ?>)</span><?php else: ?><span class="muted"><?= $h($tr('account.qth_none')) ?></span><?php endif; ?></p>
+          </div>
           <label><?= $h($tr('account.qth_label')) ?>
-            <input type="text" id="qth" name="qth" class="text-input" value="<?= $h($qth ?? '') ?>" maxlength="<?= \QslMail\Application::MAX_QTH_LENGTH ?>" placeholder="<?= $h($tr('account.qth_placeholder')) ?>" autocomplete="address-level2" aria-describedby="qth-help">
+            <input type="text" id="qth-<?= $qthId ?>" name="qth" class="text-input" value="<?= $h($qthRow['own']) ?>" maxlength="<?= \QslMail\Application::MAX_QTH_LENGTH ?>" placeholder="<?= $h($tr('account.qth_placeholder')) ?>" autocomplete="off" aria-describedby="qth-help">
           </label>
+          <label class="qth-replace"><input type="checkbox" name="qth_replace" value="1"<?= $qthRow['replace'] ? ' checked' : '' ?>> <?= $h($tr('account.qth_replace')) ?></label>
           <div class="row actions">
             <button type="submit"><?= $h($tr('account.qth_save')) ?></button>
           </div>
         </form>
+<?php endforeach; ?>
+<?php endif; ?>
       </section>
 <?php endif; ?>
 <?php if (!empty($manages_passwords)): ?>

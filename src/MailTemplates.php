@@ -43,7 +43,7 @@ final class MailTemplates
             ['token' => '{{tnx_qsl}}', 'label' => 'TNX QSL', 'group' => 'QSL & Station', 'description' => 'TNX QSL wenn angehakt, sonst leer'],
             ['token' => '{{kommentar}}', 'label' => 'Kommentar', 'group' => 'QSL & Station', 'description' => 'Kommentarfeld der QSL-Karte'],
             ['token' => '{{station}}', 'label' => 'Eigene Station', 'group' => 'QSL & Station', 'description' => 'Rufzeichen des eigenen Stationsprofils'],
-            ['token' => '{{station_ort}}', 'label' => 'Stationsort', 'group' => 'QSL & Station', 'description' => 'Eigenes QTH aus dem Konto, sonst Stadt/Ort aus dem Stationsprofil'],
+            ['token' => '{{station_ort}}', 'label' => 'Stationsort', 'group' => 'QSL & Station', 'description' => 'Stadt/Ort aus dem Stationsprofil oder eigenes QTH dieser Station'],
             ['token' => '{{station_locator}}', 'label' => 'Locator', 'group' => 'QSL & Station', 'description' => 'Maidenhead-Locator des Stationsprofils'],
             ['token' => '{{station_land}}', 'label' => 'Stationsland', 'group' => 'QSL & Station', 'description' => 'Land aus dem Stationsprofil'],
             ['token' => '{{bestaetigungslink}}', 'label' => 'Bestätigungslink', 'group' => 'Karte & Link', 'description' => 'Link zum Bestätigen und optionalen Karten-Upload'],

@@ -635,7 +635,7 @@ final class Application
         $client = $this->requireWavelog();
         $stations = $client->listStations();
         $client->ensureSupportedVersion($stations);
-        $stations = $this->withAccountQthAll($stations);
+        $stations = $this->withStationQthAll($stations);
         if ($stations === []) {
             return [
                 'stations' => [],
@@ -748,7 +748,7 @@ final class Application
                 return $item;
             }
         }
-        return $this->withAccountQth($client->getStation($stationId));
+        return $this->withStationQth($client->getStation($stationId), $stationId);
     }
 
     private function cardDesignPage(array $query): Response
@@ -763,7 +763,7 @@ final class Application
             $client = $this->requireWavelog();
             $stations = $client->listStations();
             $client->ensureSupportedVersion($stations);
-            $stations = $this->withAccountQthAll($stations);
+            $stations = $this->withStationQthAll($stations);
             $station = $stations !== [] ? $this->selectStation($stations, $stationId, $client) : null;
         } catch (WavelogError $exc) {
             $stations = [];
@@ -966,7 +966,7 @@ final class Application
             $client = $this->requireWavelog();
             $stations = $client->listStations();
             $client->ensureSupportedVersion($stations);
-            $stations = $this->withAccountQthAll($stations);
+            $stations = $this->withStationQthAll($stations);
             $station = $stations !== [] ? $this->selectStation($stations, $stationId > 0 ? $stationId : null, $client) : null;
         } catch (WavelogError $exc) {
             $loadError = self::shownWavelog($exc);
@@ -1049,7 +1049,7 @@ final class Application
         $stationId = (int) ($query['station_id'] ?? 0);
         try {
             $client = $this->requireWavelog();
-            $station = $this->withAccountQth($client->getStation($stationId));
+            $station = $this->withStationQth($client->getStation($stationId), $stationId);
             $design = $this->resolveDesign(self::designKey($query['design'] ?? null), $stationId, $station);
             if ($design === null) {
                 return new Response(404, I18n::t('msg.design_missing_plain'), ['Content-Type' => 'text/plain; charset=UTF-8']);
@@ -1266,7 +1266,7 @@ final class Application
     private function previewPage(int $qsoId, int $stationId, string $designKey = ''): Response
     {
         $client = $this->requireWavelog();
-        $station = $this->withAccountQth($client->getStation($stationId));
+        $station = $this->withStationQth($client->getStation($stationId), $stationId);
         $design = $this->previewDesign($designKey, $stationId, $station);
         if ($design === null) {
             return Response::html(I18n::t('msg.design_unavailable_plain'), 404);
@@ -1285,7 +1285,7 @@ final class Application
     private function previewCard(int $qsoId, int $stationId, string $designKey = ''): Response
     {
         $client = $this->requireWavelog();
-        $station = $this->withAccountQth($client->getStation($stationId));
+        $station = $this->withStationQth($client->getStation($stationId), $stationId);
         $design = $this->previewDesign($designKey, $stationId, $station);
         if ($design === null) {
             return new Response(404, I18n::t('msg.design_missing_plain'), ['Content-Type' => 'text/plain; charset=UTF-8']);
@@ -1335,7 +1335,7 @@ final class Application
             $client = $this->requireWavelog();
             $stations = $client->listStations();
             $client->ensureSupportedVersion($stations);
-            $station = $this->withAccountQth($client->getStation($stationId));
+            $station = $this->withStationQth($client->getStation($stationId), $stationId);
         } catch (WavelogError $exc) {
             return $refuse($exc->getMessage());
         }
@@ -1508,7 +1508,7 @@ final class Application
         $stationId = (int) ($query['station_id'] ?? ($post['station_id'] ?? 0));
         $station = $this->tryLoadStation($stationId);
         $effectiveStationId = $station !== null ? (int) ($station['id'] ?? $stationId) : $stationId;
-        $sampleFields = MailTemplates::sampleFields($station ?? $this->withAccountQth([]));
+        $sampleFields = MailTemplates::sampleFields($station);
         $designPath = $this->designPathFor($effectiveStationId, $station);
         $extraQuery = $effectiveStationId > 0 ? ['station_id' => $effectiveStationId] : [];
         $cardSuffix = $extraQuery !== [] ? '?' . http_build_query($extraQuery) : '';
@@ -1541,7 +1541,7 @@ final class Application
         $stationId = (int) ($query['station_id'] ?? 0);
         $station = $this->tryLoadStation($stationId);
         $effectiveStationId = $station !== null ? (int) ($station['id'] ?? $stationId) : $stationId;
-        $sampleFields = MailTemplates::sampleFields($station ?? $this->withAccountQth([]));
+        $sampleFields = MailTemplates::sampleFields($station);
         $designPath = $this->designPathFor($effectiveStationId, $station);
         $designKey = $this->preselectedDesignKey($effectiveStationId) ?? self::STANDARD_DESIGN_KEY;
         $design = $this->resolveDesign($designKey, $effectiveStationId, $station);
@@ -2469,8 +2469,8 @@ final class Application
     private const ACCOUNT_NOTICES = [
         'passwort-geaendert' => 'Das Passwort wurde geändert. Andere Sitzungen dieses Kontos wurden abgemeldet.',
         'passwort-festgelegt' => 'Das Passwort ist festgelegt. Künftig genügen Rufzeichen und Passwort; andere Sitzungen dieses Kontos wurden abgemeldet.',
-        'qth-gespeichert' => 'Das eigene QTH wurde gespeichert.',
-        'qth-entfernt' => 'Das eigene QTH wurde entfernt. Es gilt wieder der Ort aus dem Wavelog-Stationsprofil.',
+        'qth-gespeichert' => 'Das QTH für diese Station wurde gespeichert.',
+        'qth-entfernt' => 'Das eigene QTH für diese Station wurde entfernt. Es gilt wieder das QTH aus Wavelog.',
         'token-gespeichert' => 'Der Wavelog-API-Token wurde geprüft und verschlüsselt gespeichert.',
     ];
     public const MAX_QTH_LENGTH = 80;
@@ -2688,7 +2688,7 @@ final class Application
         return Response::html($this->render('access_denied', ['message' => $message]), $status);
     }
 
-    private function accountPage(array $query, ?string $notice = null, ?string $error = null, int $status = 200, ?string $qthDraft = null): Response
+    private function accountPage(array $query, ?string $notice = null, ?string $error = null, int $status = 200, ?array $qthDraft = null): Response
     {
         $user = $this->session?->user;
         $wavelogUser = $user?->source === WavelogUserDirectory::SOURCE;
@@ -2725,7 +2725,7 @@ final class Application
             'wavelog_user' => $wavelogUser,
             'auth_mode' => $this->auth?->mode ?? Auth::MODE_OFF,
             'min_length' => $this->minPasswordLength(),
-            'qth' => $qthDraft ?? $this->accountQth(),
+            'qth_stations' => $user !== null && !$user->mustChangePassword ? $this->accountQthStations($qthDraft) : null,
             'token_state' => $tokenState,
             'token_hint' => $account['token_hint'] ?? '',
             'token_owner' => $account['token_owner'] ?? '',
@@ -2839,18 +2839,63 @@ final class Application
         return $back('hinweis', $tokenProven ? 'passwort-festgelegt' : 'passwort-geaendert');
     }
 
+    /**
+     * Stations of the active account with their Wavelog and own QTH; null when Wavelog cannot be asked.
+     *
+     * @return list<array<string, mixed>>|null
+     */
+    private function accountQthStations(?array $draft): ?array
+    {
+        if ($this->wavelog === null) {
+            return null;
+        }
+        try {
+            $stations = $this->wavelog->listStations();
+        } catch (\Throwable) {
+            return null;
+        }
+        $own = $this->store->stationQths();
+        $rows = [];
+        foreach ($stations as $station) {
+            $id = is_array($station) ? (int) ($station['id'] ?? 0) : 0;
+            if ($id <= 0) {
+                continue;
+            }
+            $wavelog = Mapping::text($station['city'] ?? '');
+            $entry = $own[$id] ?? null;
+            $effective = self::effectiveQth($wavelog, $entry);
+            $shown = $draft !== null && $draft['id'] === $id ? $draft : $entry;
+            $rows[] = [
+                'id' => $id,
+                'callsign' => strtoupper(Mapping::text($station['callsign'] ?? '')),
+                'name' => Mapping::text($station['name'] ?? ''),
+                'wavelog' => $wavelog,
+                'own' => $shown['qth'] ?? '',
+                'replace' => $shown['replace'] ?? false,
+                'effective' => $effective,
+                'uses_own' => $entry !== null && ($wavelog === '' || $entry['replace']),
+            ];
+        }
+        return $rows;
+    }
+
     private function saveOwnQth(array $query, array $post): Response
     {
         if ($this->account === null) {
             return $this->accessDenied(I18n::t('msg.login_required'), 403);
         }
-        $raw = is_string($post['qth'] ?? null) ? $post['qth'] : '';
-        $qth = Mapping::normalizeQth($raw);
+        $id = is_string($post['qth_station'] ?? null) && ctype_digit($post['qth_station']) ? (int) $post['qth_station'] : 0;
+        $known = array_column($this->accountQthStations(null) ?? [], 'id');
+        if (!in_array($id, $known, true)) {
+            return $this->accountPage($query, null, I18n::t('account.qth_unknown_station'), 400);
+        }
+        $qth = Mapping::normalizeQth(is_string($post['qth'] ?? null) ? $post['qth'] : '');
+        $replace = ($post['qth_replace'] ?? '') === '1';
         $length = function_exists('mb_strlen') ? mb_strlen($qth, 'UTF-8') : (int) preg_match_all('/./us', $qth);
         if ($length > self::MAX_QTH_LENGTH) {
-            return $this->accountPage($query, null, I18n::t('account.qth_too_long', self::MAX_QTH_LENGTH), 400, $qth);
+            return $this->accountPage($query, null, I18n::t('account.qth_too_long', self::MAX_QTH_LENGTH), 400, ['id' => $id, 'qth' => $qth, 'replace' => $replace]);
         }
-        $this->store->setSetting(Store::SETTING_QTH, $qth);
+        $this->store->setStationQth($id, $qth, $replace);
         $stationId = (int) ($query['station_id'] ?? 0);
         return Response::redirect($this->basePath . '/konto?hinweis=' . ($qth !== '' ? 'qth-gespeichert' : 'qth-entfernt')
             . ($stationId > 0 ? '&station_id=' . $stationId : ''));
@@ -3522,7 +3567,7 @@ final class Application
             $editing ??= $this->store->defaultMailTemplate();
         }
 
-        $sampleFields = MailTemplates::sampleFields($station ?? $this->withAccountQth([]));
+        $sampleFields = MailTemplates::sampleFields($station);
         $sampleConfirmUrl = $this->confirmUrl('vorschau');
         $sampleVariables = MailTemplates::variablesFromFields($sampleFields, $sampleConfirmUrl);
         $stationCall = $sampleVariables['{{station}}'] !== '' ? $sampleVariables['{{station}}'] : 'DO4XY';
@@ -3734,31 +3779,32 @@ final class Application
         return $this->store->standardDesignPath($stationId, $fingerprint, static fn(): string => Cards::stationDefault($profile));
     }
 
-    /** QTH the active account entered on its account page; empty when none is set. */
-    private function accountQth(): string
+    /**
+     * Wavelog's QTH wins unless it is missing or the user chose to replace it for this station.
+     *
+     * @param array{qth:string,replace:bool}|null $own
+     */
+    private static function effectiveQth(string $wavelog, ?array $own): string
     {
-        return (string) $this->store->getSetting(Store::SETTING_QTH, '');
+        return $own !== null && ($wavelog === '' || $own['replace']) ? $own['qth'] : $wavelog;
     }
 
-    /** The account's own QTH takes the place of the city from the Wavelog station profile. */
-    private function withAccountQth(array $station): array
+    private function withStationQth(array $station, int $stationId): array
     {
-        $qth = $this->accountQth();
-        if ($qth !== '') {
-            $station['city'] = $qth;
+        $own = $this->store->stationQths()[(int) ($station['id'] ?? $stationId)] ?? null;
+        if ($own !== null) {
+            $station['city'] = self::effectiveQth(Mapping::text($station['city'] ?? ''), $own);
         }
         return $station;
     }
 
-    private function withAccountQthAll(array $stations): array
+    private function withStationQthAll(array $stations): array
     {
-        $qth = $this->accountQth();
-        if ($qth === '') {
-            return $stations;
-        }
+        $all = $this->store->stationQths();
         foreach ($stations as $i => $station) {
-            if (is_array($station)) {
-                $stations[$i]['city'] = $qth;
+            $own = is_array($station) ? ($all[(int) ($station['id'] ?? 0)] ?? null) : null;
+            if ($own !== null) {
+                $stations[$i]['city'] = self::effectiveQth(Mapping::text($station['city'] ?? ''), $own);
             }
         }
         return $stations;
@@ -3771,9 +3817,9 @@ final class Application
         }
         try {
             if ($stationId > 0) {
-                return $this->withAccountQth($this->wavelog->getStation($stationId));
+                return $this->withStationQth($this->wavelog->getStation($stationId), $stationId);
             }
-            $stations = $this->withAccountQthAll($this->wavelog->listStations());
+            $stations = $this->withStationQthAll($this->wavelog->listStations());
             foreach ($stations as $item) {
                 if (!empty($item['active'])) {
                     return $item;
