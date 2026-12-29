@@ -685,6 +685,42 @@ check($fake->patches[0][0] === 42 && $fake->patches[0][1] === ['qsl_sent' => 'R'
 $confirm = $app->handle('GET', '/bestaetigen/' . $token);
 check($confirm->status === 200 && str_contains($confirm->body, 'Empfang bestätigen'), 'Bestätigungsseite');
 check(str_contains($confirm->body, 'card-a6'), 'Bestätigungsseite begrenzt Karte auf DIN A6');
+$confirmPickDe = $app->handle('GET', '/bestaetigen/' . $token, ['lang' => 'de'], [], [], 'en-US')->body;
+$confirmPickEn = $app->handle('GET', '/bestaetigen/' . $token, ['lang' => 'en'], [], [], 'de-DE')->body;
+check(
+    str_contains($confirmPickDe, 'for="confirm-file">Datei auswählen</label>')
+    && str_contains($confirmPickDe, '>Keine Datei ausgewählt</span>')
+    && str_contains($confirmPickEn, 'for="confirm-file">Choose file</label>')
+    && str_contains($confirmPickEn, '>No file selected</span>')
+    && !str_contains($confirmPickEn, 'Datei auswählen')
+    && !str_contains($confirmPickEn, 'Keine Datei ausgewählt')
+    && str_contains($confirmPickEn, 'id="confirm-file" class="file-pick-input" type="file" name="card"')
+    && str_contains($confirmPickEn, "addEventListener('change'"),
+    'Dateiauswahl auf /bestaetigen folgt der Seitensprache, das Upload-Feld bleibt gleich'
+);
+$confirmPickAll = true;
+foreach (array_keys(QslMail\ConfirmI18n::LANGUAGES) as $pickLang) {
+    $pickMsg = QslMail\ConfirmI18n::messages($pickLang);
+    $pickBody = $app->handle('GET', '/bestaetigen/' . $token, ['lang' => $pickLang])->body;
+    if (($pickMsg['file_choose'] ?? '') === '' || ($pickMsg['file_none'] ?? '') === ''
+        || !str_contains($pickBody, '>' . $pickMsg['file_choose'] . '</label>')
+        || !str_contains($pickBody, '>' . $pickMsg['file_none'] . '</span>')) {
+        $confirmPickAll = false;
+    }
+}
+check($confirmPickAll, 'Dateiauswahl auf /bestaetigen ist in allen Bestätigungssprachen übersetzt');
+$nativeFileInputs = [];
+$fileInputCount = 0;
+foreach (glob(QSLMAIL_ROOT . '/templates/*.php') ?: [] as $pickTemplate) {
+    preg_match_all('/<input\b[^>]*\btype=["\']?file\b[^>]*>/i', (string) file_get_contents($pickTemplate), $pickInputs);
+    foreach ($pickInputs[0] as $pickInput) {
+        $fileInputCount++;
+        if (!str_contains($pickInput, 'file-pick-input')) {
+            $nativeFileInputs[] = basename($pickTemplate);
+        }
+    }
+}
+check($fileInputCount >= 4 && $nativeFileInputs === [], 'Alle Dateifelder der Anwendung nutzen die übersetzte Dateiauswahl');
 $confirmCardResp = $app->handle('GET', '/bestaetigen/' . $token . '/karte');
 check($confirmCardResp->status === 200 && ($confirmCardResp->headers['Content-Type'] ?? '') === 'image/png', 'Bestätigungskarte liefert PNG');
 checkA6Png($confirmCardResp->body, true, 'Bestätigungskarte');

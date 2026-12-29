@@ -892,6 +892,15 @@ h2 .callsign,
 .file-pick-name {
   color: var(--qsl-text);
 }
+.confirm-card .file-pick {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.confirm-card .file-pick-button { flex-shrink: 0; }
+.confirm-card .file-pick-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .preview-design { margin: 0 0 0.75rem; }
 
 .template-layout {

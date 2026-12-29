@@ -122,9 +122,14 @@ $cardForHtml = !empty($record)
       <form method="post" action="<?= $h($formAction) ?>" enctype="multipart/form-data" style="margin-top:1rem">
         <?= $csrfField ?? '' ?>
         <input type="hidden" name="lang" value="<?= $h($lang) ?>">
-        <label><?= $h($t['upload_label']) ?>
-          <input type="file" name="card" accept="image/png,image/jpeg,image/webp">
-        </label>
+        <div class="file-field">
+          <span class="file-field-label" id="confirm-file-label"><?= $h($t['upload_label']) ?></span>
+          <span class="file-pick">
+            <input id="confirm-file" class="file-pick-input" type="file" name="card" accept="image/png,image/jpeg,image/webp" aria-labelledby="confirm-file-label" aria-describedby="confirm-file-name">
+            <label class="button secondary file-pick-button" for="confirm-file"><?= $h($t['file_choose']) ?></label>
+            <span class="file-pick-name" id="confirm-file-name" aria-live="polite" data-empty="<?= $h($t['file_none']) ?>"><?= $h($t['file_none']) ?></span>
+          </span>
+        </div>
         <p class="row actions" style="margin-top:1rem">
           <button type="submit">
             <?= !empty($record['confirmed_at']) ? $h($t['btn_upload']) : $h($t['btn_confirm']) ?>
@@ -138,5 +143,6 @@ $cardForHtml = !empty($record)
     <?php endif; ?>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
+<?php if (!empty($record)) { require __DIR__ . '/_file_pick_script.php'; } ?>
 </body>
 </html>

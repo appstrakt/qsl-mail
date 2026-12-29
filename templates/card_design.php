@@ -169,20 +169,6 @@ foreach ($stations as $item) {
     <?php endif; ?>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
-  <script>
-    (function () {
-      document.querySelectorAll('.file-pick').forEach(function (pick) {
-        var input = pick.querySelector('.file-pick-input');
-        var name = pick.querySelector('.file-pick-name');
-        if (!input || !name) {
-          return;
-        }
-        input.addEventListener('change', function () {
-          var file = input.files && input.files[0];
-          name.textContent = file ? file.name : (name.getAttribute('data-empty') || '');
-        });
-      });
-    })();
-  </script>
+<?php require __DIR__ . '/_file_pick_script.php'; ?>
 </body>
 </html>
