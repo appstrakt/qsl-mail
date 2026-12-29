@@ -34,14 +34,22 @@ use_ssl = false
 
 [inbox]
 # Gegenkarten aus Antworten auf QSL-Mails übernehmen. Standardmäßig aus.
+# Sobald ein Administrator den Schalter auf der Seite /posteingang benutzt, gilt dessen Wahl.
 # Umgebungsvariablen: INBOX_ plus Schlüssel in Großbuchstaben, z. B. INBOX_ENABLED, INBOX_IMAP_PASSWORD.
 enabled = false
-# Adresse, an die Antworten gehen (Reply-To). Empfohlen ist ein eigenes Postfach nur dafür.
+# Adresse, an die Antworten gehen (Reply-To). Darf dieselbe wie [smtp] from_addr sein;
+# empfohlen ist ein eigenes Postfach, weil jede Mail im gelesenen Ordner verschoben wird.
 reply_addr = ""
 # true nur, wenn der Mailserver Adressen wie qsl+kennung@example.org an qsl@example.org zustellt.
 plus_addressing = false
 imap_host = ""
-# ssl (Port 993) oder starttls (Port 143).
+# Verschlüsselung der IMAP-Verbindung. Für entfernte Server ist TLS Pflicht.
+#   "ssl"      TLS ab dem Verbindungsaufbau (IMAPS), üblicher Port 993. Empfohlen.
+#   "starttls" Verbindung beginnt unverschlüsselt und wechselt vor der Anmeldung auf TLS,
+#              üblicher Port 143. Bietet der Server kein STARTTLS an, bricht qsl-mail ab.
+# Bei "starttls" auch imap_port auf 143 setzen.
+# Das Zertifikat und der Servername werden immer geprüft; das lässt sich nicht abschalten.
+# imap_host muss deshalb der Name sein, auf den das Zertifikat ausgestellt ist.
 imap_security = "ssl"
 imap_port = 993
 imap_username = ""
@@ -55,6 +63,10 @@ max_message_mb = 25
 max_per_run = 50
 # Optional JJJJ-MM-TT: ältere Mails im Ordner bleiben unberührt.
 since = ""
+# Nach wie vielen Tagen ab der Verarbeitung Mails endgültig gelöscht werden. 0 = nie.
+# Unverarbeitete Mails in folder werden nie gelöscht.
+processed_retention_days = 90
+review_retention_days = 0
 
 [auth]
 # Anmeldung für die Betreiberseiten (Umgebungsvariable: QSLMAIL_AUTH_MODE).

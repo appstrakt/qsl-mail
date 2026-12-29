@@ -46,7 +46,11 @@ final class Config
         public int $inboxMaxMessageMb = 25,
         public int $inboxMaxPerRun = 50,
         public string $inboxSince = '',
+        public int $inboxProcessedRetentionDays = 90,
+        public int $inboxReviewRetentionDays = 0,
     ) {
+        $this->inboxProcessedRetentionDays = max(0, min(3650, $this->inboxProcessedRetentionDays));
+        $this->inboxReviewRetentionDays = max(0, min(3650, $this->inboxReviewRetentionDays));
         $this->inboxReplyAddr = trim($this->inboxReplyAddr);
         $this->inboxHost = trim($this->inboxHost);
         $this->inboxSecurity = strtolower(trim($this->inboxSecurity));
@@ -170,10 +174,10 @@ final class Config
         return $this->smtpHost !== '' && $this->smtpFrom !== '';
     }
 
-    /** Only a complete, valid [inbox] section changes outgoing mail. */
-    public function inboxActive(): bool
+    /** Only a complete, valid [inbox] section allows receiving; Application::inboxActive() adds the admin switch. */
+    public function inboxConfigured(): bool
     {
-        return $this->inboxEnabled && $this->inboxProblem() === null;
+        return $this->inboxProblem() === null;
     }
 
     /** First problem of the [inbox] settings, without any configured value. */
@@ -257,7 +261,19 @@ final class Config
             inboxMaxMessageMb: (int) $inboxValue('max_message_mb', '25'),
             inboxMaxPerRun: (int) $inboxValue('max_per_run', '50'),
             inboxSince: $inboxValue('since'),
+            inboxProcessedRetentionDays: self::days($inboxValue('processed_retention_days', '90'), 90),
+            inboxReviewRetentionDays: self::days($inboxValue('review_retention_days', '0'), 0),
         );
+    }
+
+    /** A mistyped retention must not delete anything. */
+    private static function days(string $value, int $default): int
+    {
+        $value = trim($value);
+        if ($value === '') {
+            return $default;
+        }
+        return ctype_digit($value) ? (int) min((float) $value, 3650) : 0;
     }
 
     private static function env(string $name, string $default): string

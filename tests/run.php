@@ -5475,6 +5475,7 @@ $helpPages = [
     'Protokoll' => $cardGet('neu', '/protokoll', ['station_id' => '15']),
     'Konto' => $cardGet('neu', '/konto'),
     'Benutzer' => $cardGet('thomas', '/benutzer'),
+    'E-Mail-Empfang' => $cardGet('thomas', '/posteingang'),
     'Anmeldung' => $cardApp->handle('GET', '/anmelden'),
     'Vorschau' => $cardGet('neu', '/vorschau/501', ['station_id' => '15']),
     'Bestätigung' => $cardApp->handle('GET', '/bestaetigen/' . $blankToken),
@@ -6466,14 +6467,14 @@ $inUpload = static function (int $id) use ($inStore): string {
 [$oldMail, $oldRow] = $inSend(42);
 $oldMime = $mimeTestMailer->mime($oldMail);
 check(
-    !(new Config())->inboxActive() && !isset($oldMail['message_id'], $oldMail['reply_to']) && $oldRow['reply_key'] === null
+    !(new Config())->inboxConfigured() && !isset($oldMail['message_id'], $oldMail['reply_to']) && $oldRow['reply_key'] === null
     && !str_contains($oldMime, 'Reply-To') && !str_contains($oldMime, 'Message-ID') && !str_contains($oldMail['text'], 'Antwort auf diese E-Mail'),
     'Ohne aktiven Posteingang bleibt der Versand unverändert'
 );
 
 $inCfg = $inApp->config;
 $inCfg->inboxEnabled = true;
-check(!$inCfg->inboxActive(), 'Unvollständiger Abschnitt [inbox] schaltet die Funktion nicht ein');
+check(!$inApp->inboxActive(), 'Unvollständiger Abschnitt [inbox] schaltet die Funktion nicht ein');
 $inCfg->inboxReplyAddr = 'inbox@example.org';
 $inCfg->inboxHost = '127.0.0.1';
 $inCfg->inboxPort = $imapPort;
@@ -6482,7 +6483,7 @@ $inCfg->inboxUsername = 'inbox@example.org';
 $inCfg->inboxPassword = 'ge"heim\\1';
 $remoteCfg = clone $inCfg;
 $remoteCfg->inboxHost = 'imap.example.org';
-check($inCfg->inboxActive() && !$remoteCfg->inboxActive(), 'Unverschlüsseltes IMAP ist nur für lokale Server erlaubt');
+check($inApp->inboxActive() && !$remoteCfg->inboxConfigured(), 'Unverschlüsseltes IMAP ist nur für lokale Server erlaubt');
 
 $inStore->saveMailTemplate(0, 'Eigene', 'QSL {{rufzeichen}}', "Moin {{rufzeichen}}\n{{qsl_karte}}\n{{bestaetigungslink}}", true);
 $inMails = [];
@@ -6660,6 +6661,125 @@ check(
     && $runCode === 0 && str_contains($runOut, 'übernommen 1') && str_contains($runOut, 'Bestätigung offen 1') && !str_contains($inCliLog, 'heim'),
     'bin/posteingang.php liest die Umgebung, beachtet die Sperre und protokolliert ohne Zugangsdaten'
 );
+// Duplicate replies.
+$inApp->processInbox();
+$inStore->useAccount(Store::LEGACY_ACCOUNT_ID);
+$patchesBefore = count($inEnv->fake->patches);
+$logBefore = count($inStore->listEventLogs());
+$deliver('copy', (string) file_get_contents($imapDir . '/inline'));
+$deliver('resend', $replyMail($mimeMulti('mixed', [$mimeText('Nochmal'), $mimeFile('image/png', 'again.png', $card2)]), $irt(44)));
+$inStats = $inApp->processInbox();
+$inStore->useAccount(Store::LEGACY_ACCOUNT_ID);
+check(
+    $inStats['repeated'] === 1 && $inStats['ignored'] === 1 && $inUpload(44) === $card2
+    && count($inEnv->fake->patches) === $patchesBefore && count($inStore->listEventLogs()) === $logBefore
+    && array_slice($folderHas('QSL-Verarbeitet'), -2) === ['copy', 'resend'],
+    'Eine doppelt empfangene Antwort wird ignoriert, ohne erneute Bestätigung und ohne Überschreiben'
+);
+$inEnv->fake->failNextPatchError = 'Wavelog down';
+$deliver('first55', $replyMail($mimeMulti('mixed', [$mimeFile('image/jpeg', 'k.jpg', $card1)]), $irt(55)));
+$deliver('second55', $replyMail($mimeMulti('mixed', [$mimeFile('image/jpeg', 'k.jpg', $card1)]), $irt(55)));
+$inStats = $inApp->processInbox();
+$inStats2 = $inApp->processInbox();
+$confirms55 = array_filter($inEnv->fake->patches, static fn(array $p): bool => $p[0] === 55 && isset($p[1]['qsl_rcvd']));
+check($inStats['pending'] === 1 && $inStats['ignored'] === 1 && $inStats2['confirmed'] === 1 && count($confirms55) === 1, 'Auch ein Duplikat während einer offenen Bestätigung führt zu genau einer Bestätigung');
+
+// Admin switch and usage.
+$imapSet(static function (array &$s): void { $s['caps'] = 'MOVE UIDPLUS QUOTA'; $s['quota'] = '2048 8192'; });
+$inApp->auth = new Auth($inStore, Auth::MODE_LOCAL);
+$inStore->createUser('chefin', LocalUserDirectory::hashPassword('chefin-passwort-1'), AuthUser::ROLE_ADMIN, false);
+$inStore->createUser('helfer', LocalUserDirectory::hashPassword('helfer-passwort-1'), AuthUser::ROLE_OPERATOR, false);
+[, $chefCookie] = loginAs($inApp, 'chefin', 'chefin-passwort-1');
+[, $helferCookie] = loginAs($inApp, 'helfer', 'helfer-passwort-1');
+$chef = [Auth::SESSION_COOKIE => $chefCookie];
+$helfer = [Auth::SESSION_COOKIE => $helferCookie];
+$chefPage = $inApp->handle('GET', '/posteingang', [], [], [], null, $chef);
+$chefCsrf = csrfFrom($chefPage->body);
+$helferHome = $inApp->handle('GET', '/konto', [], [], [], null, $helfer);
+$helferGet = $inApp->handle('GET', '/posteingang', [], [], [], null, $helfer);
+$helferPost = $inApp->handle('POST', '/posteingang', [], ['enabled' => '0', 'csrf_token' => csrfFrom($helferHome->body)], [], null, $helfer);
+check(
+    $chefPage->status === 200 && str_contains($chefPage->body, '2,0 MB von 8,0 MB belegt (25 %)') && preg_match('/3\d,\d MB/', $chefPage->body) === 1
+    && str_contains($chefPage->body, 'Wird nach 90 Tagen gelöscht') && !str_contains($chefPage->body, 'heim')
+    && $helferGet->status === 403 && $helferPost->status === 403 && !str_contains($helferHome->body, '/posteingang') && $inApp->inboxActive(),
+    'Nur Administratoren sehen die Empfangsseite mit Postfachbelegung und dürfen schalten'
+);
+$offResp = $inApp->handle('POST', '/posteingang', [], ['enabled' => '0', 'csrf_token' => $chefCsrf], [], null, $chef);
+$deliver('paused', $replyMail($mimeText('wartet')));
+[$pausedCode, $pausedOut] = $inCli($inCliEnv);
+$pausedPreview = $inApp->handle('GET', '/vorlagen', [], [], [], null, $chef)->body;
+check(
+    $offResp->status === 303 && !$inApp->inboxActive() && $pausedCode === 0 && str_contains($pausedOut, 'ausgeschaltet')
+    && $folderHas('INBOX') === ['paused'] && !str_contains($pausedPreview, 'replying to this e-mail'),
+    'Ausgeschalteter Admin-Schalter stoppt den Hintergrundlauf und den Hinweis in Mails'
+);
+$inCfg->inboxEnabled = false;
+$inApp->handle('POST', '/posteingang', [], ['enabled' => '1', 'csrf_token' => $chefCsrf], [], null, $chef);
+[$resumedCode, $resumedOut] = $inCli(['INBOX_ENABLED' => '0'] + $inCliEnv);
+check($inApp->inboxActive() && $resumedCode === 0 && str_contains($resumedOut, 'zur Prüfung 1') && $folderHas('INBOX') === [], 'Eingeschalteter Admin-Schalter gilt vor [inbox] enabled');
+$imapSet(static function (array &$s): void { $s['caps'] = 'MOVE UIDPLUS'; });
+$noQuota = $inApp->handle('GET', '/posteingang', ['lang' => 'en'], [], [], null, $chef)->body;
+$inCfg->inboxPassword = 'falsch';
+$brokenPage = $inApp->handle('GET', '/posteingang', ['lang' => 'de'], [], [], null, $chef);
+$inCfg->inboxPassword = 'ge"heim\\1';
+check(
+    str_contains($noQuota, 'reports no storage quota') && preg_match('/3\d\.\d MB/', $noQuota) === 1 && str_contains($noQuota, 'Turn receipt off')
+    && $brokenPage->status === 200 && str_contains($brokenPage->body, 'ließ sich gerade nicht abfragen') && str_contains($brokenPage->body, 'inbox-toggle'),
+    'Ohne Kontingent zeigt die Seite gemessene Werte, bei Verbindungsfehler bleibt der Schalter nutzbar'
+);
+
+// Retention.
+$day = 86400;
+$t0 = time();
+$processedCount = count($folderHas('QSL-Verarbeitet'));
+$reviewCount = count($folderHas('QSL-Pruefen'));
+$early = $inApp->processInbox(120, $t0 + 89 * $day);
+$inCfg->inboxMaxPerRun = 1;
+$deliver('left1', $replyMail($mimeText('eins')));
+$deliver('left2', $replyMail($mimeText('zwei')));
+$late = $inApp->processInbox(120, $t0 + 91 * $day);
+check(
+    $early['deleted'] === 0 && $late['deleted'] === $processedCount && $folderHas('QSL-Verarbeitet') === []
+    && $folderHas('INBOX') === ['left2'] && count($folderHas('QSL-Pruefen')) === $reviewCount + 1
+    && str_contains($late['cleanup'][0] ?? '', "{$processedCount} Mails aus QSL-Verarbeitet gelöscht"),
+    'Alte verarbeitete Mails werden gelöscht und protokolliert, Eingang und Prüfordner bleiben unberührt'
+);
+$inCfg->inboxReviewRetentionDays = 30;
+$inCfg->inboxProcessedRetentionDays = 0;
+$first = $inApp->processInbox(120, $t0 + 200 * $day);
+$imapSet(static function (array &$s): void { $s['caps'] = 'MOVE'; });
+$noUidplus = $inApp->processInbox(120, $t0 + 231 * $day);
+$imapSet(static function (array &$s): void { $s['caps'] = 'MOVE UIDPLUS'; });
+$second = $inApp->processInbox(120, $t0 + 231 * $day);
+check(
+    $first['deleted'] === 0 && $noUidplus['deleted'] === 0 && str_contains($noUidplus['cleanup'][0] ?? '', 'UIDPLUS')
+    && $second['deleted'] === $reviewCount + 2 && $folderHas('QSL-Pruefen') === [],
+    'Der Prüfordner wird nur mit eigener Frist geleert'
+);
+$guard = new QslMail\ImapClient($inCfg);
+$guard->connect();
+$guard->select('INBOX');
+$guarded = false;
+try {
+    $guard->delete([1]);
+} catch (QslMail\ImapError) {
+    $guarded = true;
+}
+$guard->close();
+$inDb = new PDO('sqlite:' . $inStore->dataDir . '/qslmail.db');
+$deliver('old', $replyMail($mimeText('alt'), ['Auto-Submitted' => 'auto-replied']));
+$inCli($inCliEnv);
+$inDb->exec('UPDATE inbox_retention SET seen_at = seen_at - ' . (100 * $day));
+$inDb = null;
+[, $cleanOut] = $inCli($inCliEnv);
+check(
+    $guarded && str_contains($cleanOut, 'alte Mails gelöscht 1')
+    && str_contains((string) file_get_contents($inStore->dataDir . '/posteingang.log'), '1 Mails aus QSL-Verarbeitet gelöscht (älter als 90 Tage)'),
+    'Löschen im Eingangsordner ist gesperrt und Löschungen stehen in posteingang.log'
+);
+$exampleCfg = QslMail\Toml::parse((string) file_get_contents(QSLMAIL_ROOT . '/config.example.toml'))['inbox'];
+check($exampleCfg['processed_retention_days'] === 90 && $exampleCfg['review_retention_days'] === 0, 'Beispielkonfiguration nennt die Standardfristen');
+
 proc_terminate($imapProc);
 proc_close($imapProc);
 

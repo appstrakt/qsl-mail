@@ -54,9 +54,17 @@ while (true) {
         } elseif (preg_match('/^CREATE (".*")$/', $cmd, $m)) {
             $state['folders'][$unquote($m[1])] = [];
         } elseif ($verb === 'SUBSCRIBE') {
-        } elseif (preg_match('/^SELECT (".*")$/', $cmd, $m)) {
+        } elseif (preg_match('/^(?:SELECT|EXAMINE) (".*")$/', $cmd, $m)) {
             $selected = $unquote($m[1]);
-            $reply = isset($state['folders'][$selected]) ? '* ' . count($state['folders'][$selected]) . " EXISTS\r\n" . $ok : $no;
+            $reply = isset($state['folders'][$selected]) ? '* ' . count($state['folders'][$selected]) . " EXISTS\r\n* OK [UIDVALIDITY 7] ok\r\n" . $ok : $no;
+        } elseif ($verb === 'GETQUOTAROOT') {
+            $reply = "* QUOTAROOT INBOX \"User quota\"\r\n* QUOTA \"User quota\" (STORAGE " . $state['quota'] . ")\r\n" . $ok;
+        } elseif ($cmd === 'FETCH 1:* (RFC822.SIZE)') {
+            $reply = '';
+            foreach ($state['folders'][$selected] as $msg) {
+                $reply .= '* 1 FETCH (RFC822.SIZE ' . ($msg['size'] ?? filesize($dir . '/' . $msg['file'])) . ")\r\n";
+            }
+            $reply .= $ok;
         } elseif (str_starts_with($cmd, 'UID SEARCH')) {
             $reply = '* SEARCH ' . implode(' ', array_keys($state['folders'][$selected])) . "\r\n" . $ok;
         } elseif (preg_match('/^UID FETCH (\d+) \((.*)\)$/', $cmd, $m)) {
@@ -82,9 +90,11 @@ while (true) {
                     unset($state['folders'][$selected][$m[2]]);
                 }
             }
-        } elseif (preg_match('/^UID STORE (\d+) /', $cmd)) {
-        } elseif (preg_match('/^UID EXPUNGE (\d+)$/', $cmd, $m)) {
-            unset($state['folders'][$selected][$m[1]]);
+        } elseif (preg_match('/^UID STORE ([\d,]+) /', $cmd)) {
+        } elseif (preg_match('/^UID EXPUNGE ([\d,]+)$/', $cmd, $m)) {
+            foreach (explode(',', $m[1]) as $gone) {
+                unset($state['folders'][$selected][$gone]);
+            }
         } else {
             $reply = "{$tag} BAD unknown\r\n";
         }

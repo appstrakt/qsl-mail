@@ -115,6 +115,14 @@ final class Store
             )'
         );
         $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS inbox_retention (
+                folder TEXT NOT NULL,
+                uid INTEGER NOT NULL,
+                seen_at INTEGER NOT NULL,
+                PRIMARY KEY (folder, uid)
+            )'
+        );
+        $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS card_designs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 scope TEXT NOT NULL,
@@ -1499,6 +1507,42 @@ final class Store
             ? 'UPDATE inbox_messages SET confirm_pending = 0 WHERE id = ?'
             : 'UPDATE inbox_messages SET confirm_attempts = confirm_attempts + 1 WHERE id = ?';
         $this->pdo->prepare($sql)->execute([$id]);
+    }
+
+    /**
+     * Remembers when each message was first seen in a target folder and returns those older than $cutoff.
+     *
+     * @param list<int> $uids
+     * @return list<int>
+     */
+    public function expiredInboxUids(string $folder, array $uids, int $now, int $cutoff): array
+    {
+        return $this->transaction(function () use ($folder, $uids, $now, $cutoff): array {
+            $stmt = $this->pdo->prepare('SELECT uid, seen_at FROM inbox_retention WHERE folder = ?');
+            $stmt->execute([$folder]);
+            $known = array_map('intval', $stmt->fetchAll(\PDO::FETCH_KEY_PAIR));
+            $insert = $this->pdo->prepare('INSERT INTO inbox_retention (folder, uid, seen_at) VALUES (?, ?, ?)');
+            $expired = [];
+            foreach ($uids as $uid) {
+                if (!isset($known[$uid])) {
+                    $insert->execute([$folder, $uid, $now]);
+                } elseif ($known[$uid] < $cutoff) {
+                    $expired[] = $uid;
+                }
+                unset($known[$uid]);
+            }
+            $this->forgetInboxUids($folder, array_keys($known));
+            return $expired;
+        });
+    }
+
+    /** @param list<int> $uids */
+    public function forgetInboxUids(string $folder, array $uids): void
+    {
+        $stmt = $this->pdo->prepare('DELETE FROM inbox_retention WHERE folder = ? AND uid = ?');
+        foreach ($uids as $uid) {
+            $stmt->execute([$folder, $uid]);
+        }
     }
 
     /** Stores a card only while the send has none, so a parallel upload over the link is never replaced. */

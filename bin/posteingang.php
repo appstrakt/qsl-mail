@@ -29,8 +29,15 @@ foreach (array_slice($argv, 1) as $arg) {
 }
 
 $config = Config::load();
-if (!$config->inboxEnabled) {
-    fwrite(STDOUT, "Der Posteingang ist ausgeschaltet ([inbox] enabled).\n");
+$switchedOn = $config->inboxEnabled;
+if (is_file($config->dataDir . '/qslmail.db')) {
+    $stored = (new QslMail\Store($config->dataDir, $config->cardsDir))->getGlobalSetting(Application::SETTING_INBOX_ENABLED);
+    if ($stored !== null) {
+        $switchedOn = $stored === '1';
+    }
+}
+if (!$switchedOn) {
+    fwrite(STDOUT, "Der Posteingang ist ausgeschaltet (Admin-Seite /posteingang oder [inbox] enabled).\n");
     exit(0);
 }
 $problem = $config->inboxProblem();
@@ -72,16 +79,21 @@ $code = 0;
 try {
     $stats = (new Application($config))->processInbox($budget);
     $summary = sprintf(
-        'übernommen %d, zur Prüfung %d, ignoriert %d, schon bekannt %d, in Wavelog bestätigt %d, Bestätigung offen %d, %s, %.1f s',
+        'übernommen %d, zur Prüfung %d, ignoriert %d, schon bekannt %d, in Wavelog bestätigt %d, Bestätigung offen %d, alte Mails gelöscht %d, %s, %.1f s',
         $stats['accepted'],
         $stats['review'],
         $stats['ignored'],
         $stats['repeated'],
         $stats['confirmed'],
         $stats['pending'],
+        $stats['deleted'],
         $stats['incomplete'] ? 'Rest folgt im nächsten Lauf' : 'vollständig',
         microtime(true) - $started,
     );
+    foreach ($stats['cleanup'] as $line) {
+        $log($line);
+        fwrite(STDOUT, $line . "\n");
+    }
     $log($summary);
     fwrite(STDOUT, $summary . "\n");
 } catch (Throwable $exc) {

@@ -12,6 +12,7 @@ final class Application
     private const SETTING_RECEIVED_PER_PAGE = 'received_cards_per_page';
     private const SETTING_PROTOCOL_PER_PAGE = 'protocol_per_page';
     private const SETTING_SELECTED_TEMPLATE = 'selected_mail_template_id';
+    public const SETTING_INBOX_ENABLED = 'inbox_enabled';
     /** Choice key of the standard card generated from the Wavelog station profile. */
     public const STANDARD_DESIGN_KEY = 'station';
     public const ALLOWED_PAGE_SIZES = [10, 20, 50, 100];
@@ -234,6 +235,12 @@ final class Application
             }
             if ($method === 'POST' && $path === '/erhaltene-karten/aktion') {
                 return $this->receivedCardsBulkAction($post);
+            }
+            if ($method === 'GET' && $path === '/posteingang') {
+                return $this->inboxAdminPage($query);
+            }
+            if ($method === 'POST' && $path === '/posteingang') {
+                return $this->switchInbox($post);
             }
             if ($method === 'GET' && $path === '/protokoll') {
                 return $this->protocolPage($query);
@@ -1414,7 +1421,7 @@ final class Application
                 );
                 $recordToken = (string) $record['token'];
                 $confirmUrl = $this->confirmUrl($recordToken);
-                $reply = $this->config->inboxActive()
+                $reply = $this->inboxActive()
                     ? SmtpMailer::replyHeaders($this->config, $this->store->assignReplyKey($recordToken))
                     : null;
                 $message = SmtpMailer::build(
@@ -1669,19 +1676,99 @@ final class Application
         );
     }
 
-    /**
-     * One background run over the reply mailbox. Never answers a mail and never deletes one.
-     *
-     * @return array{accepted:int,review:int,ignored:int,repeated:int,confirmed:int,pending:int,incomplete:bool}
-     */
-    public function processInbox(float $budgetSeconds = 120.0): array
+    /** The admin switch wins over [inbox] enabled once it has been used. */
+    public function inboxSwitchedOn(): bool
     {
-        if (!$this->config->inboxActive()) {
+        $stored = $this->store->getGlobalSetting(self::SETTING_INBOX_ENABLED);
+        return $stored === null ? $this->config->inboxEnabled : $stored === '1';
+    }
+
+    public function inboxActive(): bool
+    {
+        return $this->config->inboxConfigured() && $this->inboxSwitchedOn();
+    }
+
+    private function inboxAdminPage(array $query): Response
+    {
+        if (!$this->isAdmin()) {
+            return $this->accessDenied(I18n::t('msg.admin_only'), 403);
+        }
+        $configured = $this->config->inboxConfigured();
+        $usage = null;
+        $usageFailed = false;
+        if ($configured) {
+            $imap = new ImapClient($this->config, 8);
+            try {
+                $imap->connect();
+                $usage = ['quota' => $imap->quota($this->config->inboxFolder), 'folders' => [], 'count' => 0, 'bytes' => 0];
+                foreach ($this->inboxFolders() as $role => [$folder, $days]) {
+                    $measured = $imap->folderUsage($folder);
+                    $usage['folders'][] = ['role' => $role, 'name' => $folder, 'days' => $days, 'usage' => $measured];
+                    $usage['count'] += $measured['count'] ?? 0;
+                    $usage['bytes'] += $measured['bytes'] ?? 0;
+                }
+            } catch (ImapError) {
+                $usage = null;
+                $usageFailed = true;
+            } finally {
+                $imap->close();
+            }
+        }
+        $state = (string) ($query['gespeichert'] ?? '');
+        return Response::html($this->render('inbox_admin', [
+            'station_id' => (int) ($query['station_id'] ?? 0),
+            'configured' => $configured,
+            'active' => $this->inboxActive(),
+            'reply_addr' => $this->config->inboxReplyAddr,
+            'folders' => $this->inboxFolders(),
+            'usage' => $usage,
+            'usage_failed' => $usageFailed,
+            'notice' => match ($state) {
+                '1' => I18n::t('inbox.saved_on'),
+                '0' => I18n::t('inbox.saved_off'),
+                default => null,
+            },
+        ]));
+    }
+
+    /** @return array<string, array{0:string,1:int}> */
+    private function inboxFolders(): array
+    {
+        return [
+            'inbox' => [$this->config->inboxFolder, 0],
+            'processed' => [$this->config->inboxProcessedFolder, $this->config->inboxProcessedRetentionDays],
+            'review' => [$this->config->inboxReviewFolder, $this->config->inboxReviewRetentionDays],
+        ];
+    }
+
+    private function switchInbox(array $post): Response
+    {
+        if (!$this->isAdmin()) {
+            return $this->accessDenied(I18n::t('msg.admin_only'), 403);
+        }
+        if (!$this->config->inboxConfigured()) {
+            return Response::redirect($this->localUrl('/posteingang'));
+        }
+        $value = ($post['enabled'] ?? '') === '1' ? '1' : '0';
+        $this->store->setGlobalSetting(self::SETTING_INBOX_ENABLED, $value);
+        $stationId = (int) ($post['station_id'] ?? 0);
+        return Response::redirect($this->localUrl('/posteingang?gespeichert=' . $value . ($stationId > 0 ? '&station_id=' . $stationId : '')));
+    }
+
+    /**
+     * One background run over the reply mailbox. Never answers a mail and deletes only expired mail
+     * from the target folders.
+     *
+     * @return array{accepted:int,review:int,ignored:int,repeated:int,confirmed:int,pending:int,deleted:int,incomplete:bool,cleanup:list<string>}
+     */
+    public function processInbox(float $budgetSeconds = 120.0, ?int $now = null): array
+    {
+        if (!$this->inboxActive()) {
             throw new \RuntimeException($this->config->inboxProblem() ?? 'Posteingang ist ausgeschaltet');
         }
         I18n::boot($this->config->language);
         $deadline = microtime(true) + $budgetSeconds;
-        $stats = ['accepted' => 0, 'review' => 0, 'ignored' => 0, 'repeated' => 0, 'confirmed' => 0, 'pending' => 0, 'incomplete' => false];
+        $stats = ['accepted' => 0, 'review' => 0, 'ignored' => 0, 'repeated' => 0, 'confirmed' => 0, 'pending' => 0, 'deleted' => 0, 'incomplete' => false, 'cleanup' => []];
         $failedAccounts = [];
         foreach ($this->store->pendingInboxConfirmations() as $pending) {
             if (microtime(true) > $deadline) {
@@ -1728,11 +1815,43 @@ final class Application
                 }
                 $imap->move($uid, $target === 'processed' ? $this->config->inboxProcessedFolder : $this->config->inboxReviewFolder);
             }
+            $this->cleanUpInbox($imap, $now ?? time(), $stats);
         } finally {
             $imap->close();
             $this->deactivateAccount();
         }
         return $stats;
+    }
+
+    private function cleanUpInbox(ImapClient $imap, int $now, array &$stats): void
+    {
+        foreach ($this->inboxFolders() as $role => [$folder, $days]) {
+            if ($role === 'inbox' || $days <= 0) {
+                continue;
+            }
+            try {
+                if (!$imap->canDelete()) {
+                    $stats['cleanup'][] = "Aufräumen in {$folder} übersprungen: Server kann kein UIDPLUS";
+                    continue;
+                }
+                $validity = $imap->select($folder)['validity'];
+                if ($validity === '') {
+                    $stats['cleanup'][] = "Aufräumen in {$folder} übersprungen: Server meldet keine UIDVALIDITY";
+                    continue;
+                }
+                $scope = hash('sha256', implode("\n", [$this->config->inboxHost, $this->config->inboxUsername, $folder, $validity]));
+                $expired = $this->store->expiredInboxUids($scope, $imap->search(), $now, $now - $days * 86400);
+                foreach (array_chunk($expired, 100) as $chunk) {
+                    $imap->delete($chunk);
+                    $this->store->forgetInboxUids($scope, $chunk);
+                    $stats['deleted'] += count($chunk);
+                    $stats['cleanup'][] = count($chunk) . " Mails aus {$folder} gelöscht (älter als {$days} Tage)";
+                }
+            } catch (ImapError $exc) {
+                $stats['cleanup'][] = "Aufräumen in {$folder} fehlgeschlagen: " . $exc->getMessage();
+                return;
+            }
+        }
     }
 
     /** @return array{0:string,1:string,2:?array{0:int,1:string,2:int}} */
@@ -1922,7 +2041,7 @@ final class Application
             'station_id' => $stationId,
             'event_filter' => $eventFilter,
             'counts' => $counts,
-            'show_mail_review' => $this->config->inboxActive() || $counts[Store::EVENT_MAIL_REVIEW] > 0 || $eventFilter === Store::EVENT_MAIL_REVIEW,
+            'show_mail_review' => $this->inboxActive() || $counts[Store::EVENT_MAIL_REVIEW] > 0 || $eventFilter === Store::EVENT_MAIL_REVIEW,
             'entries' => $entries,
             'page' => $page,
             'per_page' => $perPage,
@@ -2942,6 +3061,7 @@ final class Application
         $context['assetVersion'] = self::assetVersion();
         $context['faviconVersion'] = self::faviconVersion();
         $context['authUser'] = $this->session?->user;
+        $context['inboxNav'] = $this->isAdmin() && ($name === 'inbox_admin' || $this->auth !== null || $this->config->inboxHost !== '');
         $context['csrfField'] = $this->session !== null
             ? '<input type="hidden" name="csrf_token" value="' . htmlspecialchars($this->session->csrfToken, ENT_QUOTES, 'UTF-8') . '">'
             : '';
@@ -3378,7 +3498,7 @@ final class Application
         $stationCall = $sampleVariables['{{station}}'] !== '' ? $sampleVariables['{{station}}'] : 'DO4XY';
         $sampleAttachment = Store::cardFileName($stationCall, (string) $sampleVariables['{{rufzeichen}}'], null, '3f9a1c0b7d2e4a61');
         $previewCardUrl = $this->localUrl('/design/' . max(0, $effectiveStationId));
-        $replyHint = $this->config->inboxActive() ? MailTemplates::REPLY_HINT : '';
+        $replyHint = $this->inboxActive() ? MailTemplates::REPLY_HINT : '';
         $renderedPreview = MailTemplates::render($editing, $sampleVariables, $sampleAttachment, $previewCardUrl, $replyHint);
 
         return Response::html($this->render('mail_templates', [

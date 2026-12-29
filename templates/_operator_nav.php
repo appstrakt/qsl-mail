@@ -41,6 +41,13 @@ if ($navUser !== null && $navUser->isAdmin()) {
         'icon' => '<path d="M5.5 2a2.75 2.75 0 1 1 0 5.5 2.75 2.75 0 0 1 0-5.5M0 13.5c0-2.5 2.45-4.5 5.5-4.5s5.5 2 5.5 4.5V14H0zM11.25 3.5a2.25 2.25 0 1 1 0 4.5 2.25 2.25 0 0 1 0-4.5M12 9.1c2.3.3 4 1.95 4 3.9v1h-3.75v-.5c0-1.75-.85-3.3-2.2-4.35q.95-.15 1.95-.05"/>',
     ];
 }
+if (!empty($inboxNav)) {
+    $navItems['inbox'] = [
+        'label' => $tr('nav.inbox'),
+        'path' => '/posteingang',
+        'icon' => '<path d="M7.25 1h1.5v6.2l2.2-2.2 1.05 1.05L8 10.06 4 6.05 5.05 5l2.2 2.2zM1 9h4l1 2.5h4L11 9h4v6H1zm1.5 1.5v3h11v-3h-1.55L11 12.5H5l-.95-2z"/>',
+    ];
+}
 if ($navUser !== null) {
     $navItems['account'] = [
         'label' => $tr('nav.account'),

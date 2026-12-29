@@ -72,7 +72,9 @@ Ein Hintergrundlauf liest das Antwortpostfach regelmäßig. Er ordnet eine Antwo
 
 Die gefundene Karte wird wie ein Upload gespeichert und das QSO in Wavelog bestätigt. Ist Wavelog gerade nicht erreichbar, holt ein späterer Lauf die Bestätigung nach. Enthält die Mail mehrere Bilder, wird das größte übernommen und das im Protokoll vermerkt. Die eigene Karte im Zitat, kleine Logos, automatische Antworten und Unzustellbarkeitsmeldungen werden ignoriert.
 
-Eine schon vorhandene Gegenkarte wird per E-Mail nicht ersetzt. Solche Mails, Antworten ohne Karte, nicht unterstützte Formate und unklare Zuordnungen verschiebt qsl-mail in einen Prüfordner im Postfach. Ist das Konto bekannt, steht der Grund im Protokoll unter „E-Mail zur Prüfung“. Verarbeitete Mails kommen in einen eigenen Ordner. Es wird nichts gelöscht und niemand bekommt eine automatische Antwort.
+Eine schon vorhandene Gegenkarte wird per E-Mail nicht ersetzt. Solche Mails, Antworten ohne Karte, nicht unterstützte Formate und unklare Zuordnungen verschiebt qsl-mail in einen Prüfordner im Postfach. Ist das Konto bekannt, steht der Grund im Protokoll unter „E-Mail zur Prüfung“. Verarbeitete Mails kommen in einen eigenen Ordner. Niemand bekommt eine automatische Antwort.
+
+Administratoren schalten den Empfang auf der Seite E-Mail-Empfang ein und aus und sehen dort, wie voll das Postfach ist. Verarbeitete Mails werden standardmäßig 90 Tage nach der Verarbeitung gelöscht. Mails im Prüfordner bleiben erhalten, solange dafür keine eigene Frist eingestellt ist, und unverarbeitete Mails werden nie gelöscht. Kommt dieselbe Karte ein zweites Mal, wird sie ignoriert.
 
 Eingerichtet wird das im Abschnitt `[inbox]` der `config.toml`. Den Lauf startet `php bin/posteingang.php`, etwa alle 10 Minuten als geplante Aufgabe. Einzelheiten stehen in der README.
 

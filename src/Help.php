@@ -22,6 +22,7 @@ final class Help
             'protocol',
             'account',
             'users',
+            'inbox',
             'login',
             'preview',
             'confirm',

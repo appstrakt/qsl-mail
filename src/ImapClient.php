@@ -19,6 +19,8 @@ final class ImapClient
     /** @var list<string> */
     private array $capabilities = [];
     private int $literalLimit = 1024 * 1024;
+    private string $selected = '';
+    private bool $readOnly = true;
 
     public function __construct(private Config $config, private int $timeout = 30)
     {
@@ -78,18 +80,90 @@ final class ImapClient
         $this->fp = null;
     }
 
-    public function select(string $folder): void
+    /** @return array{exists:int,validity:string} */
+    public function select(string $folder, bool $readOnly = false): array
     {
-        $this->command('SELECT ' . $this->quote(self::encodeFolder($folder)), 'Öffnen des Posteingangsordners');
+        $this->selected = $folder;
+        $this->readOnly = $readOnly;
+        $info = ['exists' => 0, 'validity' => ''];
+        foreach ($this->command(($readOnly ? 'EXAMINE ' : 'SELECT ') . $this->quote(self::encodeFolder($folder)), 'Öffnen des IMAP-Ordners') as $response) {
+            if (preg_match('/^\* (\d+) EXISTS/i', $response['text'], $match) === 1) {
+                $info['exists'] = (int) $match[1];
+            }
+            if (preg_match('/\[UIDVALIDITY (\d+)\]/i', $response['text'], $match) === 1) {
+                $info['validity'] = $match[1];
+            }
+        }
+        return $info;
+    }
+
+    /** @return array{count:int,bytes:int}|null null when the folder does not exist yet */
+    public function folderUsage(string $folder): ?array
+    {
+        if (!$this->folderExists($folder)) {
+            return null;
+        }
+        $count = $this->select($folder, true)['exists'];
+        $bytes = 0;
+        if ($count > 0) {
+            foreach ($this->command('FETCH 1:* (RFC822.SIZE)', 'Abfrage der Ordnergröße') as $response) {
+                if (preg_match('/RFC822\.SIZE (\d+)/i', $response['text'], $match) === 1) {
+                    $bytes += (int) $match[1];
+                }
+            }
+        }
+        return ['count' => $count, 'bytes' => $bytes];
+    }
+
+    /** @return array{used:int,limit:int}|null storage quota in bytes, null when the server reports none */
+    public function quota(string $folder): ?array
+    {
+        if (!$this->can('QUOTA') && array_filter($this->capabilities, static fn(string $c): bool => str_starts_with($c, 'QUOTA=')) === []) {
+            return null;
+        }
+        foreach ($this->command('GETQUOTAROOT ' . $this->quote(self::encodeFolder($folder)), 'Abfrage des Kontingents', true) as $response) {
+            if (preg_match('/^\* QUOTA .*\bSTORAGE (\d+) (\d+)/i', $response['text'], $match) === 1 && (int) $match[2] > 0) {
+                return ['used' => (int) $match[1] * 1024, 'limit' => (int) $match[2] * 1024];
+            }
+        }
+        return null;
+    }
+
+    public function canDelete(): bool
+    {
+        return $this->can('UIDPLUS');
+    }
+
+    /** Permanently removes single messages of the selected target folder. @param list<int> $uids */
+    public function delete(array $uids): void
+    {
+        $allowed = [strtolower($this->config->inboxProcessedFolder), strtolower($this->config->inboxReviewFolder)];
+        $current = strtolower($this->selected);
+        if ($this->readOnly || !$this->canDelete() || $current === strtolower($this->config->inboxFolder) || !in_array($current, $allowed, true)) {
+            throw new ImapError('Löschen in diesem IMAP-Ordner ist nicht erlaubt');
+        }
+        foreach (array_chunk($uids, 100) as $chunk) {
+            $set = implode(',', array_map('intval', $chunk));
+            $this->command("UID STORE {$set} +FLAGS.SILENT (\\Deleted)", 'Löschen alter Mails');
+            $this->command("UID EXPUNGE {$set}", 'Löschen alter Mails');
+        }
+    }
+
+    private function folderExists(string $folder): bool
+    {
+        foreach ($this->command('LIST "" ' . $this->quote(self::encodeFolder($folder)), 'Suche nach Ordner') as $response) {
+            if (stripos($response['text'], '* LIST ') === 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public function ensureFolder(string $folder): void
     {
         $quoted = $this->quote(self::encodeFolder($folder));
-        foreach ($this->command('LIST "" ' . $quoted, 'Suche nach Ordner') as $response) {
-            if (stripos($response['text'], '* LIST ') === 0) {
-                return;
-            }
+        if ($this->folderExists($folder)) {
+            return;
         }
         $this->command('CREATE ' . $quoted, 'Anlegen eines Zielordners');
         $this->command('SUBSCRIBE ' . $quoted, 'Abonnieren eines Zielordners', true);
