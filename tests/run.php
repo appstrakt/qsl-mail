@@ -5936,5 +5936,43 @@ check(
     'Konto löschen entfernt eigene Dateien erst nach Bestätigung; der letzte Administrator bleibt, ein weiterer Admin kann sich löschen'
 );
 
+$cookieApp = (new Harness(sampleQso()))->app;
+$cookieFirst = $cookieApp->handle('GET', '/');
+$cookieLang = $cookieApp->handle('GET', '/', ['lang' => 'en']);
+$cookieAllow = $cookieApp->handle('POST', '/cookies', [], ['wahl' => 'alle', 'weiter' => '/']);
+$cookieAfter = $cookieApp->handle('GET', '/', ['lang' => 'en'], [], [], null, [\QslMail\I18n::CONSENT_COOKIE => 'alle']);
+$cookieNecessary = $cookieApp->handle('POST', '/cookies', [], ['wahl' => 'notwendig', 'weiter' => '/']);
+$cookieInfo = $cookieApp->handle('GET', '/cookies');
+$cookieInfoEn = $cookieApp->handle('GET', '/cookies', ['lang' => 'en'], [], [], null, [\QslMail\I18n::CONSENT_COOKIE => 'alle']);
+$cookieLoginApp = (new Harness(sampleQso()))->app;
+$cookieLoginApp->auth = new Auth($cookieLoginApp->store, Auth::MODE_LOCAL);
+$cookieLogin = $cookieLoginApp->handle('GET', '/anmelden');
+check(
+    $cookieFirst->status === 200
+    && str_contains($cookieFirst->body, 'Cookies auf dieser Seite')
+    && str_contains($cookieFirst->body, 'qslmail_session')
+    && str_contains($cookieFirst->body, 'qslmail_login_csrf')
+    && str_contains($cookieFirst->body, 'href="/cookies"')
+    && setCookieHeader($cookieFirst, \QslMail\I18n::COOKIE) === null
+    && $cookieLang->status === 200
+    && str_contains($cookieLang->body, 'Cookies on this site')
+    && setCookieHeader($cookieLang, \QslMail\I18n::COOKIE) === null
+    && ($cookieAllow->headers['Location'] ?? '') === '/'
+    && str_contains((string) setCookieHeader($cookieAllow, \QslMail\I18n::CONSENT_COOKIE), 'qslmail_consent=alle')
+    && str_contains((string) setCookieHeader($cookieAllow, \QslMail\I18n::COOKIE), 'qslmail_lang=de')
+    && setCookieHeader($cookieAfter, \QslMail\I18n::COOKIE) !== null
+    && str_contains((string) setCookieHeader($cookieNecessary, \QslMail\I18n::COOKIE), 'Max-Age=0')
+    && $cookieInfo->status === 200
+    && str_contains($cookieInfo->body, 'qslmail_session')
+    && str_contains($cookieInfo->body, 'qslmail_login_csrf')
+    && str_contains($cookieInfo->body, 'qslmail_lang')
+    && str_contains($cookieInfoEn->body, 'Necessary cookies only')
+    && $cookieLogin->status === 200
+    && str_contains($cookieLogin->body, 'Cookies auf dieser Seite')
+    && setCookieHeader($cookieLogin, Auth::LOGIN_CSRF_COOKIE) !== null
+    && setCookieHeader($cookieLogin, \QslMail\I18n::COOKIE) === null,
+    'Cookie-Hinweis erscheint beim ersten Besuch, Sprach-Cookie erst nach Zustimmung, Anmelde-Cookie ohne Frage'
+);
+
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

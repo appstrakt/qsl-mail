@@ -10,6 +10,9 @@ namespace QslMail;
 final class I18n
 {
     public const COOKIE = 'qslmail_lang';
+    public const CONSENT_COOKIE = 'qslmail_consent';
+    public const CONSENT_ALL = 'alle';
+    public const CONSENT_NECESSARY = 'notwendig';
     public const FALLBACK = 'de';
 
     private static string $language = self::FALLBACK;
@@ -120,6 +123,24 @@ final class I18n
         return self::COOKIE . '=' . rawurlencode($code)
             . '; Path=' . ($path !== '' ? $path : '/')
             . '; Max-Age=31536000; SameSite=Lax';
+    }
+
+    public static function consentHeader(string $choice, string $path): string
+    {
+        return self::CONSENT_COOKIE . '=' . rawurlencode($choice)
+            . '; Path=' . ($path !== '' ? $path : '/')
+            . '; Max-Age=31536000; SameSite=Lax';
+    }
+
+    public static function forgetLanguageHeader(string $path): string
+    {
+        return self::COOKIE . '=; Path=' . ($path !== '' ? $path : '/')
+            . '; Max-Age=0; SameSite=Lax';
+    }
+
+    public static function consentChoice(?string $cookie): ?string
+    {
+        return in_array($cookie, [self::CONSENT_ALL, self::CONSENT_NECESSARY], true) ? $cookie : null;
     }
 
     /** @return list<string> */

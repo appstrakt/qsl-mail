@@ -50,6 +50,8 @@ final class Application
     private ?TokenVault $vault = null;
     private bool $languageExplicit = false;
     private string $languageCode = I18n::FALLBACK;
+    private ?string $cookieConsent = null;
+    private string $consentReturn = '/';
 
     public function __construct(
         public Config $config,
@@ -114,12 +116,17 @@ final class Application
         $path = self::normalizePath($path);
         $this->session = null;
         $this->prepareLanguage($path, $query, $acceptLanguage, $cookies);
+        $this->cookieConsent = I18n::consentChoice(isset($cookies[I18n::CONSENT_COOKIE]) && is_string($cookies[I18n::CONSENT_COOKIE]) ? $cookies[I18n::CONSENT_COOKIE] : null);
+        $this->consentReturn = $path;
         if ($this->auth === null) {
             $this->activateAccount(Store::LEGACY_ACCOUNT_ID, true);
             return $this->finishLanguage($this->route($method, $path, $query, $post, $files, $acceptLanguage), $path);
         }
         $this->deactivateAccount();
         if (self::isPublicRoute($method, $path)) {
+            if ($path === '/cookies') {
+                $this->activateAccount(Store::GLOBAL_ACCOUNT_ID);
+            }
             return $this->finishLanguage($this->route($method, $path, $query, $post, $files, $acceptLanguage), $path);
         }
         $response = $this->authGate($method, $path, $query, $post, $cookies)
@@ -138,6 +145,9 @@ final class Application
                 return false;
             }
             return $method === 'GET' || ($method === 'POST' && !isset($match[2]));
+        }
+        if ($path === '/cookies') {
+            return $method === 'GET' || $method === 'POST';
         }
         if ($method !== 'GET') {
             return false;
@@ -223,6 +233,12 @@ final class Application
             }
             if ($method === 'GET' && $path === '/handbuch') {
                 return $this->handbookPage($query);
+            }
+            if ($path === '/cookies' && $method === 'GET') {
+                return $this->cookiesPage($query);
+            }
+            if ($path === '/cookies' && $method === 'POST') {
+                return $this->saveCookieChoice($post);
             }
             if ($method === 'POST' && $path === '/senden') {
                 return $this->sendCards($post);
@@ -319,8 +335,33 @@ final class Application
 
     private function finishLanguage(Response $response, string $path): Response
     {
-        if ($this->languageExplicit && !self::isConfirmPath($path)) {
+        if ($this->languageExplicit && $this->cookieConsent === I18n::CONSENT_ALL && !self::isConfirmPath($path)) {
             $response->withCookie(I18n::cookieHeader($this->languageCode, $this->cookiePath()));
+        }
+        return $response;
+    }
+
+    private function cookiesPage(array $query): Response
+    {
+        return Response::html($this->render('cookies', [
+            'station_id' => (int) ($query['station_id'] ?? 0),
+        ]));
+    }
+
+    private function saveCookieChoice(array $post): Response
+    {
+        $choice = (string) ($post['wahl'] ?? '');
+        if (I18n::consentChoice($choice) === null) {
+            return Response::redirect($this->basePath . '/cookies');
+        }
+        $this->cookieConsent = $choice;
+        $target = self::safeReturnPath((string) ($post['weiter'] ?? '/cookies'));
+        $response = Response::redirect($this->basePath . $target)
+            ->withCookie(I18n::consentHeader($choice, $this->cookiePath()));
+        if ($choice === I18n::CONSENT_ALL) {
+            $response->withCookie(I18n::cookieHeader($this->languageCode, $this->cookiePath()));
+        } else {
+            $response->withCookie(I18n::forgetLanguageHeader($this->cookiePath()));
         }
         return $response;
     }
@@ -2532,6 +2573,8 @@ final class Application
         $context['uiLanguages'] = I18n::languages();
         $context['uiLanguage'] = I18n::language();
         $context['tr'] = static fn(string $key, mixed ...$args): string => I18n::t($key, ...$args);
+        $context['cookieAsk'] = $this->cookieConsent === null;
+        $context['cookieReturn'] = self::safeReturnPath($this->consentReturn);
         extract($context, EXTR_SKIP);
         ob_start();
         require QSLMAIL_ROOT . '/templates/' . $name . '.php';
