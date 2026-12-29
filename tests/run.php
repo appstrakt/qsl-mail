@@ -2690,7 +2690,7 @@ $extractTopNav = static function (string $html): array {
     preg_match_all('/<a\b(?![^>]*\bhreflang=)[^>]*>(.*?)<\/a>/s', $navMatch[1], $linkMatches);
     return array_map(static fn(string $label): string => trim(strip_tags($label)), $linkMatches[1] ?? []);
 };
-$expectedNavOrder = ['Übersicht', 'Erhaltene Karten', 'E-Mail-Vorlagen', 'Kartendesign', 'Protokoll', 'Handbuch'];
+$expectedNavOrder = ['Übersicht', 'Erhaltene Karten', 'QSL-Anfragen', 'E-Mail-Vorlagen', 'Kartendesign', 'Protokoll', 'Handbuch'];
 $protocolNavPage = $pageReloadedApp->handle('GET', '/protokoll', ['station_id' => '1']);
 check(
     $protocolNavPage->status === 200
@@ -2700,7 +2700,7 @@ check(
     && $extractTopNav($templatesNavPage->body) === $expectedNavOrder
     && $extractTopNav($designPage->body) === $expectedNavOrder
     && $extractTopNav($protocolNavPage->body) === $expectedNavOrder,
-    'Top-Navigation zeigt auf den Betreiberseiten die Reihenfolge Übersicht, Erhaltene Karten, E-Mail-Vorlagen, Kartendesign, Protokoll, Handbuch'
+    'Top-Navigation zeigt auf den Betreiberseiten die Reihenfolge Übersicht, Erhaltene Karten, QSL-Anfragen, E-Mail-Vorlagen, Kartendesign, Protokoll, Handbuch'
 );
 
 $navDropdownState = static function (string $html): ?array {
@@ -2743,6 +2743,7 @@ $navPagesByLabel = [
 $expectedNavHrefs = [
     '/?station_id=1',
     '/erhaltene-karten?station_id=1',
+    '/anfragen?station_id=1',
     '/vorlagen?station_id=1',
     '/kartendesign?station_id=1',
     '/protokoll?station_id=1',
@@ -2756,7 +2757,7 @@ foreach ($navPagesByLabel as $navLabel => $navPage) {
         || $state['current'] !== $navLabel
         || $state['active'] !== [$navLabel]
         || $state['hrefs'] !== $expectedNavHrefs
-        || $state['dividers'] !== 5
+        || $state['dividers'] !== 6
         || $state['aria_current'] !== 1
         || !str_contains($navPage->body, "querySelectorAll('details[data-nav-menu]')")
     ) {
@@ -2782,7 +2783,7 @@ check(
 check(
     str_contains($navIconCss, 'width: 0.78rem;')
     && str_contains($navIconCss, 'height: 0.78rem;')
-    && substr_count($opStill50->body, '<svg class="nav-icon" width="12" height="12" viewBox="0 0 16 16"') === 6,
+    && substr_count($opStill50->body, '<svg class="nav-icon" width="12" height="12" viewBox="0 0 16 16"') === 7,
     'Menü-Icons sind wie im Wavelog-Header etwa 12,5 px groß, auch ohne Stylesheet höchstens 12 px'
 );
 check(
@@ -3011,6 +3012,7 @@ check(
 $subRootNavPages = [
     'Übersicht' => '/qsl-mail/',
     'Erhaltene Karten' => '/qsl-mail/erhaltene-karten',
+    'QSL-Anfragen' => '/qsl-mail/anfragen',
     'E-Mail-Vorlagen' => '/qsl-mail/vorlagen',
     'Kartendesign' => '/qsl-mail/kartendesign',
     'Protokoll' => '/qsl-mail/protokoll',
@@ -3036,7 +3038,7 @@ check(
     $subRootNavOk
     && $subRootOverviewNav !== null
     && preg_match('#^/qsl-mail/(\?station_id=\d+)?$#', $subRootOverviewNav['hrefs'][0] ?? '') === 1
-    && preg_match('#^/qsl-mail/protokoll(\?station_id=\d+)?$#', $subRootOverviewNav['hrefs'][4] ?? '') === 1,
+    && preg_match('#^/qsl-mail/protokoll(\?station_id=\d+)?$#', $subRootOverviewNav['hrefs'][5] ?? '') === 1,
     'Dropdown-Links der Hauptnavigation zeigen unter /qsl-mail/ auf die Unterpfade'
 );
 
@@ -3474,6 +3476,7 @@ $protectedPosts = [
     '/kartendesigner/speichern', '/kartendesigner/zuruecksetzen', '/kartendesigner/logo',
     '/vorlagen/speichern', '/vorlagen/loeschen', '/erhaltene-karten/aktion',
     '/erhaltene-karten/status', '/bestaetigen/vorschau', '/abmelden', '/benutzer/anlegen', '/konto/passwort', '/konto/qth',
+    '/anfragen/automatik', '/anfragen/system', '/anfragen/senden', '/anfragen/ablehnen',
 ];
 $openPosts = [];
 foreach ($protectedPosts as $protectedPath) {
@@ -7251,6 +7254,186 @@ check(
     && ($dcAs()->defaultDesign(1)['available'] ?? null) === false,
     'Entfernt ein Admin die Standardkarte, folgt die Voreinstellung der erhaltenen Kopie dieser Station'
 );
+
+// --- QSL-Anfragen über /request ---
+$rqEnv = new Harness(sampleQso());
+$rqApp = $rqEnv->app;
+$rqStore = $rqApp->store;
+$rqApp->auth = new Auth($rqStore, Auth::MODE_WAVELOG, null, new WavelogUserDirectory($rqStore, $rqEnv->fake));
+$rqUsers = [];
+foreach (['admin' => ['DO4XY', 1, 'DO4XY'], 'user' => ['DL5NEU', 91, 'DL5NEU']] as $rqName => [$rqCall, $rqRef]) {
+    $rqTok = 'wl2_' . bin2hex(random_bytes(20));
+    $rqEnv->fake->tokenOwners[$rqTok] = ['owner' => $rqCall, 'user_id' => $rqRef];
+    $rqFake = $rqEnv->tokenFakes[$rqTok] = new FakeWavelog(qsos: [sampleQso()]);
+    $rqFake->stations[0]['callsign'] = $rqCall;
+    $rqFake->stations[] = ['id' => 2, 'callsign' => 'DL0CLB', 'active' => false] + $rqFake->stations[0];
+    if ($rqName === 'admin') {
+        array_pop($rqFake->stations);
+    }
+    foreach ([43 => [1, '2026-06-02 23:55:00'], 44 => [1, '2026-06-05 10:00:00'], 45 => [2, '2026-06-06 10:00:00'], 46 => [1, '2026-06-07 10:00:00'], 47 => [1, '2026-06-08 10:00:00']] as $rqId => [$rqSt, $rqAt]) {
+        $rqFake->qsos[$rqId] = ['id' => $rqId, 'station_id' => $rqSt, 'qso_date' => $rqAt] + sampleQso();
+    }
+    [, $rqCookie] = loginAs($rqApp, $rqCall, $rqTok);
+    $rqCookies = [Auth::SESSION_COOKIE => $rqCookie];
+    wlSetPassword($rqApp, $rqCookies, 'anfrage-passwort-1');
+    $rqUsers[$rqName] = ['c' => $rqCookies, 'fake' => $rqFake, 'id' => (int) $rqStore->accountIdForIdentity('wavelog', (string) $rqRef),
+        'csrf' => csrfFrom($rqApp->handle('GET', '/anfragen', [], [], [], null, $rqCookies)->body)];
+}
+$rqIp = 0;
+$rqForm = ['call' => 'dl1abc', 'target' => 'DL5NEU', 'date' => '2026-06-01', 'time' => '14:15', 'freq' => '14,21', 'mode' => 'ssb', 'rst' => '57', 'email' => 'gast@example.org'];
+$rqAsk = static function (array $over = [], ?string $ip = null) use ($rqApp, $rqForm, &$rqIp): Response {
+    $rqApp->clientIp = $ip ?? '192.0.2.' . ++$rqIp;
+    return $rqApp->handle('POST', '/request', ['lang' => 'de'], $over + $rqForm);
+};
+$rqPath = static fn(Response $r): string => (string) parse_url($r->headers['Location'] ?? '', PHP_URL_PATH);
+$rqGet = static fn(string $path, string $lang = 'de'): Response => $rqApp->handle('GET', $path, ['lang' => $lang]);
+$rqSend = static fn(string $path, ?string $img = null): Response => $rqApp->handle('POST', $path, ['lang' => 'de'], [], $img === null ? [] : ['card' => uploadFile($img, 'meine.png')]);
+$rqOp = static fn(string $who, string $path): Response => $rqApp->handle('GET', $path, [], [], [], null, $rqUsers[$who]['c']);
+$rqAct = static fn(string $who, string $action, array $post = []): Response => $rqApp->handle('POST', '/anfragen/' . $action, [], $post + ['csrf_token' => $rqUsers[$who]['csrf']], [], null, $rqUsers[$who]['c']);
+$rqAs = static function (string $who = 'user') use ($rqStore, $rqUsers): Store { $rqStore->useAccount($rqUsers[$who]['id']); return $rqStore; };
+$rqDb = new PDO('sqlite:' . $rqStore->dataDir . '/qslmail.db');
+$rqReset = static fn() => $rqDb->exec('DELETE FROM request_limits');
+$rqU = $rqUsers['user']['fake'];
+
+$rqLangOk = true;
+$rqKeys = array_keys(QslMail\RequestI18n::messages('en'));
+foreach (array_keys(QslMail\ConfirmI18n::LANGUAGES) as $rqL) {
+    $rqM = QslMail\RequestI18n::messages($rqL);
+    $rqBody = $rqGet('/request', $rqL)->body;
+    $rqLangOk = $rqLangOk && array_keys($rqM) === $rqKeys && ($rqL === 'en' || $rqM['intro'] !== QslMail\RequestI18n::messages('en')['intro'])
+        && str_contains($rqBody, htmlspecialchars($rqM['check'], ENT_QUOTES)) && substr_count($rqBody, 'hreflang=') === count(QslMail\ConfirmI18n::LANGUAGES)
+        && str_contains($rqM['sent'], '%s') && str_contains($rqM['queued'], '%s') && str_contains($rqM['invalid'], '%s');
+}
+check($rqLangOk && str_contains($rqApp->handle('GET', '/request', [], [], [], 'fr-FR')->body, 'Vérifier le QSO'), '/request ist ohne Anmeldung in allen Sprachen von /bestaetigen erreichbar');
+
+$rqCallsBefore = $rqU->stationCalls;
+$rqIncomplete = true;
+foreach (array_keys($rqForm) as $rqField) {
+    $rqR = $rqAsk([$rqField => '']);
+    $rqIncomplete = $rqIncomplete && $rqR->status === 422 && str_contains($rqR->body, 'Bitte füllen Sie alle Felder aus.');
+}
+check($rqIncomplete && $rqAsk(['email' => 'a@b.c,d@e.f'])->status === 422 && $rqAsk(['date' => '2026-02-30'])->status === 422
+    && $rqAsk(['freq' => '9.0'])->status === 422 && $rqAsk(['call' => ['x']])->status === 422
+    && $rqU->stationCalls === $rqCallsBefore && $rqU->searchCalls === 0, 'Unvollständige oder ungültige Anfragen fragen Wavelog nicht ab');
+
+$rqMissTime = $rqAsk(['time' => '14:21']);
+$rqMissUser = $rqAsk(['target' => 'DL9NIX']);
+$rqMissBand = $rqAsk(['freq' => '7.1']);
+$rqMissMode = $rqAsk(['mode' => 'CW']);
+$rqMissCall = $rqAsk(['call' => 'DL1ABD']);
+$rqErr = static fn(Response $r): string => preg_match('#id="request-miss">(.*?)</div>#', $r->body, $m) ? $m[1] : '';
+check($rqErr($rqMissTime) !== '' && $rqErr($rqMissTime) === $rqErr($rqMissUser) && $rqErr($rqMissBand) !== '' && $rqErr($rqMissMode) !== '' && $rqErr($rqMissCall) !== ''
+    && $rqEnv->sent === [], 'Abweichungen bei Zeit, Nutzer, Band, Betriebsart oder Rufzeichen ergeben dieselbe Meldung ohne Mail');
+$rqReset();
+
+[$rqIn] = QslMail\QslRequest::validate($rqForm);
+$rqD = static fn(array $q, int $tol = 15): ?int => QslMail\QslRequest::distance($rqIn, $q + sampleQso(), $tol);
+check($rqD([]) === 600 && $rqD(['qso_date' => '2026-06-01 14:00:30']) === 900 && $rqD(['qso_date' => '2026-06-01 13:59:00']) === null
+    && $rqD([], 5) === null && $rqD(['freq' => '', 'band' => '20m']) === 600 && $rqD(['freq' => '', 'band' => '', 'mode' => '', 'submode' => '']) === 600
+    && $rqD(['band' => '', 'freq' => '7100000']) === null && $rqD(['mode' => 'MFSK', 'submode' => 'FT4']) === null
+    && QslMail\QslRequest::parseFrequency('14200')['band'] === '20m' && QslMail\QslRequest::parseFrequency('40m')['band'] === '40m'
+    && QslMail\QslRequest::parseFrequency('1296')['band'] === '23cm' && QslMail\QslRequest::modeGroup('FT8') === QslMail\QslRequest::modeGroup('MFSK'),
+    'Abgleich nutzt Zeittoleranz, Band und Betriebsartgruppe; fehlende Logfelder und RST zählen nicht');
+
+$rqHttp = new RecordingHttpClient();
+(new WavelogClient('https://wavelog.test', 'wl2_test', $rqHttp))->findQsos(3, 'DL1ABC', '2026-06-01', '2026-06-02');
+$rqUrl = urldecode((string) end($rqHttp->calls)['url']);
+check(str_contains($rqUrl, 'station_id=3') && str_contains($rqUrl, 'callsign=DL1ABC') && str_contains($rqUrl, 'qso_since=2026-06-01') && str_contains($rqUrl, 'qso_until=2026-06-02'), 'Wavelog wird gezielt nach Rufzeichen und Zeitraum gefragt');
+
+$rqImg = pngBytes(592, 420);
+$rqDesign = $rqAs()->addDesign(Store::DESIGN_OWN, 'Vorgabe Neu', $rqImg);
+$rqAs()->setDefaultDesign(1, (string) $rqDesign, 'Vorgabe Neu');
+$rqAs()->setSetting(Store::designChoiceSetting(1), 'station');
+$rqHit = $rqAsk();
+$rqTicket = $rqPath($rqHit);
+$rqSecond = $rqPath($rqAsk(['email' => 'zweiter@example.org']));
+$rqHitPage = $rqGet($rqTicket)->body;
+check($rqHit->status === 303 && str_contains($rqHitPage, 'QSL-Karte per E-Mail anfordern') && str_contains($rqHitPage, 'id="confirm-drop"')
+    && str_contains($rqHitPage, 'href="' . $rqTicket . '?lang=ja"') && !str_contains($rqHitPage, '14:05') && $rqEnv->sent === []
+    && str_contains($rqGet($rqTicket, 'en')->body, 'Request QSL card by email'), 'Treffer zeigt Anfrageknopf und Upload, versendet aber noch nichts');
+
+$rqBad = $rqSend($rqTicket, 'kein bild');
+check($rqBad->status === 422 && str_contains($rqBad->body, 'kein gültiges Bild') && $rqEnv->sent === [], 'Ungültiger Upload wird nach den bestehenden Bildregeln abgelehnt');
+$rqUpload = pngBytes(300, 200);
+$rqDone = $rqSend($rqTicket, $rqUpload);
+$rqRec = $rqAs()->latestByQso(42) ?? [];
+check($rqDone->status === 303 && count($rqEnv->sent) === 1 && str_contains(json_encode($rqEnv->sent[0]['to']), 'gast@example.org')
+    && (int) ($rqRec['design_id'] ?? 0) === $rqDesign && file_get_contents($rqStore->uploadPath((string) ($rqRec['upload_name'] ?? ''))) === $rqUpload
+    && ($rqU->qsos[42]['qsl_rcvd'] ?? '') === 'Y' && ($rqU->qsos[42]['qsl_sent'] ?? '') === 'Y' && $rqUsers['admin']['fake']->patches === []
+    && str_contains($rqGet($rqTicket)->body, 'wurde an gast@example.org gesendet') && str_contains($rqOp('user', '/erhaltene-karten')->body, 'DL1ABC'),
+    'Automatik sendet die Voreinstellung des Nutzers und ordnet die Gegenkarte dem QSO zu');
+$rqSend($rqTicket);
+check(str_contains($rqSend($rqSecond)->body, 'bereits eine Anfrage') && str_contains($rqAsk()->body, 'bereits eine Anfrage') && count($rqEnv->sent) === 1, 'Je QSO wird nur eine Anfrage angenommen');
+
+$rqAct('user', 'automatik');
+$rqT2 = $rqPath($rqAsk(['date' => '2026-06-03', 'time' => '00:05']));
+$rqSend($rqT2, $rqUpload);
+$rqOpen = $rqAs()->qslRequests(true);
+$rqOpenId = (string) ($rqOpen[0]['id'] ?? 0);
+$rqList = $rqOp('user', '/anfragen')->body;
+check(count($rqEnv->sent) === 1 && count($rqOpen) === 1 && $rqOpen[0]['qso_id'] === 43 && str_contains($rqGet($rqT2)->body, 'weitergeleitet')
+    && str_contains($rqOp('user', '/')->body, 'id="pending-requests"') && str_contains($rqList, 'Freigeben und senden') && str_contains($rqList, 'RST 57')
+    && !str_contains($rqList, 'id="requests-admin"') && $rqOp('user', "/anfragen/{$rqOpenId}/karte")->body === $rqUpload
+    && $rqAs()->getSetting('request_auto') === '0' && $rqAs('admin')->getSetting('request_auto') === null,
+    'Ohne Automatik wartet die Anfrage sichtbar beim Nutzer, auch über Mitternacht gefunden');
+check($rqOp('admin', "/anfragen/{$rqOpenId}/karte")->status === 404 && str_contains($rqAct('admin', 'senden', ['id' => $rqOpenId, 'design' => 'station'])->headers['Location'], 'gone')
+    && $rqApp->handle('GET', '/anfragen')->status === 303 && count($rqEnv->sent) === 1, 'Fremde Konten sehen und bearbeiten die Anfrage nicht');
+$rqAct('user', 'senden', ['id' => $rqOpenId, 'design' => 'station']);
+$rqAct('user', 'senden', ['id' => $rqOpenId, 'design' => 'station']);
+check(count($rqEnv->sent) === 2 && !empty($rqAs()->latestByQso(43)['upload_name']) && $rqAs()->countPendingQslRequests() === 0 && (glob($rqStore->uploadDir . '/anfrage-*') ?: []) === [], 'Freigabe sendet einmal und übernimmt die Gegenkarte');
+$rqReset();
+$rqSend($rqPath($rqAsk(['target' => 'DL0CLB', 'date' => '2026-06-06', 'time' => '10:00'])));
+$rqRej = $rqAs()->qslRequests(true)[0] ?? ['id' => 0, 'station_id' => 0];
+$rqAct('user', 'ablehnen', ['id' => (string) $rqRej['id']]);
+check($rqRej['station_id'] === 2 && ($rqAs()->qslRequest($rqRej['id'])['status'] ?? '') === 'rejected' && count($rqEnv->sent) === 2, 'Abweichendes Stationsrufzeichen wird gefunden und Ablehnen sendet nichts');
+
+$rqAct('user', 'automatik', ['enabled' => '1']);
+$rqAs()->createSend(44, 1, 'DL1ABC', 'alt@example.org', 'qso', $rqImg, sampleQso());
+$rqSend($rqPath($rqAsk(['date' => '2026-06-05', 'time' => '10:00'])));
+check(count($rqEnv->sent) === 2 && ($rqAs()->qslRequests(true)[0]['reason'] ?? '') === 'already', 'Bereits versendete QSOs gehen auch mit Automatik in die Freigabe');
+$rqMailer = $rqApp->mailer;
+$rqApp->mailer = new SmtpMailer($rqApp->config, static function (array $m): void { throw new RuntimeException('smtp down'); });
+$rqT4 = $rqPath($rqAsk(['date' => '2026-06-07', 'time' => '10:00']));
+$rqSend($rqT4);
+$rqApp->mailer = $rqMailer;
+check(($rqStore->qslRequestByToken(basename($rqT4))['reason'] ?? '') === 'failed' && str_contains($rqGet($rqT4)->body, 'weitergeleitet'), 'Fehlgeschlagener automatischer Versand landet in der Freigabe');
+
+$rqT5 = $rqPath($rqAsk(['date' => '2026-06-08', 'time' => '10:00']));
+$rqDb->exec("UPDATE qsl_requests SET created_at = 0 WHERE qso_id = 47");
+$rqU->stationFailure = 500;
+$rqDown = $rqAsk(['date' => '2026-06-08', 'time' => '10:00']);
+$rqU->stationFailure = null;
+check($rqSend($rqT5)->status === 404 && $rqGet('/request/unbekannt')->status === 404 && $rqDown->status === 503 && !str_contains($rqDown->body, 'token'), 'Abgelaufene Treffer und Wavelog-Fehler werden sauber abgefangen');
+
+$rqReset();
+$rqLimited = 0;
+for ($i = 0; $i < 11; $i++) {
+    $rqLimited = $rqAsk(['call' => 'DL' . $i . 'ZZ'], '2001:db8::' . ($i + 1))->status;
+}
+$rqPair = 0;
+for ($i = 0; $i < 11; $i++) {
+    $rqPair = $rqAsk(['time' => '03:00'])->status;
+}
+check($rqLimited === 429 && $rqPair === 429 && !str_contains(json_encode($rqDb->query('SELECT bucket FROM request_limits')->fetchAll()), 'DL5NEU'), 'Prüfungen sind je IP und je Rufzeichenpaar begrenzt');
+$rqReset();
+
+$rqT6 = $rqPath($rqAsk(['date' => '2026-06-08', 'time' => '10:00']));
+check($rqAct('user', 'system', ['tolerance' => '5'])->status === 403 && $rqApp->requestsEnabled() && $rqApp->requestTolerance() === 15
+    && str_contains($rqAct('admin', 'system', ['enabled' => '1', 'tolerance' => '500'])->headers['Location'], 'bad_tolerance'), 'Nur Administratoren ändern Systemschalter und Toleranz');
+$rqAct('admin', 'system', ['enabled' => '1', 'tolerance' => '30']);
+check($rqApp->requestTolerance() === 30 && $rqAsk(['date' => '2026-06-08', 'time' => '10:25'])->status === 303, 'Die eingestellte Zeittoleranz gilt beim Abgleich');
+$rqAct('admin', 'system', ['tolerance' => '30']);
+check(str_contains($rqGet('/request')->body, 'derzeit nicht möglich') && !str_contains($rqGet('/request')->body, 'request-form')
+    && $rqAsk()->status === 403 && $rqSend($rqT6)->status === 403 && count($rqEnv->sent) === 2
+    && str_contains($rqOp('user', '/anfragen')->body, 'für das ganze System ausgeschaltet'), 'Abgeschaltete Funktion sperrt /request für alle');
+
+$rqSolo = new Harness(sampleQso());
+$rqSoloHit = $rqPath($rqSolo->app->handle('POST', '/request', [], ['target' => 'DO4XY'] + $rqForm));
+$rqSolo->app->handle('POST', $rqSoloHit);
+check(count($rqSolo->sent) === 1, 'QSL-Anfragen funktionieren auch im Betrieb ohne Anmeldung');
+$rqStore->purgeAccount($rqUsers['user']['id']);
+check((int) $rqDb->query('SELECT COUNT(*) FROM qsl_requests')->fetchColumn() === 0, 'Beim Löschen des Kontos verschwinden seine Anfragen');
+$rqDb = null;
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

@@ -40,6 +40,11 @@ final class AccountWavelog implements WavelogApi
         return $this->guard(fn() => $this->inner->listQsos($stationId));
     }
 
+    public function findQsos(int $stationId, string $callsign, string $since, string $until): array
+    {
+        return $this->guard(fn() => $this->inner->findQsos($stationId, $callsign, $since, $until));
+    }
+
     public function qsoListTruncated(): bool
     {
         return $this->inner->qsoListTruncated();

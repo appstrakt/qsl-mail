@@ -109,3 +109,13 @@ Eine Vorlage kann als Standard für neue Versandläufe gelten. Die letzte Vorlag
 ## Protokoll
 
 Das **Protokoll** listet verschickte Karten, eingegangene Antworten und Bestätigungen in Wavelog, neueste zuerst, Zeiten in UTC. Man kann nach diesen Ereignissen filtern. Ein Versandeintrag nennt das verwendete Design und den Versandlauf.
+
+## QSL-Anfragen
+
+Unter /request können andere Funkamateure ohne Anmeldung eine QSL-Karte anfordern. Sie geben beide Rufzeichen, Datum und Uhrzeit in UTC, Frequenz, Betriebsart, RST und ihre E-Mail-Adresse an.
+
+Verglichen werden die Rufzeichen, die Zeit innerhalb der Toleranz, das Band und die Gruppe der Betriebsart (Sprechfunk, CW, digital). Der RST-Wert wird nicht verglichen, weil Richtung und Schreibweise oft abweichen.
+
+Bei automatischem Versand geht die Voreinstellung der Station sofort hinaus, und eine hochgeladene Gegenkarte wird dem QSO zugeordnet. Ohne Voreinstellung gilt das zuletzt genutzte Design, sonst die Stationskarte. Je QSO ist eine Anfrage möglich. Wurde für das QSO schon eine Karte verschickt, wartet die Anfrage auf Freigabe.
+
+Jedes Konto kann den automatischen Versand unter QSL-Anfragen abschalten. Offene Anfragen werden auf der Übersicht gemeldet und unter QSL-Anfragen freigegeben oder abgelehnt. Administratoren schalten auf derselben Seite die Funktion für alle ein oder aus und stellen die Zeittoleranz ein.

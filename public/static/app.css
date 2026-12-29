@@ -1458,3 +1458,17 @@ th .help-tip, label .help-tip, legend .help-tip { font-weight: 400; }
   .card-a6 { width: 148mm; max-width: 148mm; border: 0; border-radius: 0; }
   .card-a6-portrait { width: 105mm; max-width: 105mm; }
 }
+
+.request-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.9rem 1rem; }
+.request-grid .text-input { width: 100%; box-sizing: border-box; }
+.request-grid .text-input[aria-invalid="true"] { border-color: var(--qsl-danger); }
+.request-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.7rem 1rem; margin: 0 0 1rem; }
+.request-summary dt { font-size: 0.85rem; font-weight: 400; color: var(--qsl-muted); }
+.request-summary dd { margin: 0.1rem 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.request-item { padding: 1rem 0; border-top: 1px solid var(--qsl-border); }
+.request-item h3 { margin: 0 0 0.4rem; font-size: 1.1rem; }
+.request-item h3 .callsign { display: inline; }
+.request-upload { display: block; max-width: min(100%, 320px); height: auto; }
+.request-actions { margin-top: 1rem; }
+.request-actions form { margin: 0; }
+.request-settings { display: flex; flex-direction: column; gap: 0.9rem; align-items: flex-start; }

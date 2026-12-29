@@ -42,6 +42,8 @@ interface WavelogApi
     public function getStation(int $stationId): array;
     public function ensureSupportedVersion(?array $stations = null): void;
     public function listQsos(int $stationId): array;
+    /** QSOs of one station with this callsign between two UTC dates (Y-m-d, inclusive). */
+    public function findQsos(int $stationId, string $callsign, string $since, string $until): array;
     public function qsoListTruncated(): bool;
     /**
      * @param list<string> $types
@@ -167,6 +169,35 @@ final class WavelogClient implements WavelogApi
             $page++;
         }
         return $this->withQsoCountries($rows, $stationId, $started);
+    }
+
+    public function findQsos(int $stationId, string $callsign, string $since, string $until): array
+    {
+        $rows = [];
+        $started = ($this->clock)();
+        for ($page = 1; $page <= $this->maxQsoPages; $page++) {
+            $remaining = $this->qsoListSeconds - (($this->clock)() - $started);
+            if ($remaining < 0.5) {
+                break;
+            }
+            $payload = $this->request('GET', 'qso', [
+                'station_id' => $stationId,
+                'callsign' => $callsign,
+                'qso_since' => $since,
+                'qso_until' => $until,
+                'page' => $page,
+                'per_page' => 500,
+            ], timeout: min(20.0, $remaining));
+            foreach (is_array($payload['data'] ?? null) ? $payload['data'] : [] as $row) {
+                if (is_array($row)) {
+                    $rows[] = $row;
+                }
+            }
+            if (empty($payload['meta']['has_more'])) {
+                return $rows;
+            }
+        }
+        throw new WavelogError('QSO search incomplete');
     }
 
     /**

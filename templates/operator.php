@@ -36,6 +36,7 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
   <main>
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
+    <?php if (!empty($pending_requests)): ?><div class="banner notice" id="pending-requests"><a href="<?= $h($basePath) ?>/anfragen<?= $h($navStationQuery) ?>"><?= $h($tr('requests.banner', (int) $pending_requests)) ?></a></div><?php endif; ?>
 <?php $defaultDismissToOverview = true; require __DIR__ . '/_default_design_missing.php'; ?>
     <?php qsl_page_help('overview'); ?>
 

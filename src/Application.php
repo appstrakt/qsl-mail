@@ -5,6 +5,8 @@ namespace QslMail;
 
 final class Application
 {
+    use RequestFlow;
+
     private const SETTING_HIDE_ELECTRONIC = 'hide_electronic_confirmed';
     private const SETTING_HIDE_PAPER_SENT = 'hide_paper_sent';
     private const SETTING_HIDE_WAVELOG_UPLOADED = 'hide_wavelog_uploaded';
@@ -147,7 +149,7 @@ final class Application
             }
             return $method === 'GET' || ($method === 'POST' && !isset($match[2]));
         }
-        if ($path === '/cookies') {
+        if ($path === '/cookies' || self::isRequestPath($path)) {
             return $method === 'GET' || $method === 'POST';
         }
         if ($method !== 'GET') {
@@ -172,7 +174,20 @@ final class Application
     ): Response {
         $effectiveAcceptLanguage = ConfirmI18n::readAcceptLanguage($acceptLanguage);
 
+        if (($method === 'GET' || $method === 'POST') && self::isRequestPath($path)) {
+            return $this->handleRequestRoute($method, $path, $query, $post, $files, $effectiveAcceptLanguage);
+        }
+
         try {
+            if ($method === 'GET' && $path === '/anfragen') {
+                return $this->requestsPage($query);
+            }
+            if ($method === 'GET' && preg_match('#^/anfragen/(\d+)/karte$#', $path, $match)) {
+                return $this->requestUpload((int) $match[1]);
+            }
+            if ($method === 'POST' && preg_match('#^/anfragen/(automatik|system|senden|ablehnen)$#', $path, $match)) {
+                return $this->requestsAction($match[1], $post);
+            }
             if ($method === 'GET' && $path === '/') {
                 return $this->operator($query);
             }
@@ -336,7 +351,7 @@ final class Application
 
     private static function isConfirmPath(string $path): bool
     {
-        return $path === '/bestaetigen' || str_starts_with($path, '/bestaetigen/');
+        return $path === '/bestaetigen' || str_starts_with($path, '/bestaetigen/') || self::isRequestPath($path);
     }
 
     /** @param array<string, mixed> $query @param array<string, mixed> $cookies */
@@ -452,6 +467,7 @@ final class Application
         );
         $path = self::stripBase($requestPath, $this->basePath);
         $acceptLanguage = ConfirmI18n::readAcceptLanguage();
+        $this->clientIp = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
         return $this->handle($_SERVER['REQUEST_METHOD'] ?? 'GET', $path, $_GET, $_POST, $_FILES, $acceptLanguage, $_COOKIE);
     }
 
@@ -629,6 +645,7 @@ final class Application
         $context['design_choices'] = $currentStation !== null ? $this->designChoices($currentStationId, $currentStation) : [];
         $context['preselected_design'] = $currentStationId > 0 ? $this->preselectedDesignKey($currentStationId) : null;
         $context['default_design'] = $currentStationId > 0 ? $this->store->defaultDesign($currentStationId) : null;
+        $context['pending_requests'] = $this->store->countPendingQslRequests();
         return Response::html($this->render('operator', $context));
     }
 
@@ -642,6 +659,7 @@ final class Application
         $client = $this->requireWavelog();
         $stations = $client->listStations();
         $client->ensureSupportedVersion($stations);
+        $this->store->rememberStationCalls($stations);
         $stations = $this->withStationQthAll($stations);
         if ($stations === []) {
             return [
@@ -1509,6 +1527,7 @@ final class Application
         string $designBytes,
         int $runId,
         ?array $layout = null,
+        ?array &$request = null,
     ): array {
         $sent = 0;
         $skipped = [];
@@ -1518,14 +1537,14 @@ final class Application
             $mailSent = false;
             try {
                 $qso = $client->getQso($qsoId);
-                [$email, $source] = $this->resolveStoredOrLookup($qso);
+                [$email, $source] = $request !== null ? [$request['email'], 'request'] : $this->resolveStoredOrLookup($qso);
                 $call = (string) ($qso['call'] ?? $qsoId);
                 if ($email === null) {
                     $skipped[] = $call;
                     continue;
                 }
                 $contact = $this->resolveContactNames($qso, true, null);
-                $fields = $this->cardFieldsFor($qso, $station, $contact);
+                $fields = $this->cardFieldsFor($request !== null && $request['received'] ? ['qsl_rcvd' => 'Y'] + $qso : $qso, $station, $contact);
                 $png = Cards::renderBytes($designBytes, $fields, $layout, $qso);
                 $record = $this->store->createSend(
                     (int) $qso['id'],
@@ -1567,13 +1586,16 @@ final class Application
                 $this->mailer?->send($message);
                 $this->store->markSent($recordToken);
                 $mailSent = true;
+                if ($request !== null) {
+                    $request['token'] = $recordToken;
+                }
                 $this->store->logEvent(
                     Store::EVENT_CARD_SENT,
                     (int) $qso['id'],
                     $stationId,
                     $call,
                     self::qsoSummaryFromArray($qso),
-                    'QSL-Karte per E-Mail verschickt · Design: ' . $design['name'] . ' · Versandlauf ' . $runId,
+                    ($request !== null ? 'QSL-Karte auf Anfrage per E-Mail verschickt · Design: ' : 'QSL-Karte per E-Mail verschickt · Design: ') . $design['name'] . ' · Versandlauf ' . $runId,
                 );
                 $client->patchQso((int) $qso['id'], self::wavelogSendPatch($fields));
                 $sent++;

@@ -123,6 +123,26 @@ final class Store
             )'
         );
         $this->pdo->exec(
+            "CREATE TABLE IF NOT EXISTS qsl_requests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id INTEGER NOT NULL,
+                token_hash TEXT UNIQUE NOT NULL,
+                station_id INTEGER NOT NULL,
+                qso_id INTEGER NOT NULL,
+                qso_json TEXT NOT NULL,
+                input_json TEXT NOT NULL,
+                status TEXT NOT NULL,
+                reason TEXT NOT NULL DEFAULT '',
+                upload_name TEXT NOT NULL DEFAULT '',
+                send_token TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                submitted_at INTEGER NOT NULL DEFAULT 0
+            )"
+        );
+        $this->pdo->exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_qsl_requests_qso ON qsl_requests (account_id, qso_id) WHERE status != 'matched'");
+        $this->pdo->exec('CREATE TABLE IF NOT EXISTS request_limits (bucket TEXT NOT NULL, at INTEGER NOT NULL)');
+        $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_request_limits ON request_limits (bucket, at)');
+        $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS card_designs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 scope TEXT NOT NULL,
@@ -1491,6 +1511,12 @@ final class Store
                 $files[] = ['folder' => 'antworten', 'name' => $row['id'] . '-' . $call . $suffix, 'path' => $this->uploadDir . '/' . $upload];
             }
         }
+        foreach ($this->qslRequests(true, 10000) as $request) {
+            $upload = basename((string) $request['upload_name']);
+            if ($upload !== '' && is_file($this->uploadDir . '/' . $upload)) {
+                $files[] = ['folder' => 'anfragen', 'name' => $upload, 'path' => $this->uploadDir . '/' . $upload];
+            }
+        }
         return $files;
     }
 
@@ -1508,6 +1534,11 @@ final class Store
         foreach ($sends->fetchAll(\PDO::FETCH_ASSOC) as $row) {
             $this->deleteStoredFile($this->cardDir, (string) ($row['card_name'] ?? ''));
             $this->deleteStoredFile($this->uploadDir, (string) ($row['upload_name'] ?? ''));
+        }
+        $requests = $this->pdo->prepare('SELECT upload_name FROM qsl_requests WHERE account_id = ?');
+        $requests->execute([$accountId]);
+        foreach ($requests->fetchAll(\PDO::FETCH_COLUMN) as $fileName) {
+            $this->deleteStoredFile($this->uploadDir, (string) $fileName);
         }
         $designs = $this->pdo->prepare("SELECT file_name FROM card_designs WHERE scope = 'own' AND account_id = ?");
         $designs->execute([$accountId]);
@@ -1536,7 +1567,7 @@ final class Store
         }
         $this->pdo->beginTransaction();
         try {
-            foreach (['sends', 'event_log', 'mail_templates', 'callbook_lookups', 'contact_names', 'card_options', 'settings', 'card_layouts', 'send_runs', 'inbox_messages'] as $table) {
+            foreach (['sends', 'event_log', 'mail_templates', 'callbook_lookups', 'contact_names', 'card_options', 'settings', 'card_layouts', 'send_runs', 'inbox_messages', 'qsl_requests'] as $table) {
                 $stmt = $this->pdo->prepare('DELETE FROM ' . $table . ' WHERE account_id = ?');
                 $stmt->execute([$accountId]);
             }
@@ -1558,6 +1589,204 @@ final class Store
             $this->pdo->rollBack();
             throw $exc;
         }
+    }
+
+    /** @return list<array{id:int,call:string}> accounts of active users of this login source */
+    public function requestAccounts(string $source): array
+    {
+        $sql = $source === LocalUserDirectory::SOURCE
+            ? "SELECT a.id, a.token_owner, u.username AS name FROM account_identities i
+               JOIN accounts a ON a.id = i.account_id
+               JOIN users u ON CAST(u.id AS TEXT) = i.user_ref AND u.active = 1
+               WHERE i.auth_source = ? ORDER BY a.id"
+            : "SELECT a.id, a.token_owner, w.callsign AS name FROM account_identities i
+               JOIN accounts a ON a.id = i.account_id
+               JOIN wavelog_users w ON CAST(w.user_id AS TEXT) = i.user_ref
+               WHERE i.auth_source = ? ORDER BY a.id";
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute([$source]);
+        $out = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $owner = QslRequest::callsign((string) $row['token_owner']);
+            $out[(int) $row['id']] = ['id' => (int) $row['id'], 'call' => $owner !== '' ? $owner : QslRequest::callsign((string) $row['name'])];
+        }
+        return array_values($out);
+    }
+
+    /** @return array{calls:list<string>,at:int}|null */
+    public function knownStationCalls(): ?array
+    {
+        $data = json_decode((string) $this->getSetting('station_calls', ''), true);
+        return is_array($data) && is_array($data['calls'] ?? null) ? ['calls' => $data['calls'], 'at' => (int) ($data['at'] ?? 0)] : null;
+    }
+
+    public function rememberStationCalls(array $stations): void
+    {
+        $calls = [];
+        foreach ($stations as $station) {
+            $call = is_array($station) ? QslRequest::callsign($station['callsign'] ?? null) : '';
+            if ($call !== '') {
+                $calls[$call] = true;
+            }
+        }
+        $calls = array_map('strval', array_keys($calls));
+        $known = $this->knownStationCalls();
+        if ($known === null || $known['calls'] !== $calls || $known['at'] < time() - 3600) {
+            $this->setSetting('station_calls', json_encode(['calls' => $calls, 'at' => time()], JSON_THROW_ON_ERROR));
+        }
+    }
+
+    /**
+     * Counts one attempt in every bucket, or none when a bucket is full.
+     *
+     * @param array<string, string> $buckets limit name => subject
+     */
+    public function takeRequestQuota(array $buckets, ?int $now = null): bool
+    {
+        $now ??= time();
+        $this->pdo->exec('BEGIN IMMEDIATE');
+        try {
+            $this->pdo->prepare('DELETE FROM request_limits WHERE at < ?')->execute([$now - 86400]);
+            $count = $this->pdo->prepare('SELECT COUNT(*) FROM request_limits WHERE bucket = ? AND at > ?');
+            $keys = [];
+            foreach ($buckets as $name => $subject) {
+                [$limit, $window] = QslRequest::LIMITS[$name];
+                $key = hash('sha256', $name . ':' . $subject);
+                $count->execute([$key, $now - $window]);
+                $used = (int) $count->fetchColumn();
+                $count->closeCursor();
+                if ($used >= $limit) {
+                    $this->pdo->exec('COMMIT');
+                    return false;
+                }
+                $keys[] = $key;
+            }
+            $insert = $this->pdo->prepare('INSERT INTO request_limits (bucket, at) VALUES (?, ?)');
+            foreach ($keys as $key) {
+                $insert->execute([$key, $now]);
+            }
+            $this->pdo->exec('COMMIT');
+            return true;
+        } catch (\Throwable $exc) {
+            $this->pdo->exec('ROLLBACK');
+            throw $exc;
+        }
+    }
+
+    /** Stores a match of the active account and returns the ticket for the requester. */
+    public function createQslRequest(int $stationId, array $qso, array $input): string
+    {
+        $this->pdo->prepare('DELETE FROM qsl_requests WHERE status = ? AND created_at < ?')
+            ->execute([QslRequest::STATUS_MATCHED, time() - QslRequest::TICKET_SECONDS]);
+        $token = bin2hex(random_bytes(20));
+        $this->pdo->prepare(
+            'INSERT INTO qsl_requests (account_id, token_hash, station_id, qso_id, qso_json, input_json, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+        )->execute([$this->accountId, hash('sha256', $token), $stationId, (int) $qso['id'], json_encode($qso), json_encode($input), QslRequest::STATUS_MATCHED, time()]);
+        return $token;
+    }
+
+    public function qslRequestByToken(string $token): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM qsl_requests WHERE token_hash = ?');
+        $stmt->execute([hash('sha256', $token)]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : self::hydrateQslRequest($row);
+    }
+
+    public function qslRequest(int $id): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM qsl_requests WHERE id = ? AND account_id = ?');
+        $stmt->execute([$id, $this->accountId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : self::hydrateQslRequest($row);
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function qslRequests(bool $pending, int $limit = 100): array
+    {
+        $where = $pending ? 'status = ?' : 'status IN (?, ?)';
+        $stmt = $this->pdo->prepare("SELECT * FROM qsl_requests WHERE account_id = ? AND {$where} ORDER BY submitted_at DESC, id DESC LIMIT " . max(1, $limit));
+        $stmt->execute($pending ? [$this->accountId, QslRequest::STATUS_PENDING] : [$this->accountId, QslRequest::STATUS_SENT, QslRequest::STATUS_REJECTED]);
+        return array_map(self::hydrateQslRequest(...), $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    public function countPendingQslRequests(): int
+    {
+        $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM qsl_requests WHERE account_id = ? AND status = ?');
+        $stmt->execute([$this->accountId, QslRequest::STATUS_PENDING]);
+        return (int) $stmt->fetchColumn();
+    }
+
+    public function qslRequestExists(int $accountId, int $qsoId): bool
+    {
+        $stmt = $this->pdo->prepare('SELECT 1 FROM qsl_requests WHERE account_id = ? AND qso_id = ? AND status != ?');
+        $stmt->execute([$accountId, $qsoId, QslRequest::STATUS_MATCHED]);
+        return $stmt->fetchColumn() !== false;
+    }
+
+    public function qsoAlreadySent(int $qsoId): bool
+    {
+        $stmt = $this->pdo->prepare('SELECT 1 FROM sends WHERE account_id = ? AND qso_id = ? AND status IN (?, ?)');
+        $stmt->execute([$this->accountId, $qsoId, self::STATUS_SENT, self::STATUS_CONFIRMED]);
+        return $stmt->fetchColumn() !== false;
+    }
+
+    /** Moves a request on only from the expected state; false when another request was first or the QSO is taken. */
+    public function moveQslRequest(int $id, string $from, string $to, array $extra = []): bool
+    {
+        $sets = ['status = ?'];
+        $values = [$to];
+        foreach (['reason', 'send_token', 'submitted_at', 'upload_name'] as $column) {
+            if (array_key_exists($column, $extra)) {
+                $sets[] = $column . ' = ?';
+                $values[] = $extra[$column];
+            }
+        }
+        $stmt = $this->pdo->prepare('UPDATE OR IGNORE qsl_requests SET ' . implode(', ', $sets) . ' WHERE id = ? AND account_id = ? AND status = ?');
+        $stmt->execute([...$values, $id, $this->accountId, $from]);
+        return $stmt->rowCount() === 1;
+    }
+
+    public function storeRequestUpload(string $bytes): string
+    {
+        $name = 'anfrage-' . bin2hex(random_bytes(12)) . '.' . (QslRequest::imageExtension($bytes) ?: 'png');
+        if (file_put_contents($this->uploadDir . '/' . $name, $bytes) !== strlen($bytes)) {
+            $this->deleteStoredFile($this->uploadDir, $name);
+            throw new \RuntimeException('Gegenkarte konnte nicht gespeichert werden');
+        }
+        return $name;
+    }
+
+    public function dropRequestUpload(int $id): void
+    {
+        $row = $this->qslRequest($id);
+        if ($row !== null && $row['upload_name'] !== '') {
+            $this->deleteStoredFile($this->uploadDir, $row['upload_name']);
+            $this->pdo->prepare("UPDATE qsl_requests SET upload_name = '' WHERE id = ?")->execute([$id]);
+        }
+    }
+
+    public function dropStoredUpload(string $name): void
+    {
+        $this->deleteStoredFile($this->uploadDir, $name);
+    }
+
+    /** A send interrupted by a crash goes back to the owner for review. */
+    public function releaseStuckQslRequests(): void
+    {
+        $this->pdo->prepare("UPDATE qsl_requests SET status = ?, reason = 'failed' WHERE status = ? AND submitted_at < ?")
+            ->execute([QslRequest::STATUS_PENDING, QslRequest::STATUS_SENDING, time() - 600]);
+    }
+
+    private static function hydrateQslRequest(array $row): array
+    {
+        foreach (['id', 'account_id', 'station_id', 'qso_id', 'created_at', 'submitted_at'] as $key) {
+            $row[$key] = (int) $row[$key];
+        }
+        $row['qso'] = json_decode((string) $row['qso_json'], true) ?: [];
+        $row['input'] = json_decode((string) $row['input_json'], true) ?: [];
+        unset($row['qso_json'], $row['input_json'], $row['token_hash']);
+        return $row;
     }
 
     private function deleteStoredFile(string $dir, string $name): void

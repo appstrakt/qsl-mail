@@ -31,6 +31,7 @@ final class FakeWavelog implements WavelogApi
     /** HTTP status listStations fails with, e.g. 401 once the token was revoked */
     public ?int $stationFailure = null;
     public int $stationCalls = 0;
+    public int $searchCalls = 0;
 
     public function __construct(?array $stations = null, array $qsos = [], bool $supported = true, array $confirmations = [], array $callsignLookups = [])
     {
@@ -92,6 +93,15 @@ final class FakeWavelog implements WavelogApi
             }
         }
         return $rows;
+    }
+
+    public function findQsos(int $stationId, string $callsign, string $since, string $until): array
+    {
+        $this->searchCalls++;
+        return array_values(array_filter($this->listQsos($stationId), static function (array $qso) use ($callsign, $since, $until): bool {
+            $day = substr((string) ($qso['qso_date'] ?? ''), 0, 10);
+            return strtoupper((string) ($qso['call'] ?? '')) === strtoupper($callsign) && $day >= $since && $day <= $until;
+        }));
     }
 
     public function qsoListTruncated(): bool
