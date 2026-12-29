@@ -1936,6 +1936,8 @@ final class Application
         'gleich' => 'Das neue Passwort muss sich vom bisherigen unterscheiden.',
         'nicht-verfuegbar' => 'Das Passwort dieses Kontos wird nicht in qsl-mail verwaltet.',
         'token-format' => 'Das ist kein Wavelog-API-v2-Token (Format wl2_…). Der Token wird in Wavelog unter „API-Schlüssel“ angelegt; ältere API-v1-Schlüssel nimmt Wavelog API v2 nicht an.',
+        'loeschen-bestaetigen' => 'Bitte das Löschen des Kontos bestätigen.',
+        'letzter-admin' => 'Der letzte Administrator kann das eigene Konto nicht löschen, sonst bliebe die Benutzerverwaltung gesperrt.',
     ];
     /** Scopes qsl-mail cannot work without: station profiles, QSO list and the QSL status update. */
     public const REQUIRED_TOKEN_SCOPES = ['station:read', 'qso:read', 'qso:write'];
@@ -2010,6 +2012,12 @@ final class Application
         }
         if ($path === '/konto/token/pruefen' && $method === 'POST') {
             return $this->checkOwnToken($query);
+        }
+        if ($path === '/konto/export' && $method === 'GET') {
+            return $this->exportOwnCards();
+        }
+        if ($path === '/konto/loeschen' && $method === 'POST') {
+            return $this->deleteOwnAccount($post);
         }
         if ($path === '/benutzer' || str_starts_with($path, '/benutzer/')) {
             if (!$user->isAdmin()) {
@@ -2173,7 +2181,70 @@ final class Application
             'token_hint' => $account['token_hint'] ?? '',
             'token_owner' => $account['token_owner'] ?? '',
             'token_saved_utc' => self::formatUtcTimestamp((string) ($account['token_saved_at'] ?? '')),
+            'zip_available' => class_exists(\ZipArchive::class),
+            'last_admin' => $this->isLastLocalAdmin($user),
         ]), $status);
+    }
+
+    private function isLastLocalAdmin(?AuthUser $user): bool
+    {
+        return $user !== null
+            && $user->source === LocalUserDirectory::SOURCE
+            && $user->isAdmin()
+            && $this->store->countActiveAdmins() <= 1;
+    }
+
+    private function exportOwnCards(): Response
+    {
+        if (!class_exists(\ZipArchive::class)) {
+            return $this->accountPage([], null, I18n::t('account.export_unavailable'), 503);
+        }
+        $tmp = tempnam(sys_get_temp_dir(), 'qsl-export-');
+        if ($tmp === false) {
+            return $this->accountPage([], null, I18n::t('account.export_failed'), 500);
+        }
+        $zip = new \ZipArchive();
+        if ($zip->open($tmp, \ZipArchive::OVERWRITE) !== true) {
+            @unlink($tmp);
+            return $this->accountPage([], null, I18n::t('account.export_failed'), 500);
+        }
+        foreach ($this->store->accountExportFiles() as $file) {
+            $zip->addFile($file['path'], $file['folder'] . '/' . $file['name']);
+        }
+        $zip->close();
+        $bytes = (string) file_get_contents($tmp);
+        @unlink($tmp);
+        return new Response(200, $bytes, [
+            'Content-Type' => 'application/zip',
+            'Content-Disposition' => 'attachment; filename="qsl-mail-karten.zip"',
+            'Cache-Control' => 'no-store',
+        ]);
+    }
+
+    private function deleteOwnAccount(array $post): Response
+    {
+        $user = $this->session?->user;
+        if ($user === null) {
+            return $this->accessDenied(I18n::t('msg.login_required'), 403);
+        }
+        if ((string) ($post['bestaetigt'] ?? '') !== '1') {
+            return Response::redirect($this->basePath . '/konto?fehler=loeschen-bestaetigen');
+        }
+        if ($this->isLastLocalAdmin($user)) {
+            return Response::redirect($this->basePath . '/konto?fehler=letzter-admin');
+        }
+        $accountId = $this->store->accountId();
+        $this->store->purgeAccount($accountId);
+        $this->auth?->endSessionsOf($user);
+        if ($user->source === LocalUserDirectory::SOURCE && ctype_digit($user->ref)) {
+            $this->store->deleteUser((int) $user->ref);
+        } elseif ($user->source === WavelogUserDirectory::SOURCE && ctype_digit($user->ref)) {
+            $this->store->deleteWavelogUser((int) $user->ref);
+        }
+        $this->auth?->log('account_deleted', $user->username);
+        $this->session = null;
+        return Response::redirect($this->basePath . '/anmelden?abgemeldet=1')
+            ->withCookie(Auth::cookieHeader(Auth::SESSION_COOKIE, '', $this->cookiePath(), 0));
     }
 
     private function changeOwnPassword(array $post): Response
@@ -2434,6 +2505,10 @@ final class Application
             case 'loeschen':
                 if ($removesLastAdmin) {
                     return $back('fehler', 'letzter-admin');
+                }
+                $targetAccount = $this->store->accountIdForIdentity(LocalUserDirectory::SOURCE, (string) $target['id']);
+                if ($targetAccount !== null) {
+                    $this->store->purgeAccount($targetAccount);
                 }
                 $this->store->deleteUser($target['id']);
                 $auth->endSessionsOf($targetUser);

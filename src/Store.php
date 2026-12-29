@@ -1112,6 +1112,103 @@ final class Store
         return $stmt->rowCount() > 0;
     }
 
+    /**
+     * Sent cards and received replies of the active account, for the account export.
+     *
+     * @return list<array{folder:string,name:string,path:string}>
+     */
+    public function accountExportFiles(): array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT id, callsign, card_name, upload_name FROM sends WHERE account_id = ? ORDER BY id ASC'
+        );
+        $stmt->execute([$this->accountId]);
+        $files = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $call = preg_replace('/[^A-Za-z0-9]/', '', (string) $row['callsign']) ?: 'QSO';
+            $card = basename((string) ($row['card_name'] ?? ''));
+            if ($card !== '' && is_file($this->cardDir . '/' . $card)) {
+                $files[] = ['folder' => 'karten', 'name' => $row['id'] . '-' . $call . '.png', 'path' => $this->cardDir . '/' . $card];
+            }
+            $upload = basename((string) ($row['upload_name'] ?? ''));
+            if ($upload !== '' && is_file($this->uploadDir . '/' . $upload)) {
+                $ext = strtolower(pathinfo($upload, PATHINFO_EXTENSION));
+                $suffix = preg_match('/^[a-z0-9]{1,5}$/', $ext) === 1 ? '.' . $ext : '';
+                $files[] = ['folder' => 'antworten', 'name' => $row['id'] . '-' . $call . $suffix, 'path' => $this->uploadDir . '/' . $upload];
+            }
+        }
+        return $files;
+    }
+
+    /**
+     * Removes one account's cards, replies, own designs, layouts, settings and the other rows of that
+     * account. Shared blank cards stay. The former single-operator account keeps its row, emptied.
+     */
+    public function purgeAccount(int $accountId): void
+    {
+        if ($accountId <= self::GLOBAL_ACCOUNT_ID) {
+            throw new \InvalidArgumentException('Globale Daten gehören zu keinem Konto');
+        }
+        $sends = $this->pdo->prepare('SELECT card_name, upload_name FROM sends WHERE account_id = ?');
+        $sends->execute([$accountId]);
+        foreach ($sends->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $this->deleteStoredFile($this->cardDir, (string) ($row['card_name'] ?? ''));
+            $this->deleteStoredFile($this->uploadDir, (string) ($row['upload_name'] ?? ''));
+        }
+        $designs = $this->pdo->prepare("SELECT file_name FROM card_designs WHERE scope = 'own' AND account_id = ?");
+        $designs->execute([$accountId]);
+        $ownDir = $this->designDir . '/' . $accountId;
+        foreach ($designs->fetchAll(\PDO::FETCH_COLUMN) as $fileName) {
+            $this->deleteStoredFile($ownDir . '/eigene', (string) $fileName);
+        }
+        foreach ([$ownDir . '/eigene', $ownDir . '/standard', $ownDir] as $dir) {
+            foreach (glob($dir . '/*') ?: [] as $left) {
+                if (is_file($left)) {
+                    @unlink($left);
+                }
+            }
+            if (is_dir($dir)) {
+                @rmdir($dir);
+            }
+        }
+        $this->pdo->beginTransaction();
+        try {
+            foreach (['sends', 'event_log', 'mail_templates', 'callbook_lookups', 'contact_names', 'card_options', 'settings', 'card_layouts', 'send_runs'] as $table) {
+                $stmt = $this->pdo->prepare('DELETE FROM ' . $table . ' WHERE account_id = ?');
+                $stmt->execute([$accountId]);
+            }
+            $own = $this->pdo->prepare("DELETE FROM card_designs WHERE scope = 'own' AND account_id = ?");
+            $own->execute([$accountId]);
+            $unlink = $this->pdo->prepare('DELETE FROM account_identities WHERE account_id = ?');
+            $unlink->execute([$accountId]);
+            if ($accountId === self::LEGACY_ACCOUNT_ID) {
+                $clear = $this->pdo->prepare(
+                    "UPDATE accounts SET label = '', wavelog_token_enc = NULL, token_hint = '', token_owner = '', token_user_id = NULL, token_invalid = 0, token_saved_at = NULL WHERE id = ?"
+                );
+                $clear->execute([$accountId]);
+            } else {
+                $drop = $this->pdo->prepare('DELETE FROM accounts WHERE id = ?');
+                $drop->execute([$accountId]);
+            }
+            $this->pdo->commit();
+        } catch (\Throwable $exc) {
+            $this->pdo->rollBack();
+            throw $exc;
+        }
+    }
+
+    private function deleteStoredFile(string $dir, string $name): void
+    {
+        $file = basename($name);
+        if ($file === '' || $file === '.' || $file === '..') {
+            return;
+        }
+        $path = $dir . '/' . $file;
+        if (is_file($path)) {
+            @unlink($path);
+        }
+    }
+
     public function cardBytes(string $cardName): string
     {
         return (string) file_get_contents($this->cardDir . '/' . $cardName);
@@ -1322,6 +1419,12 @@ final class Store
     {
         $stmt = $this->pdo->prepare('DELETE FROM users WHERE id = ?');
         $stmt->execute([$id]);
+    }
+
+    public function deleteWavelogUser(int $userId): void
+    {
+        $stmt = $this->pdo->prepare('DELETE FROM wavelog_users WHERE user_id = ?');
+        $stmt->execute([$userId]);
     }
 
     public function touchUserLogin(int $id, int $timestamp): void

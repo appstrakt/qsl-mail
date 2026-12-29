@@ -5825,5 +5825,116 @@ check(
     'Farbprofil wird auch bei passendem A6-Maß entfernt, beschädigte und andere Dateien bleiben unverändert'
 );
 
+$exportQso = sampleQso();
+$exportQso['email'] = 'partner@example.org';
+$exportEnv = new Harness($exportQso);
+$exportApp = $exportEnv->app;
+$exportApp->auth = new Auth($exportApp->store, Auth::MODE_LOCAL);
+$exportApp->store->createUser('anna', LocalUserDirectory::hashPassword('anna-passwort-1'), AuthUser::ROLE_ADMIN, false);
+$exportApp->store->createUser('bert', LocalUserDirectory::hashPassword('bert-passwort-1'), AuthUser::ROLE_OPERATOR, false);
+[, $annaCookie] = loginAs($exportApp, 'anna', 'anna-passwort-1');
+[, $bertCookie] = loginAs($exportApp, 'bert', 'bert-passwort-1');
+$annaCookies = [Auth::SESSION_COOKIE => $annaCookie];
+$bertCookies = [Auth::SESSION_COOKIE => $bertCookie];
+$annaPage = $exportApp->handle('GET', '/konto', [], [], [], null, $annaCookies);
+$annaCsrf = csrfFrom($annaPage->body);
+$bertPage = $exportApp->handle('GET', '/konto', ['lang' => 'en'], [], [], null, $bertCookies);
+$bertCsrf = csrfFrom($bertPage->body);
+$exportApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['42'], 'csrf_token' => $annaCsrf]), [], null, $annaCookies);
+preg_match('#/bestaetigen/([A-Za-z0-9_-]+)#', (string) ($exportEnv->sent[0]['text'] ?? ''), $annaSendMatch);
+$annaSendToken = $annaSendMatch[1] ?? '';
+$annaReply = tempnam(sys_get_temp_dir(), 'qsl-anna-reply');
+file_put_contents($annaReply, pngBytes(40, 30));
+$exportApp->handle('POST', '/bestaetigen/' . $annaSendToken, [], [], [
+    'card' => ['name' => 'antwort.png', 'type' => 'image/png', 'tmp_name' => $annaReply, 'error' => UPLOAD_ERR_OK, 'size' => filesize($annaReply)],
+]);
+@unlink($annaReply);
+$bertUserId = (string) $exportApp->store->getUserByUsername('bert')['id'];
+$bertAccount = (int) $exportApp->store->accountIdForIdentity('local', $bertUserId);
+$exportApp->store->useAccount($bertAccount);
+$bertSend = $exportApp->store->createSend(77, 1, 'OE1XYZ', 'bert@example.org', null, pngBytes(20, 20), sampleQso());
+$annaSend = $exportApp->store->getByToken($annaSendToken);
+$exportZip = $exportApp->handle('GET', '/konto/export', [], [], [], null, $annaCookies);
+$bertZip = $exportApp->handle('GET', '/konto/export', [], [], [], null, $bertCookies);
+$zipPath = tempnam(sys_get_temp_dir(), 'qsl-zip-');
+file_put_contents($zipPath, $exportZip->body);
+$zip = new ZipArchive();
+$zip->open($zipPath);
+$zipNames = [];
+for ($zi = 0; $zi < $zip->numFiles; $zi++) {
+    $zipNames[] = (string) $zip->getNameIndex($zi);
+}
+$zipCard = (string) $zip->getFromName($zipNames[0] ?? '');
+$zip->close();
+@unlink($zipPath);
+$bertZipPath = tempnam(sys_get_temp_dir(), 'qsl-zip-b');
+file_put_contents($bertZipPath, $bertZip->body);
+$bertArchive = new ZipArchive();
+$bertArchive->open($bertZipPath);
+$bertNames = [];
+for ($zi = 0; $zi < $bertArchive->numFiles; $zi++) {
+    $bertNames[] = (string) $bertArchive->getNameIndex($zi);
+}
+$bertArchive->close();
+@unlink($bertZipPath);
+check(
+    class_exists(ZipArchive::class)
+    && $annaPage->status === 200
+    && str_contains($annaPage->body, 'Karten exportieren')
+    && str_contains($annaPage->body, 'href="/konto/export"')
+    && str_contains($bertPage->body, 'Export cards')
+    && $exportZip->status === 200
+    && ($exportZip->headers['Content-Type'] ?? '') === 'application/zip'
+    && str_contains((string) ($exportZip->headers['Content-Disposition'] ?? ''), 'qsl-mail-karten.zip')
+    && count($zipNames) === 2
+    && str_starts_with($zipNames[0], 'karten/')
+    && str_starts_with($zipNames[1], 'antworten/')
+    && str_contains($zipNames[0], 'DL1ABC')
+    && $zipCard === $exportApp->store->cardBytes((string) ($annaSend['card_name'] ?? ''))
+    && !str_contains(implode("\n", $zipNames), 'OE1XYZ')
+    && $bertZip->status === 200
+    && count($bertNames) === 1
+    && str_contains($bertNames[0], 'OE1XYZ')
+    && !str_contains(implode("\n", $bertNames), 'DL1ABC')
+    && !str_contains($exportZip->body, (string) ($bertSend['token'] ?? 'missing')),
+    'Konto-Export enthält nur die eigenen Karten und Antworten als ZIP, auf Deutsch und Englisch'
+);
+
+$exportApp->store->useAccount($bertAccount);
+$exportApp->store->saveLayout('1', ['elements' => []]);
+$exportApp->store->setSetting('hide_paper_sent', '1');
+$bertCardFile = $exportApp->store->cardDir . '/' . (string) $bertSend['card_name'];
+$annaCardFile = $exportApp->store->cardDir . '/' . (string) ($annaSend['card_name'] ?? '');
+$noConfirm = $exportApp->handle('POST', '/konto/loeschen', [], ['csrf_token' => $bertCsrf], [], null, $bertCookies);
+$lastAdmin = $exportApp->handle('POST', '/konto/loeschen', [], ['csrf_token' => $annaCsrf, 'bestaetigt' => '1'], [], null, $annaCookies);
+$adminDelete = $exportApp->handle('POST', '/benutzer/loeschen', [], [
+    'csrf_token' => $annaCsrf,
+    'user_id' => $bertUserId,
+], [], null, $annaCookies);
+$bertGone = $exportApp->handle('GET', '/konto', [], [], [], null, $bertCookies);
+$exportApp->store->createUser('carl', LocalUserDirectory::hashPassword('carl-passwort-1'), AuthUser::ROLE_ADMIN, false);
+[, $carlCookie] = loginAs($exportApp, 'carl', 'carl-passwort-1');
+$carlCookies = [Auth::SESSION_COOKIE => $carlCookie];
+$carlPage = $exportApp->handle('GET', '/konto', [], [], [], null, $carlCookies);
+$selfDelete = $exportApp->handle('POST', '/konto/loeschen', [], ['csrf_token' => csrfFrom($carlPage->body), 'bestaetigt' => '1'], [], null, $carlCookies);
+$carlGone = $exportApp->handle('GET', '/konto', [], [], [], null, $carlCookies);
+check(
+    ($noConfirm->headers['Location'] ?? '') === '/konto?fehler=loeschen-bestaetigen'
+    && ($lastAdmin->headers['Location'] ?? '') === '/konto?fehler=letzter-admin'
+    && str_contains($annaPage->body, 'Der letzte Administrator kann das eigene Konto nicht löschen')
+    && $exportApp->store->getUserByUsername('anna') !== null
+    && ($adminDelete->headers['Location'] ?? '') === '/benutzer?hinweis=geloescht'
+    && $exportApp->store->getUserByUsername('bert') === null
+    && $exportApp->store->accountIdForIdentity('local', $bertUserId) === null
+    && !is_file($bertCardFile)
+    && is_file($annaCardFile)
+    && $bertGone->status === 303
+    && ($selfDelete->headers['Location'] ?? '') === '/anmelden?abgemeldet=1'
+    && $exportApp->store->getUserByUsername('carl') === null
+    && $carlGone->status === 303
+    && $exportApp->store->countActiveAdmins() === 1,
+    'Konto löschen entfernt eigene Dateien erst nach Bestätigung; der letzte Administrator bleibt, ein weiterer Admin kann sich löschen'
+);
+
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

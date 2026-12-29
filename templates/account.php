@@ -122,6 +122,32 @@ $scopeCodes = static fn(array $scopes): string => implode(', ', array_map(static
         <p class="muted"><?= $h($tr('account.password_external')) ?></p>
       </section>
 <?php endif; ?>
+<?php if (!$mustChange): ?>
+      <section class="panel card" id="karten-export">
+        <h2><?= $h($tr('account.export')) ?></h2>
+        <p class="muted"><?= $h($tr('account.export_help')) ?></p>
+<?php if (!empty($zip_available)): ?>
+        <p><a class="button" href="<?= $h($basePath) ?>/konto/export"><?= $h($tr('account.export_download')) ?></a></p>
+<?php else: ?>
+        <p class="muted"><?= $h($tr('account.export_unavailable')) ?></p>
+<?php endif; ?>
+      </section>
+      <section class="panel card" id="konto-loeschen">
+        <h2><?= $h($tr('account.delete')) ?></h2>
+<?php if (!empty($last_admin)): ?>
+        <p class="muted"><?= $h($tr('account.error.letzter-admin')) ?></p>
+<?php else: ?>
+        <p class="muted"><?= $h($tr('account.delete_help')) ?></p>
+        <form method="post" action="<?= $h($basePath) ?>/konto/loeschen" onsubmit="return confirm(<?= $h(json_encode($tr('account.delete_confirm'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>);">
+          <?= $csrfField ?? '' ?>
+          <label class="inline-select"><input type="checkbox" name="bestaetigt" value="1" required> <?= $h($tr('account.delete_check')) ?></label>
+          <div class="row actions">
+            <button type="submit" class="danger"><?= $h($tr('account.delete')) ?></button>
+          </div>
+        </form>
+<?php endif; ?>
+      </section>
+<?php endif; ?>
     </div>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
