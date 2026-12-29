@@ -5721,5 +5721,60 @@ check(
     'Englische Oberfläche nennt das Handbuch Manual, die deutsche bleibt Handbuch'
 );
 
+// Je nach libpng-Version fehlt die Meldung zum bekannten Profil, und extern gelinktes GD schreibt nach stderr
+// statt über den PHP-Fehlerhandler. Deshalb läuft das Laden in einem eigenen Prozess, und eine zweite Datei
+// mit falscher iCCP-Prüfsumme löst in jeder Version eine Warnung aus, wenn das Profil bei GD ankommt.
+$iccFixture = QSLMAIL_ROOT . '/tests/fixtures/srgb-profil-bekannt-fehlerhaft.png';
+$iccBytes = (string) file_get_contents($iccFixture);
+$iccStart = (int) strpos($iccBytes, 'iCCP') - 4;
+$iccLength = unpack('N', substr($iccBytes, $iccStart, 4))[1];
+$iccPlain = substr($iccBytes, 0, $iccStart) . substr($iccBytes, $iccStart + $iccLength + 12);
+$iccBroken = $iccBytes;
+$iccBroken[$iccStart + 8 + $iccLength] = chr(ord($iccBroken[$iccStart + 8 + $iccLength]) ^ 0xFF);
+$iccDir = tempDir();
+file_put_contents($iccDir . '/pruefsumme.png', $iccBroken);
+file_put_contents($iccDir . '/laden.php', '<?php
+require $argv[1];
+foreach (array_slice($argv, 2) as $path) {
+    $bytes = (string) file_get_contents($path);
+    echo md5(QslMail\Cards::toPng($bytes)), " ", md5(QslMail\Cards::normalizeDesignUpload($bytes)), " ", md5(QslMail\Cards::renderBytes($bytes, [])), "\n";
+}
+');
+$iccProcess = proc_open(
+    [
+        PHP_BINARY, '-d', 'display_errors=stderr', '-d', 'log_errors=0', '-d', 'error_reporting=-1',
+        $iccDir . '/laden.php', QSLMAIL_ROOT . '/src/bootstrap.php', $iccFixture, $iccDir . '/pruefsumme.png',
+    ],
+    [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+    $iccPipes,
+);
+fclose($iccPipes[0]);
+$iccOut = (string) stream_get_contents($iccPipes[1]);
+$iccErr = (string) stream_get_contents($iccPipes[2]);
+$iccExit = proc_close($iccProcess);
+$iccExpected = md5(Cards::toPng($iccPlain)) . ' ' . md5(Cards::normalizeDesignUpload($iccPlain)) . ' ' . md5(Cards::renderBytes($iccPlain, [])) . "\n";
+check(
+    str_starts_with(substr($iccBytes, $iccStart + 8), "sRGB IEC61966-2.1\0")
+    && $iccExit === 0
+    && $iccErr === '',
+    'PNG mit fehlerhaftem sRGB-Profil lädt ohne libpng- oder PHP-Warnung'
+);
+check(
+    $iccOut === str_repeat($iccExpected, 2) && Cards::a6Dimensions(296, 210) === array_slice((array) getimagesizefromstring(Cards::toPng($iccBytes)), 0, 2),
+    'Karte mit fehlerhaftem sRGB-Profil bleibt lesbar und sieht gleich aus wie ohne Profil'
+);
+
+$a6WithProfile = Cards::toPng($iccPlain);
+$a6WithProfile = substr($a6WithProfile, 0, 33) . substr($iccBytes, $iccStart, $iccLength + 12) . substr($a6WithProfile, 33);
+$iccCut = substr($iccBytes, 0, $iccStart + 100);
+check(
+    Cards::toPng($a6WithProfile) === Cards::toPng($iccPlain)
+    && Cards::withoutColorProfile($iccBytes) === $iccPlain
+    && Cards::withoutColorProfile($iccPlain) === $iccPlain
+    && Cards::withoutColorProfile($iccCut) === $iccCut
+    && Cards::withoutColorProfile('kein PNG') === 'kein PNG',
+    'Farbprofil wird auch bei passendem A6-Maß entfernt, beschädigte und andere Dateien bleiben unverändert'
+);
+
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

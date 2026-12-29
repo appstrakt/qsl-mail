@@ -2475,7 +2475,7 @@ final class Application
         if (!in_array($detected, $allowed, true) && !in_array((string) $contentType, $allowed, true)) {
             throw new \RuntimeException($t['err_upload_format']);
         }
-        if (@imagecreatefromstring($content) === false) {
+        if (@imagecreatefromstring(Cards::withoutColorProfile($content)) === false) {
             throw new \RuntimeException($t['err_upload_invalid_image']);
         }
     }

@@ -74,7 +74,7 @@ final class Cards
      */
     public static function renderBytes(string $designBytes, array $fields, ?array $layout = null, array $qso = []): string
     {
-        $source = @imagecreatefromstring($designBytes);
+        $source = @imagecreatefromstring(self::withoutColorProfile($designBytes));
         if ($source === false) {
             throw new \RuntimeException(I18n::t('card.invalid'));
         }
@@ -224,6 +224,7 @@ final class Cards
      */
     public static function normalizeDesignUpload(string $bytes): string
     {
+        $bytes = self::withoutColorProfile($bytes);
         $info = @getimagesizefromstring($bytes);
         if (!is_array($info) || ($info[0] ?? 0) < 1 || ($info[1] ?? 0) < 1 || @imagecreatefromstring($bytes) === false) {
             throw new \InvalidArgumentException(I18n::t('card.not_image'));
@@ -236,8 +237,41 @@ final class Cards
         return self::toPng($bytes);
     }
 
+    /**
+     * Drops the embedded colour profile (iCCP chunk) of a PNG. GD ignores the profile when it reads the
+     * pixels, but libpng warns about faulty ones such as the old "sRGB IEC61966-2.1" profile of many
+     * image editors. Anything that is not a well-formed PNG up to its image data is returned unchanged.
+     */
+    public static function withoutColorProfile(string $bytes): string
+    {
+        $signature = "\x89PNG\r\n\x1a\n";
+        if (!str_starts_with($bytes, $signature)) {
+            return $bytes;
+        }
+        $clean = $signature;
+        $offset = strlen($signature);
+        $size = strlen($bytes);
+        while ($offset + 12 <= $size) {
+            $length = (int) unpack('N', $bytes, $offset)[1];
+            $type = substr($bytes, $offset + 4, 4);
+            if ($type === 'IDAT') {
+                return $clean . substr($bytes, $offset);
+            }
+            $end = $offset + 12 + $length;
+            if ($end > $size) {
+                return $bytes;
+            }
+            if ($type !== 'iCCP') {
+                $clean .= substr($bytes, $offset, $end - $offset);
+            }
+            $offset = $end;
+        }
+        return $bytes;
+    }
+
     public static function toPng(string $bytes): string
     {
+        $bytes = self::withoutColorProfile($bytes);
         $source = imagecreatefromstring($bytes);
         if ($source === false) {
             throw new \RuntimeException(I18n::t('card.unreadable'));
