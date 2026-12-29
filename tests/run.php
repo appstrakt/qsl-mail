@@ -6780,6 +6780,59 @@ check(
 $exampleCfg = QslMail\Toml::parse((string) file_get_contents(QSLMAIL_ROOT . '/config.example.toml'))['inbox'];
 check($exampleCfg['processed_retention_days'] === 90 && $exampleCfg['review_retention_days'] === 0, 'Beispielkonfiguration nennt die Standardfristen');
 
+// Target folders on servers with a personal namespace.
+$nsReset = static function (array $extra) use ($imapSet): void {
+    $imapSet(static function (array &$s) use ($extra): void {
+        $s = $extra + ['caps' => 'MOVE UIDPLUS NAMESPACE', 'prefix' => 'INBOX.', 'delim' => '.', 'folders' => ['INBOX' => []], 'log' => []] + $s;
+    });
+};
+$inCfg->inboxReviewRetentionDays = 0;
+$inCfg->inboxProcessedRetentionDays = 90;
+$nsReset([]);
+$deliver('ns1', $replyMail($mimeText('weg'), ['Auto-Submitted' => 'auto-replied']));
+$inApp->processInbox(120, $t0);
+$nsMoved = $folderHas('INBOX.QSL-Verarbeitet') === ['ns1'] && isset($imapState()['folders']['INBOX.QSL-Pruefen']);
+$nsPage = $inApp->handle('GET', '/posteingang', [], [], [], null, $chef)->body;
+$nsClean = $inApp->processInbox(120, $t0 + 91 * $day);
+$creates = array_filter($imapState()['log'], static fn(string $c): bool => str_starts_with($c, 'CREATE'));
+check(
+    $nsMoved && str_contains($nsPage, 'INBOX.QSL-Verarbeitet') && $nsClean['deleted'] === 1 && count($creates) === 2,
+    'Zielordner entstehen im Namensraum INBOX. und werden danach wiederverwendet'
+);
+
+$nsEnsure = static function (string $folder) use ($inCfg): string {
+    $client = new QslMail\ImapClient($inCfg);
+    $client->connect();
+    try {
+        $client->ensureFolder($folder);
+        return $client->actualFolder($folder);
+    } catch (QslMail\ImapError $exc) {
+        return $exc->getMessage();
+    } finally {
+        $client->close();
+    }
+};
+$nsReset([]);
+$nested = $nsEnsure('INBOX/QSL geprüft');
+$nsReset(['caps' => 'MOVE UIDPLUS']);
+$oldServer = $nsEnsure('QSL-Verarbeitet');
+$again = $nsEnsure('QSL-Verarbeitet');
+$nsReset(['caps' => 'MOVE', 'prefix' => '', 'delim' => '/', 'hide_list' => true, 'folders' => ['INBOX' => [], 'QSL fertig' => []]]);
+$hidden = $nsEnsure('QSL fertig');
+$hiddenCreates = array_filter($imapState()['log'], static fn(string $c): bool => str_starts_with($c, 'CREATE'));
+$nsReset(['hide_list' => false]);
+check(
+    $nested === 'INBOX.QSL geprüft' && $oldServer === 'INBOX.QSL-Verarbeitet' && $again === $oldServer
+    && $hidden === 'QSL fertig' && $hiddenCreates === [],
+    'Trennzeichen, Umlaute, Leerzeichen und vor LIST verborgene vorhandene Ordner werden berücksichtigt'
+);
+$nsReset(['deny_create' => true]);
+$denied = $nsEnsure('QSL-Verarbeitet');
+check(
+    str_contains($denied, '"INBOX.QSL-Verarbeitet"') && str_contains($denied, 'NO [NOPERM] Permission denied') && !str_contains($denied, 'inbox@example.org'),
+    'Scheitert das Anlegen, nennt der Fehler Ordner und Serverantwort ohne Zugangsdaten'
+);
+
 proc_terminate($imapProc);
 proc_close($imapProc);
 

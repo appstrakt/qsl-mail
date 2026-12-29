@@ -50,9 +50,29 @@ while (true) {
         } elseif (!$authed) {
             $reply = $no;
         } elseif (preg_match('/^LIST "" (".*")$/', $cmd, $m)) {
-            $reply = (isset($state['folders'][$unquote($m[1])]) ? "* LIST () \"/\" {$m[1]}\r\n" : '') . $ok;
+            $delim = $state['delim'] ?? '/';
+            if ($m[1] === '""') {
+                $reply = "* LIST (\\Noselect) \"{$delim}\" \"\"\r\n" . $ok;
+            } else {
+                $reply = (empty($state['hide_list']) && isset($state['folders'][$unquote($m[1])]) ? "* LIST () \"{$delim}\" {$m[1]}\r\n" : '') . $ok;
+            }
+        } elseif ($verb === 'NAMESPACE') {
+            $reply = '* NAMESPACE (("' . ($state['prefix'] ?? '') . '" "' . ($state['delim'] ?? '/') . "\")) NIL NIL\r\n" . $ok;
+        } elseif (preg_match('/^STATUS (".*") /', $cmd, $m)) {
+            $reply = isset($state['folders'][$unquote($m[1])]) ? "* STATUS {$m[1]} (MESSAGES 0)\r\n" . $ok : $no;
         } elseif (preg_match('/^CREATE (".*")$/', $cmd, $m)) {
-            $state['folders'][$unquote($m[1])] = [];
+            $new = $unquote($m[1]);
+            if (isset($state['folders'][$new])) {
+                $reply = "{$tag} NO [ALREADYEXISTS] Mailbox already exists\r\n";
+            } elseif (!empty($state['deny_create'])) {
+                $reply = "{$tag} NO [NOPERM] Permission denied for " . $state['user'] . "\r\n";
+            } elseif (!str_starts_with($new, $state['prefix'] ?? '')) {
+                $reply = "{$tag} NO Client tried to access nonexistent namespace. (Mailbox name should probably be prefixed with: {$state['prefix']})\r\n";
+            } elseif (($state['delim'] ?? '/') === '.' && str_contains($new, '/')) {
+                $reply = "{$tag} NO Character not allowed in mailbox name: '/'\r\n";
+            } else {
+                $state['folders'][$new] = [];
+            }
         } elseif ($verb === 'SUBSCRIBE') {
         } elseif (preg_match('/^(?:SELECT|EXAMINE) (".*")$/', $cmd, $m)) {
             $selected = $unquote($m[1]);

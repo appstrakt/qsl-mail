@@ -1696,13 +1696,15 @@ final class Application
         $configured = $this->config->inboxConfigured();
         $usage = null;
         $usageFailed = false;
+        $folders = $this->inboxFolders();
         if ($configured) {
             $imap = new ImapClient($this->config, 8);
             try {
                 $imap->connect();
                 $usage = ['quota' => $imap->quota($this->config->inboxFolder), 'folders' => [], 'count' => 0, 'bytes' => 0];
-                foreach ($this->inboxFolders() as $role => [$folder, $days]) {
+                foreach ($folders as $role => [$folder, $days]) {
                     $measured = $imap->folderUsage($folder);
+                    $folder = $folders[$role][0] = $imap->actualFolder($folder);
                     $usage['folders'][] = ['role' => $role, 'name' => $folder, 'days' => $days, 'usage' => $measured];
                     $usage['count'] += $measured['count'] ?? 0;
                     $usage['bytes'] += $measured['bytes'] ?? 0;
@@ -1720,7 +1722,7 @@ final class Application
             'configured' => $configured,
             'active' => $this->inboxActive(),
             'reply_addr' => $this->config->inboxReplyAddr,
-            'folders' => $this->inboxFolders(),
+            'folders' => $folders,
             'usage' => $usage,
             'usage_failed' => $usageFailed,
             'notice' => match ($state) {
@@ -1829,6 +1831,7 @@ final class Application
             if ($role === 'inbox' || $days <= 0) {
                 continue;
             }
+            $folder = $imap->actualFolder($folder);
             try {
                 if (!$imap->canDelete()) {
                     $stats['cleanup'][] = "Aufräumen in {$folder} übersprungen: Server kann kein UIDPLUS";

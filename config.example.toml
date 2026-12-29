@@ -54,7 +54,8 @@ imap_security = "ssl"
 imap_port = 993
 imap_username = ""
 imap_password = ""
-# Ordner, der gelesen wird. Fehlende Zielordner legt qsl-mail selbst an.
+# Ordner, der gelesen wird. Fehlende Zielordner legt qsl-mail selbst an, falls der Server es
+# verlangt automatisch unterhalb von INBOX (z. B. INBOX.QSL-Verarbeitet).
 folder = "INBOX"
 processed_folder = "QSL-Verarbeitet"
 review_folder = "QSL-Pruefen"

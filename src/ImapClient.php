@@ -21,6 +21,11 @@ final class ImapClient
     private int $literalLimit = 1024 * 1024;
     private string $selected = '';
     private bool $readOnly = true;
+    private string $lastStatus = '';
+    /** @var array{0:string,1:string}|null */
+    private ?array $namespace = null;
+    /** @var array<string,string> configured target folder => actual folder on the server */
+    private array $resolved = [];
 
     public function __construct(private Config $config, private int $timeout = 30)
     {
@@ -83,6 +88,7 @@ final class ImapClient
     /** @return array{exists:int,validity:string} */
     public function select(string $folder, bool $readOnly = false): array
     {
+        $folder = $this->resolved[$folder] ?? $folder;
         $this->selected = $folder;
         $this->readOnly = $readOnly;
         $info = ['exists' => 0, 'validity' => ''];
@@ -100,6 +106,9 @@ final class ImapClient
     /** @return array{count:int,bytes:int}|null null when the folder does not exist yet */
     public function folderUsage(string $folder): ?array
     {
+        if ($folder !== $this->config->inboxFolder) {
+            $folder = $this->resolveTarget($folder);
+        }
         if (!$this->folderExists($folder)) {
             return null;
         }
@@ -137,7 +146,10 @@ final class ImapClient
     /** Permanently removes single messages of the selected target folder. @param list<int> $uids */
     public function delete(array $uids): void
     {
-        $allowed = [strtolower($this->config->inboxProcessedFolder), strtolower($this->config->inboxReviewFolder)];
+        $allowed = [];
+        foreach ([$this->config->inboxProcessedFolder, $this->config->inboxReviewFolder] as $target) {
+            $allowed[] = strtolower($this->resolved[$target] ?? $target);
+        }
         $current = strtolower($this->selected);
         if ($this->readOnly || !$this->canDelete() || $current === strtolower($this->config->inboxFolder) || !in_array($current, $allowed, true)) {
             throw new ImapError('Löschen in diesem IMAP-Ordner ist nicht erlaubt');
@@ -151,22 +163,141 @@ final class ImapClient
 
     private function folderExists(string $folder): bool
     {
-        foreach ($this->command('LIST "" ' . $this->quote(self::encodeFolder($folder)), 'Suche nach Ordner') as $response) {
-            if (stripos($response['text'], '* LIST ') === 0) {
+        $quoted = $this->quote(self::encodeFolder($folder));
+        foreach ($this->command('LIST "" ' . $quoted, 'Suche nach Ordner', true) as $response) {
+            if (stripos($response['text'], '* LIST ') === 0
+                && preg_match('/^\* LIST \([^)]*\\\\(Noselect|NonExistent)\b/i', $response['text']) !== 1) {
                 return true;
             }
         }
-        return false;
+        // Some servers hide existing folders from LIST.
+        $this->command("STATUS {$quoted} (MESSAGES)", 'Suche nach Ordner', true);
+        return $this->lastOk();
+    }
+
+    /** @return array{0:string,1:string} prefix and delimiter of the personal namespace */
+    private function namespace(): array
+    {
+        if ($this->namespace !== null) {
+            return $this->namespace;
+        }
+        $string = '("(?:[^"\\\\]|\\\\.)*"|NIL)';
+        $decode = static fn(string $v): string => strtoupper($v) === 'NIL' ? '' : stripcslashes(substr($v, 1, -1));
+        if ($this->can('NAMESPACE') || $this->can('IMAP4REV2')) {
+            foreach ($this->command('NAMESPACE', 'NAMESPACE', true) as $response) {
+                if (preg_match('/^\* NAMESPACE \(\(' . $string . ' ' . $string . '/i', $response['text'], $m) === 1) {
+                    $prefix = (string) mb_convert_encoding($decode($m[1]), 'UTF-8', 'UTF7-IMAP');
+                    return $this->namespace = [$prefix, $decode($m[2])];
+                }
+            }
+        }
+        foreach ($this->command('LIST "" ""', 'Abfrage des Ordnertrennzeichens', true) as $response) {
+            if (preg_match('/^\* LIST \([^)]*\) ' . $string . '/i', $response['text'], $m) === 1) {
+                return $this->namespace = ['', $decode($m[1])];
+            }
+        }
+        return $this->namespace = ['', ''];
+    }
+
+    /** Name under which a target folder can live on this server, e.g. "INBOX.QSL-Verarbeitet". */
+    private function namespaced(string $folder): string
+    {
+        [$prefix, $delim] = $this->namespace();
+        if ($delim !== '' && $delim !== '/') {
+            $folder = str_replace('/', $delim, $folder);
+        }
+        if ($prefix === '' || strncasecmp($folder, $prefix, strlen($prefix)) === 0) {
+            return $folder;
+        }
+        return $prefix . $folder;
+    }
+
+    private function resolveTarget(string $folder): string
+    {
+        if (isset($this->resolved[$folder])) {
+            return $this->resolved[$folder];
+        }
+        $actual = $folder;
+        if (!$this->folderExists($folder)) {
+            $actual = $this->namespaced($folder);
+            $fallback = $this->fallbackFolder($actual);
+            if ($fallback !== null && !$this->folderExists($actual) && $this->folderExists($fallback)) {
+                $actual = $fallback;
+            }
+        }
+        $taken = array_merge([$this->config->inboxFolder], array_values($this->resolved));
+        if (in_array(strtolower($actual), array_map('strtolower', $taken), true)) {
+            throw new ImapError("Der Zielordner \"{$folder}\" fällt auf dem Server mit einem anderen verwendeten Ordner zusammen");
+        }
+        return $this->resolved[$folder] = $actual;
+    }
+
+    /** Actual name of a target folder after ensureFolder() or folderUsage(). */
+    public function actualFolder(string $folder): string
+    {
+        return $this->resolved[$folder] ?? $folder;
     }
 
     public function ensureFolder(string $folder): void
     {
-        $quoted = $this->quote(self::encodeFolder($folder));
-        if ($this->folderExists($folder)) {
+        $actual = $this->resolveTarget($folder);
+        if ($this->folderExists($actual)) {
             return;
         }
-        $this->command('CREATE ' . $quoted, 'Anlegen eines Zielordners');
+        $quoted = $this->quote(self::encodeFolder($actual));
+        $this->command('CREATE ' . $quoted, 'Anlegen eines Zielordners', true);
+        if (!$this->lastOk()) {
+            $answer = $this->safeAnswer();
+            if (stripos($this->lastStatus, '[ALREADYEXISTS]') !== false || $this->folderExists($actual)) {
+                return;
+            }
+            $fallback = $this->fallbackFolder($actual);
+            if ($fallback !== null && strcasecmp($fallback, $this->config->inboxFolder) !== 0
+                && !in_array(strtolower($fallback), array_map('strtolower', $this->resolved), true)) {
+                $quotedFallback = $this->quote(self::encodeFolder($fallback));
+                if (!$this->folderExists($fallback)) {
+                    $this->command('CREATE ' . $quotedFallback, 'Anlegen eines Zielordners', true);
+                    $created = $this->lastOk();
+                } else {
+                    $created = true;
+                }
+                if ($created) {
+                    $this->resolved[$folder] = $fallback;
+                    $this->command('SUBSCRIBE ' . $quotedFallback, 'Abonnieren eines Zielordners', true);
+                    return;
+                }
+            }
+            throw new ImapError("Anlegen des Zielordners \"{$actual}\" fehlgeschlagen. Antwort des Servers: {$answer}");
+        }
         $this->command('SUBSCRIBE ' . $quoted, 'Abonnieren eines Zielordners', true);
+    }
+
+    /** Older servers without NAMESPACE may still keep every folder below INBOX. */
+    private function fallbackFolder(string $actual): ?string
+    {
+        [$prefix, $delim] = $this->namespace();
+        if ($prefix !== '' || $delim === '' || $this->can('NAMESPACE') || $this->can('IMAP4REV2')
+            || strncasecmp($actual, 'INBOX' . $delim, 6) === 0) {
+            return null;
+        }
+        return 'INBOX' . $delim . $actual;
+    }
+
+    private function lastOk(): bool
+    {
+        return preg_match('/^OK\b/i', $this->lastStatus) === 1;
+    }
+
+    private function safeAnswer(): string
+    {
+        $answer = $this->lastStatus;
+        foreach ([$this->config->inboxPassword, $this->config->inboxUsername] as $secret) {
+            if ($secret !== '') {
+                $answer = str_ireplace($secret, '***', $answer);
+            }
+        }
+        $answer = (string) preg_replace('/[\x00-\x1f\x7f]+/', ' ', mb_scrub($answer, 'UTF-8'));
+        return mb_substr(trim($answer), 0, 200);
     }
 
     /** @return list<int> */
@@ -219,6 +350,7 @@ final class ImapClient
 
     public function move(int $uid, string $folder): void
     {
+        $folder = $this->resolved[$folder] ?? $folder;
         $quoted = $this->quote(self::encodeFolder($folder));
         if ($this->can('MOVE')) {
             $this->command("UID MOVE {$uid} {$quoted}", 'Verschieben einer Mail');
@@ -332,6 +464,7 @@ final class ImapClient
             $literals = [];
             $line = $this->readLine();
             if (str_starts_with($line, $tag . ' ')) {
+                $this->lastStatus = substr($line, strlen($tag) + 1);
                 if (preg_match('/^\S+ OK\b/i', $line) !== 1 && !$tolerate) {
                     throw new ImapError($label . ' fehlgeschlagen');
                 }
