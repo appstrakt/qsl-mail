@@ -18,6 +18,7 @@ spl_autoload_register(static function (string $class): void {
         'HamQthClient' => 'Callbook.php',
         'Mailer' => 'Mailer.php',
         'SmtpMailer' => 'Mailer.php',
+        'ImapError' => 'ImapClient.php',
     ];
     $path = __DIR__ . '/' . ($map[$short] ?? (str_replace('\\', '/', $short) . '.php'));
     if (is_file($path)) {

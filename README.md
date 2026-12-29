@@ -23,6 +23,7 @@ cp config.example.toml config.toml
 | QRZ-Benutzer und Passwort | `[qrz]` | `QRZ_USERNAME`, `QRZ_PASSWORD` |
 | HamQTH-Benutzer und Passwort | `[hamqth]` | `HAMQTH_USERNAME`, `HAMQTH_PASSWORD` |
 | SMTP | `[smtp]` | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` |
+| Gegenkarten per E-Mail-Antwort (optional) | `[inbox]` | `INBOX_ENABLED`, `INBOX_REPLY_ADDR`, `INBOX_IMAP_HOST`, `INBOX_IMAP_USERNAME`, `INBOX_IMAP_PASSWORD` usw. |
 | Anmeldung (`off`, `local`, `wavelog`) | `[auth]` `mode` | `QSLMAIL_AUTH_MODE` |
 | Mindestlänge neuer Passwörter (Standard 8) | `[auth]` `min_password_length` | `QSLMAIL_MIN_PASSWORD_LENGTH` |
 | Schlüssel für gespeicherte Wavelog-Token (optional) | `[auth]` `secret_key` | `QSLMAIL_SECRET_KEY` |
@@ -181,6 +182,27 @@ Auf dem Server den Befehl etwa alle 15 Minuten starten, als geplante Aufgabe in 
 
 Von Hand geht derselbe Befehl. Ein zweiter Lauf startet nicht, solange der erste die Sperre `data/adressen.lock` hält. Das Zeitbudget ist 60 Sekunden, änderbar mit `--budget=90`. Das Ergebnis steht in `data/adressen.log`, ohne Token oder Passwörter. Den Befehl als denselben Benutzer ausführen, unter dem die Website läuft.
 
+## Gegenkarten per E-Mail-Antwort
+
+Die Funktion ist standardmäßig aus. Solange sie aus oder unvollständig eingerichtet ist, bleibt der Versand unverändert. Die PHP-Erweiterung `imap` wird nicht gebraucht, `openssl` für TLS schon.
+
+1. Ein eigenes Postfach für Antworten anlegen, zum Beispiel `qsl-antwort@example.org`, und IMAP-Zugang dafür erlauben. Unterstützt wird die Anmeldung mit Benutzername und Passwort, kein OAuth.
+2. In `config.toml` den Abschnitt `[inbox]` ausfüllen (alle Schlüssel stehen in `config.example.toml`) und `enabled = true` setzen. Jeder Schlüssel geht auch als Umgebungsvariable `INBOX_<SCHLÜSSEL>`. `imap_security` ist `ssl` oder `starttls`. Verlangt der Server Unterordner unterhalb von `INBOX`, die Zielordner etwa als `INBOX.QSL-Verarbeitet` angeben.
+3. `plus_addressing = true` nur setzen, wenn der Mailserver `name+kennung@example.org` zustellt. Sonst gehen Antworten verloren.
+4. `php bin/posteingang.php` einmal von Hand starten und danach als geplante Aufgabe einrichten, unter dem Benutzer der Website:
+
+```bash
+*/10 * * * * php /pfad/zu/qsl-mail/bin/posteingang.php
+```
+
+Ab dann trägt jede verschickte Mail eine zufällige `Message-ID`, `Reply-To` und einen deutsch-englischen Hinweis am Ende des Textes, auch bei gespeicherten Vorlagen.
+
+- **Zuordnung:** Plus-Adresse und `In-Reply-To`, dann `References`, dann ein zitierter Bestätigungslink. Über den Link werden auch Antworten auf ältere Mails erkannt, wenn sie in diesem Postfach ankommen. Die Absenderadresse spielt keine Rolle.
+- **Übernahme:** Das Bild wird wie ein Upload gespeichert und das QSO in Wavelog bestätigt. Schlägt das fehl, versucht es jeder weitere Lauf erneut. Bei mehreren Bildern zählt das mit den meisten Pixeln. Ignoriert werden die eigene Karte (auch verkleinert oder neu komprimiert), Bilder unter 300 × 200 Pixeln, Signaturen, Visitenkarten und Termine. Automatische Antworten, Bounces und ein erneut geschicktes identisches Bild wandern ohne Änderung in `processed_folder`.
+- **Prüfung:** Unklare oder fehlende Zuordnung, Mails ohne Karte, abgelehnte Formate, zu große Dateien und Mails zu einer schon vorhandenen Gegenkarte kommen in `review_folder`. Ist das Konto bekannt, gibt es einen Protokolleintrag „E-Mail zur Prüfung“.
+- **Grenzen:** `max_message_mb` (Standard 25), `max_per_run` (Standard 50), Bilder bis 8 MB und 40 Megapixel. Mit `since = "JJJJ-MM-TT"` bleiben ältere Mails unberührt, was in einem schon benutzten Postfach sinnvoll ist.
+- **Betrieb:** Mails werden nur verschoben, nie gelöscht und nie beantwortet. Der Server muss `MOVE` oder `UIDPLUS` können. Bereits verarbeitete Mails merkt sich die Datenbank. Die Sperre liegt in `data/posteingang.lock`, das Ergebnis ohne Zugangsdaten und Mailinhalte in `data/posteingang.log`. Wird ein Konto gelöscht, verschwinden seine Einträge aus der Datenbank; die Mails im Postfach bleiben.
+
 ## Hilfe
 
 Auf jeder Betreiberseite, der Anmeldung, der Vorschau und der Bestätigungsseite gibt es **Hilfe zu dieser Seite**. Fragezeichen an Filtern, Häkchen, Designwahl, Token, Layoutfeldern und Rollen zeigen einen kurzen Hinweis. Das **Handbuch** steht im Menü unter `/handbuch` und als Text in `docs/handbuch.md`.
@@ -191,4 +213,4 @@ Auf jeder Betreiberseite, der Anmeldung, der Vorschau und der Bestätigungsseite
 php tests/run.php
 ```
 
-Die Tests mocken Wavelog, QRZ und SMTP und rufen keine echten externen Dienste auf.
+Die Tests mocken Wavelog, QRZ und SMTP, nutzen einen lokalen simulierten IMAP-Server und rufen keine echten externen Dienste auf.

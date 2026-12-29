@@ -13,10 +13,13 @@ final class Store
     public const EVENT_CARD_SENT = 'card_sent';
     public const EVENT_REPLY_RECEIVED = 'reply_received';
     public const EVENT_WAVELOG_CONFIRMED = 'wavelog_confirmed';
+    /** E-mail reply that was not taken over and waits in the review folder. */
+    public const EVENT_MAIL_REVIEW = 'mail_review';
     public const EVENT_TYPES = [
         self::EVENT_CARD_SENT,
         self::EVENT_REPLY_RECEIVED,
         self::EVENT_WAVELOG_CONFIRMED,
+        self::EVENT_MAIL_REVIEW,
     ];
 
     /** Data of the former single-operator setup belongs to this account. */
@@ -96,6 +99,21 @@ final class Store
         $this->ensureColumn('sends', 'design_id', 'INTEGER');
         $this->ensureColumn('sends', 'design_name', 'TEXT NOT NULL DEFAULT \'\'');
         $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_sends_account ON sends (account_id, qso_id)');
+        $this->ensureColumn('sends', 'reply_key', 'TEXT');
+        $this->pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sends_reply_key ON sends (reply_key)');
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS inbox_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id INTEGER NOT NULL DEFAULT 0,
+                send_token TEXT NOT NULL DEFAULT \'\',
+                message_key TEXT UNIQUE NOT NULL,
+                outcome TEXT NOT NULL,
+                target TEXT NOT NULL,
+                confirm_pending INTEGER NOT NULL DEFAULT 0,
+                confirm_attempts INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            )'
+        );
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS card_designs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1393,7 +1411,7 @@ final class Store
         }
         $this->pdo->beginTransaction();
         try {
-            foreach (['sends', 'event_log', 'mail_templates', 'callbook_lookups', 'contact_names', 'card_options', 'settings', 'card_layouts', 'send_runs'] as $table) {
+            foreach (['sends', 'event_log', 'mail_templates', 'callbook_lookups', 'contact_names', 'card_options', 'settings', 'card_layouts', 'send_runs', 'inbox_messages'] as $table) {
                 $stmt = $this->pdo->prepare('DELETE FROM ' . $table . ' WHERE account_id = ?');
                 $stmt->execute([$accountId]);
             }
@@ -1432,6 +1450,88 @@ final class Store
     public function cardBytes(string $cardName): string
     {
         return (string) file_get_contents($this->cardDir . '/' . $cardName);
+    }
+
+    /** Unguessable key for the Message-ID and plus address of one send; lower case survives any mail server. */
+    public function assignReplyKey(string $token): string
+    {
+        $key = bin2hex(random_bytes(16));
+        $this->pdo->prepare('UPDATE sends SET reply_key = ? WHERE token = ?')->execute([$key, $token]);
+        return $key;
+    }
+
+    public function tokenForReplyKey(string $key): ?string
+    {
+        $stmt = $this->pdo->prepare('SELECT token FROM sends WHERE reply_key = ?');
+        $stmt->execute([strtolower($key)]);
+        $token = $stmt->fetchColumn();
+        return $token === false ? null : (string) $token;
+    }
+
+    public function inboxMessage(string $messageKey): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM inbox_messages WHERE message_key = ?');
+        $stmt->execute([$messageKey]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : $row;
+    }
+
+    public function recordInboxMessage(string $messageKey, int $accountId, string $sendToken, string $outcome, string $target, bool $confirmPending = false): int
+    {
+        $this->pdo->prepare(
+            'INSERT INTO inbox_messages (account_id, send_token, message_key, outcome, target, confirm_pending, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+        )->execute([$accountId, $sendToken, $messageKey, $outcome, $target, $confirmPending ? 1 : 0, gmdate('c')]);
+        return (int) $this->pdo->lastInsertId();
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function pendingInboxConfirmations(int $limit = 50): array
+    {
+        $stmt = $this->pdo->prepare('SELECT * FROM inbox_messages WHERE confirm_pending = 1 ORDER BY confirm_attempts ASC, id ASC LIMIT ?');
+        $stmt->bindValue(1, $limit, \PDO::PARAM_INT);
+        $stmt->execute();
+        return $stmt->fetchAll(\PDO::FETCH_ASSOC);
+    }
+
+    public function finishInboxConfirmation(int $id, bool $done): void
+    {
+        $sql = $done
+            ? 'UPDATE inbox_messages SET confirm_pending = 0 WHERE id = ?'
+            : 'UPDATE inbox_messages SET confirm_attempts = confirm_attempts + 1 WHERE id = ?';
+        $this->pdo->prepare($sql)->execute([$id]);
+    }
+
+    /** Stores a card only while the send has none, so a parallel upload over the link is never replaced. */
+    public function saveUploadIfMissing(string $token, string $filename, string $content): bool
+    {
+        $stored = $token . '-' . (preg_replace('/[^A-Za-z0-9._-]/', '', $filename) ?: 'upload.png');
+        $path = $this->uploadDir . '/' . $stored;
+        $stmt = $this->pdo->prepare(
+            'UPDATE sends SET uploaded_at = ?, upload_name = ? WHERE token = ? AND (upload_name IS NULL OR upload_name = \'\')'
+        );
+        $stmt->execute([gmdate('c'), $stored, $token]);
+        if ($stmt->rowCount() === 0) {
+            return false;
+        }
+        if (file_put_contents($path, $content) !== strlen($content)) {
+            @unlink($path);
+            throw new \RuntimeException('Gegenkarte konnte nicht gespeichert werden');
+        }
+        return true;
+    }
+
+    /** @template T @param callable():T $work @return T */
+    public function transaction(callable $work): mixed
+    {
+        $this->pdo->beginTransaction();
+        try {
+            $result = $work();
+            $this->pdo->commit();
+            return $result;
+        } catch (\Throwable $exc) {
+            $this->pdo->rollBack();
+            throw $exc;
+        }
     }
 
     public function uploadPath(string $uploadName): string
@@ -1554,6 +1654,7 @@ final class Store
             self::EVENT_CARD_SENT => 0,
             self::EVENT_REPLY_RECEIVED => 0,
             self::EVENT_WAVELOG_CONFIRMED => 0,
+            self::EVENT_MAIL_REVIEW => 0,
         ];
         $stmt = $this->pdo->prepare('SELECT event_type, COUNT(*) AS cnt FROM event_log WHERE account_id = ? GROUP BY event_type');
         $stmt->execute([$this->accountId]);

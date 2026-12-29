@@ -296,6 +296,18 @@ return array (
     'protocol.event_sent' => 'Karte verschickt',
     'protocol.event_reply' => 'Antwort eingegangen',
     'protocol.event_wavelog' => 'In Wavelog bestätigt',
+    'protocol.mail_review' => 'E-Mail zur Prüfung (%d)',
+    'protocol.event_mail_review' => 'E-Mail zur Prüfung',
+    'inbox.log.received' => 'Gegenkarte per E-Mail-Antwort erhalten',
+    'inbox.log.received_largest' => 'Gegenkarte per E-Mail-Antwort erhalten · %d Bilder in der Mail, das größte wurde übernommen',
+    'inbox.log.ambiguous' => 'E-Mail nicht übernommen: Sie verweist auf mehrere verschickte Karten',
+    'inbox.log.mail_too_large' => 'E-Mail nicht übernommen: Die Mail ist größer als %d MB',
+    'inbox.log.unreadable' => 'E-Mail nicht übernommen: Der Aufbau der Mail ließ sich nicht vollständig lesen',
+    'inbox.log.no_card' => 'E-Mail nicht übernommen: keine Gegenkarte gefunden',
+    'inbox.log.format' => 'E-Mail nicht übernommen: Dateiformat %s wird nicht unterstützt (erlaubt sind PNG, JPEG, WebP)',
+    'inbox.log.too_large' => 'E-Mail nicht übernommen: Das Bild ist zu groß (höchstens 8 MB und 40 Megapixel)',
+    'inbox.log.invalid' => 'E-Mail nicht übernommen: Das Bild ist beschädigt oder nicht lesbar',
+    'inbox.log.exists' => 'E-Mail nicht übernommen: Für diese Karte liegt schon eine Gegenkarte vor',
     'account.title' => 'Konto · QSL-Mail',
     'account.subtitle' => 'Eigenes Konto',
     'account.must_change' => 'Bitte jetzt ein eigenes Passwort festlegen. Erst danach sind die übrigen Seiten erreichbar.',
@@ -683,6 +695,7 @@ return array (
         3 => 'In Wavelog hochgeladen: merkt, dass diese Karte schon übernommen wurde. Die Änderung wird sofort gespeichert.',
         4 => 'Ausgewählte herunterladen: lädt die angekreuzten Karten dieser Seite.',
         5 => 'Als in Wavelog hochgeladen markieren: setzt das Häkchen für alle angekreuzten Karten.',
+        6 => 'Ist der Empfang per E-Mail eingeschaltet, erscheinen hier auch Gegenkarten, die als Antwort auf eine QSL-Mail kamen.',
       ),
     ),
     'templates' => 
@@ -699,6 +712,7 @@ return array (
         4 => 'Als Standard-Vorlage: diese Vorlage ist bei einem neuen Versandlauf vorausgewählt.',
         5 => 'Vorlage speichern, Als neue Kopie speichern und Vorlage löschen: die letzte verbleibende Vorlage lässt sich nicht löschen.',
         6 => 'Live-Vorschau: zeigt Betreff und Text mit Beispieldaten. Bestätigungsseite ansehen öffnet die Vorschau der Empfängerseite.',
+        7 => 'Ist der Empfang per E-Mail eingeschaltet, hängt qsl-mail an jede Mail automatisch den Hinweis an, dass man mit der eigenen Karte antworten kann. Die Vorschau zeigt ihn mit an.',
       ),
     ),
     'design' => 
@@ -749,6 +763,7 @@ return array (
         3 => 'Details eines Versands nennen unter anderem das verwendete Design und den Versandlauf.',
         4 => 'Flagge hinter dem Rufzeichen: erscheint, wenn zum QSO ein gespeichertes Herkunftsland vorliegt. Der deutsche Landesname steht beim Darüberfahren, Fokussieren oder Antippen.',
         5 => 'Jeder Eintrag gehört zum eigenen Konto. Andere Konten sehen ihn nicht.',
+        6 => 'E-Mail zur Prüfung: Eine Antwort per E-Mail wurde nicht übernommen. Die Details nennen den Grund, die Mail selbst liegt im Prüfordner des Postfachs.',
       ),
     ),
     'account' => 
@@ -936,6 +951,18 @@ return array (
     ),
     5 => 
     array (
+      'id' => 'antwort-per-mail',
+      'title' => 'Gegenkarte per E-Mail-Antwort',
+      'paragraphs' => 
+      array (
+        0 => 'Wenn der Betreiber den Empfang per E-Mail eingeschaltet hat, kann die Gegenstation ihre Karte auch als Antwort auf die QSL-Mail schicken, eingefügt oder angehängt. Erlaubt sind wie beim Upload PNG, JPEG und WebP bis 8 MB. Jede verschickte Mail enthält dann einen Hinweis darauf.',
+        1 => 'Ein Hintergrundlauf liest das Antwortpostfach regelmäßig. Er ordnet eine Antwort über die Kennung in der ursprünglichen Mail oder über den zitierten Bestätigungslink zu. Die Absenderadresse allein reicht dafür nicht, und mit gültiger Kennung darf sie abweichen.',
+        2 => 'Die gefundene Karte wird wie ein Upload gespeichert und das QSO in Wavelog bestätigt. Ist Wavelog gerade nicht erreichbar, holt ein späterer Lauf die Bestätigung nach. Enthält die Mail mehrere Bilder, wird das größte übernommen und das im Protokoll vermerkt. Die eigene Karte im Zitat, kleine Logos, automatische Antworten und Unzustellbarkeitsmeldungen werden ignoriert.',
+        3 => 'Eine schon vorhandene Gegenkarte wird per E-Mail nicht ersetzt. Solche Mails, Antworten ohne Karte, nicht unterstützte Formate und unklare Zuordnungen verschiebt qsl-mail in einen Prüfordner im Postfach. Ist das Konto bekannt, steht der Grund im Protokoll unter „E-Mail zur Prüfung“. Verarbeitete Mails kommen in einen eigenen Ordner. Es wird nichts gelöscht und niemand bekommt eine automatische Antwort.',
+      ),
+    ),
+    6 => 
+    array (
       'id' => 'erhaltene-karten',
       'title' => 'Erhaltene Karten',
       'paragraphs' => 
@@ -944,7 +971,7 @@ return array (
         1 => '„In Wavelog hochgeladen“ merkt den eigenen Arbeitsstand. Der Filter „Bereits in Wavelog hochgeladene Karten ausblenden“ ist standardmäßig an.',
       ),
     ),
-    6 => 
+    7 => 
     array (
       'id' => 'designs',
       'title' => 'Designs und Standardkarten',
@@ -955,7 +982,7 @@ return array (
         2 => 'Uploads sind PNG, JPEG oder WebP und müssen ungefähr DIN A6 sein, quer 148 × 105 mm oder hoch 105 × 148 mm. Sie werden auf 150 dpi skaliert.',
       ),
     ),
-    7 => 
+    8 => 
     array (
       'id' => 'designer',
       'title' => 'Kartendesigner',
@@ -966,7 +993,7 @@ return array (
         2 => 'Die Admin-Layouts der Standardkarten liegen in der Datenbank. php bin/kartenlayouts.php export <verzeichnis> schreibt nur diese gemeinsamen Layouts und ihre Logos, zugeordnet über den Dateinamen in assets/karten. php bin/kartenlayouts.php import <verzeichnis> liest sie auf einer Installation ein, die schon einmal gestartet wurde. Eigene Layouts der Benutzer, Konten und Token bleiben unberührt.',
       ),
     ),
-    8 => 
+    9 => 
     array (
       'id' => 'vorlagen',
       'title' => 'E-Mail-Vorlagen',
@@ -976,7 +1003,7 @@ return array (
         1 => 'Eine Vorlage kann als Standard für neue Versandläufe gelten. Die letzte Vorlage lässt sich nicht löschen. Welche Vorlage ein Lauf nutzt, wählt man auf der Übersicht.',
       ),
     ),
-    9 => 
+    10 => 
     array (
       'id' => 'protokoll',
       'title' => 'Protokoll',

@@ -1414,6 +1414,9 @@ final class Application
                 );
                 $recordToken = (string) $record['token'];
                 $confirmUrl = $this->confirmUrl($recordToken);
+                $reply = $this->config->inboxActive()
+                    ? SmtpMailer::replyHeaders($this->config, $this->store->assignReplyKey($recordToken))
+                    : null;
                 $message = SmtpMailer::build(
                     $this->config->smtpFrom !== '' ? $this->config->smtpFrom : 'qsl@localhost',
                     $email,
@@ -1426,6 +1429,7 @@ final class Application
                     $template,
                     $fields,
                     (string) $record['card_name'],
+                    $reply,
                 );
                 $this->mailer?->send($message);
                 $this->store->markSent($recordToken);
@@ -1618,21 +1622,7 @@ final class Application
                 );
             }
             if ($needsConfirm) {
-                $client = $this->requireWavelog();
-                $client->patchQso((int) $record['qso_id'], [
-                    'qsl_rcvd' => 'Y',
-                    'qsl_rcvd_via' => 'E',
-                    'qslrdate' => date('Y-m-d'),
-                ]);
-                $this->store->markConfirmed($token);
-                $this->store->logEvent(
-                    Store::EVENT_WAVELOG_CONFIRMED,
-                    (int) $record['qso_id'],
-                    (int) ($record['station_id'] ?? 0),
-                    (string) ($record['callsign'] ?? ''),
-                    $qsoSummary,
-                    'Erhalt in Wavelog bestätigt (qsl_rcvd=Y)',
-                );
+                $this->confirmInWavelog($record);
             }
             $notice = $messages['notice_confirmed'];
         } catch (\Throwable $exc) {
@@ -1653,6 +1643,200 @@ final class Application
             'error' => $error,
             'notice' => $notice,
         ])));
+    }
+
+    private function confirmInWavelog(array $record, ?string $date = null): void
+    {
+        $client = $this->requireWavelog();
+        $client->patchQso((int) $record['qso_id'], [
+            'qsl_rcvd' => 'Y',
+            'qsl_rcvd_via' => 'E',
+            'qslrdate' => $date ?? date('Y-m-d'),
+        ]);
+        $this->store->markConfirmed((string) $record['token']);
+        $this->logForRecord($record, Store::EVENT_WAVELOG_CONFIRMED, 'Erhalt in Wavelog bestätigt (qsl_rcvd=Y)');
+    }
+
+    private function logForRecord(array $record, string $eventType, string $detail): void
+    {
+        $this->store->logEvent(
+            $eventType,
+            (int) $record['qso_id'],
+            (int) ($record['station_id'] ?? 0),
+            (string) ($record['callsign'] ?? ''),
+            self::qsoSummaryFromRecord($record),
+            $detail,
+        );
+    }
+
+    /**
+     * One background run over the reply mailbox. Never answers a mail and never deletes one.
+     *
+     * @return array{accepted:int,review:int,ignored:int,repeated:int,confirmed:int,pending:int,incomplete:bool}
+     */
+    public function processInbox(float $budgetSeconds = 120.0): array
+    {
+        if (!$this->config->inboxActive()) {
+            throw new \RuntimeException($this->config->inboxProblem() ?? 'Posteingang ist ausgeschaltet');
+        }
+        I18n::boot($this->config->language);
+        $deadline = microtime(true) + $budgetSeconds;
+        $stats = ['accepted' => 0, 'review' => 0, 'ignored' => 0, 'repeated' => 0, 'confirmed' => 0, 'pending' => 0, 'incomplete' => false];
+        $failedAccounts = [];
+        foreach ($this->store->pendingInboxConfirmations() as $pending) {
+            if (microtime(true) > $deadline) {
+                $stats['incomplete'] = true;
+                break;
+            }
+            $this->settleInboxConfirmation((int) $pending['id'], (string) $pending['send_token'], (int) $pending['account_id'], $stats, $failedAccounts);
+        }
+
+        $limit = $this->config->inboxMaxMessageMb * 1024 * 1024;
+        $imap = new ImapClient($this->config);
+        $imap->connect();
+        try {
+            $imap->ensureFolder($this->config->inboxProcessedFolder);
+            $imap->ensureFolder($this->config->inboxReviewFolder);
+            $imap->select($this->config->inboxFolder);
+            $handled = 0;
+            foreach ($imap->search($this->config->inboxSince) as $uid) {
+                if ($handled >= $this->config->inboxMaxPerRun || microtime(true) > $deadline) {
+                    $stats['incomplete'] = true;
+                    break;
+                }
+                $size = $imap->size($uid);
+                if ($size === null) {
+                    continue;
+                }
+                $oversized = $size > $limit;
+                $raw = $imap->fetch($uid, $limit, $oversized);
+                if ($raw === null) {
+                    continue;
+                }
+                $handled++;
+                $key = hash('sha256', ($oversized ? 'oversized:' . $size . ':' : '') . $raw);
+                $known = $this->store->inboxMessage($key);
+                if ($known !== null) {
+                    $stats['repeated']++;
+                    $target = (string) $known['target'];
+                } else {
+                    [$outcome, $target, $confirm] = $this->handleInboxMail($key, MimeMessage::parse($raw), $oversized);
+                    $stats[$outcome]++;
+                    if ($confirm !== null) {
+                        $this->settleInboxConfirmation($confirm[0], $confirm[1], $confirm[2], $stats, $failedAccounts);
+                    }
+                }
+                $imap->move($uid, $target === 'processed' ? $this->config->inboxProcessedFolder : $this->config->inboxReviewFolder);
+            }
+        } finally {
+            $imap->close();
+            $this->deactivateAccount();
+        }
+        return $stats;
+    }
+
+    /** @return array{0:string,1:string,2:?array{0:int,1:string,2:int}} */
+    private function handleInboxMail(string $key, MimeMessage $mail, bool $oversized): array
+    {
+        if (InboxMail::isAutomatic($mail)) {
+            $this->store->recordInboxMessage($key, Store::GLOBAL_ACCOUNT_ID, '', 'ignored', 'processed');
+            return ['ignored', 'processed', null];
+        }
+        [$tokens, $ambiguous] = InboxMail::match($mail, $this->store, $this->config);
+        $records = [];
+        foreach ($tokens as $token) {
+            $record = $this->activeSendByToken($token);
+            if ($record !== null) {
+                $records[] = $record;
+            }
+        }
+        if ($records === []) {
+            $this->store->recordInboxMessage($key, Store::GLOBAL_ACCOUNT_ID, '', 'unmatched', 'review');
+            return ['review', 'review', null];
+        }
+        $record = $records[0];
+        $token = (string) $record['token'];
+        $account = (int) $record['account_id'];
+        $review = function (string $reason, int|string ...$args) use ($key, $record, $token, $account): array {
+            $this->store->transaction(function () use ($key, $record, $token, $account, $reason, $args): void {
+                $this->store->recordInboxMessage($key, $account, $token, $reason, 'review');
+                $this->store->useAccount($account);
+                $this->logForRecord($record, Store::EVENT_MAIL_REVIEW, InboxMail::logDetail($reason, ...$args));
+            });
+            return ['review', 'review', null];
+        };
+        if ($ambiguous) {
+            if (count(array_unique(array_column($records, 'account_id'))) > 1) {
+                $this->store->recordInboxMessage($key, Store::GLOBAL_ACCOUNT_ID, '', 'ambiguous', 'review');
+                return ['review', 'review', null];
+            }
+            return $review('ambiguous');
+        }
+        if ($oversized) {
+            return $review('mail_too_large', $this->config->inboxMaxMessageMb);
+        }
+        if ($mail->truncated) {
+            return $review('unreadable');
+        }
+        $ownName = (string) ($record['card_name'] ?? '');
+        $ownPath = $this->store->cardDir . '/' . $ownName;
+        $ownCard = $ownName !== '' && is_file($ownPath) ? $this->store->cardBytes($ownName) : '';
+        $pick = InboxMail::pickCard($mail, $ownCard, $ownName);
+        if ($pick['image'] === null) {
+            return $pick['problem'] === 'format' ? $review('format', $pick['format']) : $review($pick['problem']);
+        }
+        $image = $pick['image'];
+        try {
+            $this->validateUpload($image['type'], $image['data']);
+        } catch (\RuntimeException) {
+            return $review('invalid');
+        }
+        if (!empty($record['upload_name'])) {
+            $existing = $this->store->uploadPath((string) $record['upload_name']);
+            if (is_file($existing) && file_get_contents($existing) === $image['data']) {
+                $this->store->recordInboxMessage($key, $account, $token, 'duplicate', 'processed');
+                return ['ignored', 'processed', null];
+            }
+            return $review('exists');
+        }
+        $needsConfirm = empty($record['confirmed_at']);
+        $id = $this->store->transaction(function () use ($key, $record, $token, $account, $image, $pick, $needsConfirm): ?int {
+            if (!$this->store->saveUploadIfMissing($token, 'mail-' . substr($key, 0, 12) . '.' . $image['ext'], $image['data'])) {
+                return null;
+            }
+            $this->store->useAccount($account);
+            $this->logForRecord($record, Store::EVENT_REPLY_RECEIVED, $pick['count'] > 1
+                ? InboxMail::logDetail('received_largest', $pick['count'])
+                : InboxMail::logDetail('received'));
+            return $this->store->recordInboxMessage($key, $account, $token, 'accepted', 'processed', $needsConfirm);
+        });
+        if ($id === null) {
+            return $review('exists');
+        }
+        return ['accepted', 'processed', $needsConfirm ? [$id, $token, $account] : null];
+    }
+
+    private function settleInboxConfirmation(int $id, string $token, int $account, array &$stats, array &$failedAccounts): void
+    {
+        if (isset($failedAccounts[$account])) {
+            $stats['pending']++;
+            return;
+        }
+        $record = $this->activeSendByToken($token);
+        if ($record === null || !empty($record['confirmed_at'])) {
+            $this->store->finishInboxConfirmation($id, true);
+            return;
+        }
+        $received = strtotime((string) ($record['uploaded_at'] ?? '')) ?: time();
+        try {
+            $this->confirmInWavelog($record, date('Y-m-d', $received));
+            $this->store->finishInboxConfirmation($id, true);
+            $stats['confirmed']++;
+        } catch (\Throwable) {
+            $failedAccounts[$account] = true;
+            $this->store->finishInboxConfirmation($id, false);
+            $stats['pending']++;
+        }
     }
 
     /** Looks the send up across all accounts and continues as its owner: protocol entries and Wavelog updates use the owner's token. */
@@ -1728,7 +1912,7 @@ final class Application
                 'callsign' => $record['callsign'],
                 'qso' => $record['qso'],
                 'qso_summary' => $record['qso_summary'],
-                'detail' => $record['detail'],
+                'detail' => InboxMail::translateDetail($record['detail']),
                 'created_at' => $record['created_at'],
                 'created_at_utc' => self::formatUtcTimestamp($record['created_at']),
             ];
@@ -1738,6 +1922,7 @@ final class Application
             'station_id' => $stationId,
             'event_filter' => $eventFilter,
             'counts' => $counts,
+            'show_mail_review' => $this->config->inboxActive() || $counts[Store::EVENT_MAIL_REVIEW] > 0 || $eventFilter === Store::EVENT_MAIL_REVIEW,
             'entries' => $entries,
             'page' => $page,
             'per_page' => $perPage,
@@ -1756,6 +1941,7 @@ final class Application
             Store::EVENT_CARD_SENT => ['label' => I18n::t('protocol.event_sent'), 'badge_class' => 'log-badge-sent'],
             Store::EVENT_REPLY_RECEIVED => ['label' => I18n::t('protocol.event_reply'), 'badge_class' => 'log-badge-reply'],
             Store::EVENT_WAVELOG_CONFIRMED => ['label' => I18n::t('protocol.event_wavelog'), 'badge_class' => 'log-badge-wavelog'],
+            Store::EVENT_MAIL_REVIEW => ['label' => I18n::t('protocol.event_mail_review'), 'badge_class' => 'log-badge-review'],
             default => ['label' => $eventType, 'badge_class' => ''],
         };
     }
@@ -3192,7 +3378,8 @@ final class Application
         $stationCall = $sampleVariables['{{station}}'] !== '' ? $sampleVariables['{{station}}'] : 'DO4XY';
         $sampleAttachment = Store::cardFileName($stationCall, (string) $sampleVariables['{{rufzeichen}}'], null, '3f9a1c0b7d2e4a61');
         $previewCardUrl = $this->localUrl('/design/' . max(0, $effectiveStationId));
-        $renderedPreview = MailTemplates::render($editing, $sampleVariables, $sampleAttachment, $previewCardUrl);
+        $replyHint = $this->config->inboxActive() ? MailTemplates::REPLY_HINT : '';
+        $renderedPreview = MailTemplates::render($editing, $sampleVariables, $sampleAttachment, $previewCardUrl, $replyHint);
 
         return Response::html($this->render('mail_templates', [
             'templates' => $templates,
@@ -3203,6 +3390,7 @@ final class Application
             'variables' => self::translatedVariables(),
             'sample_variables' => $sampleVariables,
             'sample_attachment' => $sampleAttachment,
+            'reply_hint' => $replyHint,
             'preview_card_url' => $previewCardUrl,
             'preview' => $renderedPreview,
             'notice' => isset($query['notice']) ? (string) $query['notice'] : null,

@@ -84,6 +84,9 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventF
             <option value="<?= $h(\QslMail\Store::EVENT_CARD_SENT) ?>"<?= $eventFilter === \QslMail\Store::EVENT_CARD_SENT ? ' selected' : '' ?>><?= $h($tr('protocol.sent', (int) ($counts[\QslMail\Store::EVENT_CARD_SENT] ?? 0))) ?></option>
             <option value="<?= $h(\QslMail\Store::EVENT_REPLY_RECEIVED) ?>"<?= $eventFilter === \QslMail\Store::EVENT_REPLY_RECEIVED ? ' selected' : '' ?>><?= $h($tr('protocol.reply', (int) ($counts[\QslMail\Store::EVENT_REPLY_RECEIVED] ?? 0))) ?></option>
             <option value="<?= $h(\QslMail\Store::EVENT_WAVELOG_CONFIRMED) ?>"<?= $eventFilter === \QslMail\Store::EVENT_WAVELOG_CONFIRMED ? ' selected' : '' ?>><?= $h($tr('protocol.wavelog', (int) ($counts[\QslMail\Store::EVENT_WAVELOG_CONFIRMED] ?? 0))) ?></option>
+<?php if (!empty($show_mail_review)): ?>
+            <option value="<?= $h(\QslMail\Store::EVENT_MAIL_REVIEW) ?>"<?= $eventFilter === \QslMail\Store::EVENT_MAIL_REVIEW ? ' selected' : '' ?>><?= $h($tr('protocol.mail_review', (int) ($counts[\QslMail\Store::EVENT_MAIL_REVIEW] ?? 0))) ?></option>
+<?php endif; ?>
           </select>
         </label>
         <label class="inline-select">

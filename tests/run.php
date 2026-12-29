@@ -5517,6 +5517,7 @@ $handbookNeedles = [
     'Eigener Wavelog-Token und nötige Rechte',
     'Versand',
     'Bestätigung',
+    'Gegenkarte per E-Mail-Antwort',
     'Erhaltene Karten',
     'Designs und Standardkarten',
     'Kartendesigner',
@@ -6382,6 +6383,285 @@ check(
     && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/README.md'), 'php bin/kartenlayouts.php import'),
     'Admin-Layouts der Standardkarten lassen sich über den Dateinamen exportieren und einlesen, ohne Benutzerkopien'
 );
+
+// --- Gegenkarten per E-Mail-Antwort ---
+$imapDir = tempDir();
+$imapState = static fn(): array => json_decode((string) file_get_contents($imapDir . '/state.json'), true);
+$imapSet = static function (callable $change) use ($imapDir, $imapState): void {
+    $state = $imapState();
+    $change($state);
+    file_put_contents($imapDir . '/state.json', json_encode($state));
+};
+file_put_contents($imapDir . '/state.json', json_encode([
+    'user' => 'inbox@example.org', 'pass' => 'ge"heim\\1', 'caps' => 'MOVE AUTH=PLAIN',
+    'folders' => ['INBOX' => []], 'next' => 100, 'log' => [], 'fail_move' => false,
+]));
+$imapProc = proc_open([PHP_BINARY, __DIR__ . '/fake_imap_server.php', $imapDir], [1 => ['file', $imapDir . '/out', 'w'], 2 => ['file', $imapDir . '/err', 'w']], $imapPipes);
+register_shutdown_function(static function () use ($imapProc): void {
+    if (is_resource($imapProc)) {
+        proc_terminate($imapProc);
+    }
+});
+for ($i = 0; $i < 200 && !is_file($imapDir . '/port'); $i++) {
+    usleep(10000);
+}
+$imapPort = (int) file_get_contents($imapDir . '/port');
+$deliver = static function (string $name, string $raw, ?int $size = null) use ($imapDir, $imapSet): void {
+    file_put_contents($imapDir . '/' . $name, $raw);
+    $imapSet(static function (array &$s) use ($name, $size): void {
+        $s['folders']['INBOX'][++$s['next']] = ['file' => $name] + ($size !== null ? ['size' => $size] : []);
+    });
+};
+$folderHas = static fn(string $folder): array => array_values(array_column($imapState()['folders'][$folder] ?? [], 'file'));
+
+$crlf = static fn(string $s): string => str_replace("\n", "\r\n", str_replace("\r\n", "\n", $s));
+$mimePart = static fn(string $headers, string $body): string => $crlf($headers) . "\r\n\r\n" . $body;
+$mimeMulti = static function (string $sub, array $parts): string {
+    $b = 'b' . bin2hex(random_bytes(6));
+    return "Content-Type: multipart/{$sub}; boundary=\"{$b}\"\r\n\r\nThis is a multi-part message.\r\n--" . $b . "\r\n" . implode("\r\n--{$b}\r\n", $parts) . "\r\n--{$b}--\r\n";
+};
+$mimeText = static fn(string $t): string => $mimePart("Content-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: quoted-printable", quoted_printable_encode($crlf($t)));
+$mimeHtml = static fn(string $t): string => $mimePart("Content-Type: text/html; charset=UTF-8\nContent-Transfer-Encoding: base64", chunk_split(base64_encode($t)));
+$mimeFile = static fn(string $type, string $name, string $data, string $cid = ''): string => $mimePart(
+    "Content-Type: {$type}; name=\"{$name}\"\nContent-Transfer-Encoding: base64\n"
+    . ($cid !== '' ? "Content-ID: <{$cid}>\nContent-Disposition: inline; filename=\"{$name}\"" : "Content-Disposition: attachment;\n filename=\"{$name}\""),
+    chunk_split(base64_encode($data)),
+);
+$replyMail = static function (string $content, array $extra = [], string $from = 'Anna <partner@example.org>', string $to = 'inbox@example.org') use ($crlf): string {
+    $head = "Return-Path: <partner@example.org>\nFrom: {$from}\nTo: {$to}\nSubject: Re: QSL DO4XY <> DL1ABC\nDate: Tue, 29 Dec 2026 10:00:00 +0100\nMessage-ID: <" . bin2hex(random_bytes(8)) . "@mail.example.net>\nMIME-Version: 1.0\n";
+    foreach ($extra as $k => $v) {
+        $head .= "{$k}: {$v}\n";
+    }
+    return $crlf($head) . $content;
+};
+$photo = static function (int $w, int $h, int $seed, string $fmt = 'jpg'): string {
+    $img = imagecreatetruecolor($w, $h);
+    imagefilledrectangle($img, 0, 0, $w, $h, imagecolorallocate($img, ($seed * 70) % 256, 200 - ($seed * 30) % 200, ($seed * 110) % 256));
+    imagefilledellipse($img, intdiv($w, 2), intdiv($h, 2), intdiv($w, 2), intdiv($h, 2), imagecolorallocate($img, 250, 250, 40));
+    ob_start();
+    $fmt === 'jpg' ? imagejpeg($img, null, 85) : ($fmt === 'webp' ? imagewebp($img) : imagepng($img));
+    return (string) ob_get_clean();
+};
+
+$inQso = ['email' => 'partner@example.org'] + sampleQso();
+$inEnv = new Harness($inQso);
+for ($i = 43; $i <= 60; $i++) {
+    $inEnv->fake->qsos[$i] = ['id' => $i] + $inQso;
+}
+$inApp = $inEnv->app;
+$inStore = $inApp->store;
+$inSend = static function (int $id) use ($inApp, $inEnv, $inStore): array {
+    $inApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => [(string) $id]]));
+    return [$inEnv->sent[count($inEnv->sent) - 1], $inStore->latestByQso($id)];
+};
+$inLog = static fn(int $id): string => implode(' | ', array_map(
+    static fn(array $e): string => QslMail\InboxMail::translateDetail($e['detail']),
+    array_filter($inStore->listEventLogs(), static fn(array $e): bool => $e['qso_id'] === $id),
+));
+$inUpload = static function (int $id) use ($inStore): string {
+    $name = (string) ($inStore->latestByQso($id)['upload_name'] ?? '');
+    return $name === '' ? '' : (string) file_get_contents($inStore->uploadPath($name));
+};
+
+[$oldMail, $oldRow] = $inSend(42);
+$oldMime = $mimeTestMailer->mime($oldMail);
+check(
+    !(new Config())->inboxActive() && !isset($oldMail['message_id'], $oldMail['reply_to']) && $oldRow['reply_key'] === null
+    && !str_contains($oldMime, 'Reply-To') && !str_contains($oldMime, 'Message-ID') && !str_contains($oldMail['text'], 'Antwort auf diese E-Mail'),
+    'Ohne aktiven Posteingang bleibt der Versand unverändert'
+);
+
+$inCfg = $inApp->config;
+$inCfg->inboxEnabled = true;
+check(!$inCfg->inboxActive(), 'Unvollständiger Abschnitt [inbox] schaltet die Funktion nicht ein');
+$inCfg->inboxReplyAddr = 'inbox@example.org';
+$inCfg->inboxHost = '127.0.0.1';
+$inCfg->inboxPort = $imapPort;
+$inCfg->inboxSecurity = 'none';
+$inCfg->inboxUsername = 'inbox@example.org';
+$inCfg->inboxPassword = 'ge"heim\\1';
+$remoteCfg = clone $inCfg;
+$remoteCfg->inboxHost = 'imap.example.org';
+check($inCfg->inboxActive() && !$remoteCfg->inboxActive(), 'Unverschlüsseltes IMAP ist nur für lokale Server erlaubt');
+
+$inStore->saveMailTemplate(0, 'Eigene', 'QSL {{rufzeichen}}', "Moin {{rufzeichen}}\n{{qsl_karte}}\n{{bestaetigungslink}}", true);
+$inMails = [];
+$inRows = [];
+for ($i = 43; $i <= 56; $i++) {
+    [$inMails[$i], $inRows[$i]] = $inSend($i);
+}
+$irt = static fn(int $id): array => ['In-Reply-To' => '<' . $inMails[$id]['message_id'] . '>', 'References' => "<other@example.net>\n <" . $inMails[$id]['message_id'] . '>'];
+$inMime = $mimeTestMailer->mime($inMails[43]);
+check(
+    preg_match('/^qsl\.[0-9a-f]{32}@example\.org$/', $inMails[43]['message_id']) === 1
+    && $inMails[43]['message_id'] !== $inMails[44]['message_id']
+    && str_contains($inMime, 'Message-ID: <' . $inMails[43]['message_id'] . ">\r\n")
+    && str_contains($inMime, "Reply-To: inbox@example.org\r\n")
+    && str_contains($inMails[43]['text'], QslMail\MailTemplates::REPLY_HINT)
+    && str_contains((string) $inMails[43]['html'], 'replying to this e-mail')
+    && str_contains($inApp->handle('GET', '/vorlagen')->body, 'replying to this e-mail'),
+    'Aktiver Posteingang ergänzt Message-ID, Reply-To und den Hinweis auch in gespeicherten Vorlagen'
+);
+
+$card1 = $photo(800, 560, 1);
+$card2 = $photo(700, 500, 2, 'png');
+$card3 = $photo(600, 420, 3, 'webp');
+$small = $photo(400, 300, 4);
+$logo = $photo(120, 80, 5, 'png');
+$ownSmall = imagescale(imagecreatefromstring($inMails[44]['attachment']), 600);
+ob_start();
+imagejpeg($ownSmall, null, 70);
+$ownRecompressed = (string) ob_get_clean();
+
+// Attached card from a different sender, with signature logo and S/MIME signature.
+$deliver('attached', $replyMail($mimeMulti('mixed', [
+    $mimeMulti('related', [$mimeMulti('alternative', [$mimeText('Danke, Grüße!'), $mimeHtml('<p>Danke</p><img src="cid:logo1">')]), $mimeFile('image/png', 'logo.png', $logo, 'logo1')]),
+    $mimeFile('application/octet-stream', '=?UTF-8?B?' . base64_encode('Kärte') . '?=', $card1),
+    $mimeFile('application/pkcs7-signature', 'smime.p7s', 'signature'),
+]), $irt(43), 'anna.private@example.net'));
+// Inline card next to the quoted own card, once original and once recompressed.
+$deliver('inline', $replyMail($mimeMulti('alternative', [$mimeText('Hier meine Karte'), $mimeMulti('related', [
+    $mimeHtml('<img src="cid:ii_1"><blockquote><img src="cid:ii_2"></blockquote>'),
+    $mimeFile('image/jpeg', 'image001.jpg', $ownRecompressed, 'ii_2'),
+    $mimeFile('image/png', 'image.png', $inMails[44]['attachment'], 'qsl-card@qsl-mail'),
+    $mimeFile('image/png', 'image.png', $card2, 'ii_1'),
+])]), $irt(44)));
+$deliver('several', $replyMail($mimeMulti('mixed', [$mimeText('Zwei Bilder'), $mimeFile('image/jpeg', 'a.jpg', $small), $mimeFile('image/webp', 'b.webp', $card3)]), ['References' => '<' . $inMails[45]['message_id'] . '> <x@example.net>']));
+$deliver('legacy', $replyMail($mimeMulti('mixed', [$mimeHtml('<blockquote><a href="' . $inApp->confirmUrl($oldRow['token']) . '">Link</a></blockquote>'), $mimeFile('image/jpeg', 'k.jpg', $card1)]), ['In-Reply-To' => '<server-generated@example.net>']));
+$deliver('nocard', $replyMail($mimeMulti('mixed', [$mimeText('Danke!'), $mimeFile('image/png', $inMails[46]['attachment_name'], $inMails[46]['attachment'])]), $irt(46)));
+$deliver('pdf', $replyMail($mimeMulti('mixed', [$mimeText('PDF'), $mimeFile('application/pdf', 'karte.pdf', '%PDF-1.4 test')]), $irt(47)));
+$deliver('senderonly', $replyMail($mimeMulti('mixed', [$mimeText('Karte'), $mimeFile('image/jpeg', 'k.jpg', $card1)])));
+$deliver('ambiguous', $replyMail($mimeMulti('mixed', [$mimeText($inApp->confirmUrl($inRows[48]['token']) . "\n" . $inApp->confirmUrl($inRows[49]['token'])), $mimeFile('image/jpeg', 'k.jpg', $card1)])));
+$deliver('ooo', $replyMail($mimeText('Ich bin im Urlaub.'), $irt(50) + ['Auto-Submitted' => 'auto-replied']));
+$deliver('bounce', $replyMail($mimeMulti('report', [$mimeText('Undeliverable'), $mimePart('Content-Type: message/delivery-status', "Action: failed\r\n")]), $irt(50), 'Mail Delivery System <MAILER-DAEMON@example.net>'));
+$deliver('huge', $replyMail($mimeText('riesig'), $irt(51)), 30 * 1024 * 1024);
+$deliver('exists', $replyMail($mimeMulti('mixed', [$mimeText('Noch eine'), $mimeFile('image/png', 'neu.png', $card2)]), $irt(43)));
+
+$inStats = $inApp->processInbox();
+QslMail\I18n::use('de');
+$inStore->useAccount(Store::LEGACY_ACCOUNT_ID);
+$row43 = $inStore->latestByQso(43);
+check(
+    $inUpload(43) === $card1 && str_ends_with((string) $row43['upload_name'], '.jpg') && $row43['status'] === Store::STATUS_CONFIRMED
+    && ($inEnv->fake->qsos[43]['qsl_rcvd'] ?? '') === 'Y' && str_contains($inLog(43), 'Gegenkarte per E-Mail-Antwort erhalten'),
+    'Angehängte Karte wird über In-Reply-To zugeordnet, auch von anderem Absender, und bestätigt das QSO'
+);
+check($inUpload(44) === $card2 && !str_contains($inLog(44), 'Bilder in der Mail'), 'Eingefügte Karte wird übernommen, die zurückzitierte eigene Karte auch neu komprimiert ignoriert');
+check($inUpload(45) === $card3 && str_contains($inLog(45), '2 Bilder in der Mail, das größte wurde übernommen'), 'Bei mehreren Bildern zählt das größte und das Protokoll vermerkt es');
+check($inUpload(42) === $card1, 'Antwort auf eine ältere Mail wird über den zitierten Bestätigungslink zugeordnet');
+check(
+    str_contains($inLog(46), 'keine Gegenkarte') && str_contains($inLog(47), 'Dateiformat pdf') && str_contains($inLog(48), 'mehrere verschickte Karten')
+    && str_contains($inLog(51), 'größer als 25 MB') && str_contains($inLog(43), 'schon eine Gegenkarte')
+    && $inUpload(46) === '' && $inUpload(48) === '' && !str_contains($inLog(50), 'E-Mail nicht übernommen') && $inUpload(50) === '',
+    'Mails ohne Karte, mit falschem Format, mehrdeutig, zu groß oder doppelt werden protokolliert und nicht übernommen'
+);
+check(
+    $folderHas('INBOX') === []
+    && $folderHas('QSL-Verarbeitet') === ['attached', 'inline', 'several', 'legacy', 'ooo', 'bounce']
+    && $folderHas('QSL-Pruefen') === ['nocard', 'pdf', 'senderonly', 'ambiguous', 'huge', 'exists']
+    && $inStats['accepted'] === 4 && $inStats['review'] === 6 && $inStats['ignored'] === 2 && count($inEnv->sent) === 15,
+    'Verarbeitete und zu prüfende Mails landen in getrennten Ordnern, ohne automatische Antwort'
+);
+$inProtoDe = $inApp->handle('GET', '/protokoll', ['event' => 'mail_review'])->body;
+$inProtoEn = $inApp->handle('GET', '/protokoll', ['event' => 'mail_review', 'lang' => 'en'])->body;
+QslMail\I18n::use('de');
+check(
+    str_contains($inProtoDe, 'E-Mail zur Prüfung (5)') && str_contains($inProtoDe, 'keine Gegenkarte gefunden')
+    && str_contains($inProtoEn, 'E-mail for review (5)') && str_contains($inProtoEn, 'no return card found') && !str_contains($inProtoEn, '[[inbox]]'),
+    'Protokoll zeigt Prüffälle auf Deutsch und Englisch'
+);
+
+$inEnv->fake->failNextPatchError = 'Wavelog down';
+$imapSet(static function (array &$s): void { $s['fail_move'] = true; });
+$deliver('retry', $replyMail($mimeMulti('mixed', [$mimeFile('image/jpeg', 'k.jpg', $card1)]), $irt(52)));
+$moveFailed = false;
+try {
+    $inApp->processInbox();
+} catch (QslMail\ImapError) {
+    $moveFailed = true;
+}
+$inStore->useAccount(Store::LEGACY_ACCOUNT_ID);
+$waiting = $inUpload(52) === $card1 && empty($inStore->latestByQso(52)['confirmed_at']);
+$imapSet(static function (array &$s): void { $s['fail_move'] = false; $s['caps'] = 'UIDPLUS'; });
+$inStats = $inApp->processInbox();
+$inStore->useAccount(Store::LEGACY_ACCOUNT_ID);
+check(
+    $moveFailed && $waiting && $inStats['repeated'] === 1 && $inStats['confirmed'] === 1
+    && !empty($inStore->latestByQso(52)['confirmed_at']) && substr_count($inLog(52), 'per E-Mail-Antwort') === 1
+    && in_array('retry', $folderHas('QSL-Verarbeitet'), true),
+    'Bestätigung wird später nachgeholt und eine erneut gelesene Mail nicht doppelt verarbeitet'
+);
+
+$inCfg->inboxPlusAddressing = true;
+[$plusMail, $plusRow] = $inSend(57);
+$deliver('plus', $replyMail($mimeMulti('mixed', [$mimeFile('image/jpeg', 'k.jpg', $card1)]), [], 'x@example.net', strtoupper($plusMail['reply_to'])));
+$inApp->processInbox();
+$inStore->useAccount(Store::LEGACY_ACCOUNT_ID);
+check($plusMail['reply_to'] === 'inbox+' . $plusRow['reply_key'] . '@example.org' && $inUpload(57) === $card1, 'Plus-Adresse ordnet die Antwort zu');
+
+$inCfg->inboxPassword = 'falsch-geheim';
+$loginError = '';
+try {
+    $inApp->processInbox();
+} catch (QslMail\ImapError $exc) {
+    $loginError = $exc->getMessage();
+}
+$inCfg->inboxPassword = 'ge"heim\\1';
+check($loginError !== '' && !str_contains($loginError, 'geheim'), 'Fehlgeschlagene IMAP-Anmeldung verrät keine Zugangsdaten');
+
+$otherAccount = $inStore->createAccount('Zweiter');
+$inStore->saveAccountToken($otherAccount, TokenVault::forDataDir($inStore->dataDir)->encrypt('wl2_other_token'), 'oken', 'DL2BOB', 2);
+$inEnv->tokenFakes['wl2_other_token'] = new FakeWavelog(qsos: [['id' => 90] + $inQso]);
+$inStore->useAccount($otherAccount);
+$otherRow = $inStore->createSend(90, 1, 'DL1ABC', 'partner@example.org', null, $oldMail['attachment'], ['id' => 90] + $inQso);
+$otherKey = $inStore->assignReplyKey($otherRow['token']);
+$deliver('other', $replyMail($mimeMulti('mixed', [$mimeFile('image/jpeg', 'k.jpg', $card1)]), ['In-Reply-To' => "<qsl.{$otherKey}@example.org>"]));
+$inApp->processInbox();
+$inDb = new PDO('sqlite:' . $inStore->dataDir . '/qslmail.db');
+$countOther = static fn(): int => (int) $inDb->query("SELECT COUNT(*) FROM inbox_messages WHERE account_id = {$otherAccount}")->fetchColumn();
+$otherOk = ($inEnv->tokenFakes['wl2_other_token']->qsos[90]['qsl_rcvd'] ?? '') === 'Y' && $countOther() === 1;
+$inStore->purgeAccount($otherAccount);
+check($otherOk && $countOther() === 0, 'Bestätigung nutzt den Token des Kontos und das Löschen des Kontos entfernt die Posteingangsdaten');
+$inDb = null;
+
+$deep = $mimeText('x');
+for ($i = 0; $i < 15; $i++) {
+    $deep = $mimeMulti('mixed', [$deep]);
+}
+$rfc2231 = QslMail\MimeMessage::parse($replyMail($mimeMulti('mixed', [$mimePart("Content-Type: image/jpeg\nContent-Disposition: attachment; filename*0*=utf-8''K%C3%A4; filename*1=\"rte.jpg\"", 'abc')])));
+$broken = QslMail\MimeMessage::parse("Content-Type: multipart/mixed; boundary=zz\n\n--zz\nContent-Type: image/png\nContent-Transfer-Encoding: base64\n\n!!!QUJD");
+check(
+    ($rfc2231->parts[0]['name'] ?? '') === 'Kärte.jpg' && QslMail\MimeMessage::parse($replyMail($deep))->truncated
+    && count($broken->parts) === 1 && QslMail\MimeMessage::parse('')->parts === []
+    && QslMail\ImapClient::encodeFolder('Prüfen&Co') === 'Pr&APw-fen&-Co',
+    'MIME-Parser verarbeitet kodierte Dateinamen, abgeschnittene und zu tief verschachtelte Mails'
+);
+
+$inCli = static function (array $env) use ($inStore): array {
+    $p = proc_open([PHP_BINARY, QSLMAIL_ROOT . '/bin/posteingang.php'], [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null,
+        $env + ['QSLMAIL_CONFIG' => '/nonexistent/config.toml', 'QSLMAIL_DATA' => $inStore->dataDir, 'PATH' => (string) getenv('PATH')]);
+    $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+    return [proc_close($p), $out];
+};
+$inCliEnv = ['INBOX_ENABLED' => '1', 'INBOX_REPLY_ADDR' => 'inbox@example.org', 'INBOX_IMAP_HOST' => '127.0.0.1', 'INBOX_IMAP_PORT' => (string) $imapPort,
+    'INBOX_IMAP_SECURITY' => 'none', 'INBOX_IMAP_USERNAME' => 'inbox@example.org', 'INBOX_IMAP_PASSWORD' => 'ge"heim\\1'];
+[$offCode, $offOut] = $inCli([]);
+[$badCode] = $inCli(['INBOX_ENABLED' => '1']);
+$heldLock = fopen($inStore->dataDir . '/posteingang.lock', 'c');
+flock($heldLock, LOCK_EX);
+[$lockCode, $lockOut] = $inCli($inCliEnv);
+flock($heldLock, LOCK_UN);
+fclose($heldLock);
+$deliver('cli', $replyMail($mimeMulti('mixed', [$mimeFile('image/jpeg', 'k.jpg', $card1)]), $irt(53)));
+[$runCode, $runOut] = $inCli($inCliEnv);
+$inCliLog = (string) file_get_contents($inStore->dataDir . '/posteingang.log');
+check(
+    $offCode === 0 && str_contains($offOut, 'ausgeschaltet') && $badCode === 1 && $lockCode === 0 && str_contains($lockOut, 'läuft bereits')
+    && $runCode === 0 && str_contains($runOut, 'übernommen 1') && str_contains($runOut, 'Bestätigung offen 1') && !str_contains($inCliLog, 'heim'),
+    'bin/posteingang.php liest die Umgebung, beachtet die Sperre und protokolliert ohne Zugangsdaten'
+);
+proc_terminate($imapProc);
+proc_close($imapProc);
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";
 exit($failures === 0 ? 0 : 1);

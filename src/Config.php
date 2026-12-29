@@ -32,7 +32,30 @@ final class Config
         public string $secretKey = '',
         public string $language = 'de',
         public string $cardsDir = '',
+        public bool $inboxEnabled = false,
+        public string $inboxReplyAddr = '',
+        public bool $inboxPlusAddressing = false,
+        public string $inboxHost = '',
+        public int $inboxPort = 993,
+        public string $inboxSecurity = 'ssl',
+        public string $inboxUsername = '',
+        public string $inboxPassword = '',
+        public string $inboxFolder = 'INBOX',
+        public string $inboxProcessedFolder = 'QSL-Verarbeitet',
+        public string $inboxReviewFolder = 'QSL-Pruefen',
+        public int $inboxMaxMessageMb = 25,
+        public int $inboxMaxPerRun = 50,
+        public string $inboxSince = '',
     ) {
+        $this->inboxReplyAddr = trim($this->inboxReplyAddr);
+        $this->inboxHost = trim($this->inboxHost);
+        $this->inboxSecurity = strtolower(trim($this->inboxSecurity));
+        $this->inboxFolder = trim($this->inboxFolder) ?: 'INBOX';
+        $this->inboxProcessedFolder = trim($this->inboxProcessedFolder) ?: 'QSL-Verarbeitet';
+        $this->inboxReviewFolder = trim($this->inboxReviewFolder) ?: 'QSL-Pruefen';
+        $this->inboxMaxMessageMb = max(1, min(50, $this->inboxMaxMessageMb));
+        $this->inboxMaxPerRun = max(1, min(500, $this->inboxMaxPerRun));
+        $this->inboxSince = trim($this->inboxSince);
         $this->authMode = self::normalizeAuthMode($this->authMode);
         $this->minPasswordLength = self::normalizeMinPasswordLength($this->minPasswordLength);
         $this->publicBaseUrl = self::resolvePublicBaseUrl($this->publicBaseUrl);
@@ -147,6 +170,44 @@ final class Config
         return $this->smtpHost !== '' && $this->smtpFrom !== '';
     }
 
+    /** Only a complete, valid [inbox] section changes outgoing mail. */
+    public function inboxActive(): bool
+    {
+        return $this->inboxEnabled && $this->inboxProblem() === null;
+    }
+
+    /** First problem of the [inbox] settings, without any configured value. */
+    public function inboxProblem(): ?string
+    {
+        if (filter_var($this->inboxReplyAddr, FILTER_VALIDATE_EMAIL) === false) {
+            return '[inbox] reply_addr fehlt oder ist keine gültige E-Mail-Adresse';
+        }
+        if (preg_match('/^[A-Za-z0-9.-]+$/', $this->inboxHost) !== 1) {
+            return '[inbox] imap_host fehlt oder ist ungültig';
+        }
+        if ($this->inboxPort < 1 || $this->inboxPort > 65535) {
+            return '[inbox] imap_port ist ungültig';
+        }
+        $loopback = in_array(strtolower($this->inboxHost), ['127.0.0.1', 'localhost'], true);
+        if (!in_array($this->inboxSecurity, ['ssl', 'starttls'], true) && !($this->inboxSecurity === 'none' && $loopback)) {
+            return '[inbox] imap_security muss ssl oder starttls sein';
+        }
+        if ($this->inboxUsername === '' || $this->inboxPassword === '') {
+            return '[inbox] imap_username und imap_password werden benötigt';
+        }
+        $folders = array_map('strtolower', [$this->inboxFolder, $this->inboxProcessedFolder, $this->inboxReviewFolder]);
+        if (count(array_unique($folders)) !== 3 || preg_match('/[\x00-\x1f*%]/', implode('', $folders)) === 1) {
+            return '[inbox] folder, processed_folder und review_folder müssen drei verschiedene, gültige Ordner sein';
+        }
+        if ($this->inboxSince !== '') {
+            $since = \DateTimeImmutable::createFromFormat('!Y-m-d', $this->inboxSince);
+            if ($since === false || $since->format('Y-m-d') !== $this->inboxSince) {
+                return '[inbox] since muss ein Datum JJJJ-MM-TT sein';
+            }
+        }
+        return null;
+    }
+
     public static function load(): self
     {
         $data = [];
@@ -158,6 +219,9 @@ final class Config
         $hamqth = is_array($data['hamqth'] ?? null) ? $data['hamqth'] : [];
         $smtp = is_array($data['smtp'] ?? null) ? $data['smtp'] : [];
         $auth = is_array($data['auth'] ?? null) ? $data['auth'] : [];
+        $inbox = is_array($data['inbox'] ?? null) ? $data['inbox'] : [];
+        $inboxValue = static fn(string $key, string $default = ''): string => self::env('INBOX_' . strtoupper($key), (string) ($inbox[$key] ?? $default));
+        $inboxSecurity = strtolower(trim($inboxValue('imap_security', 'ssl')));
 
         return new self(
             wavelogUrl: rtrim(self::env('WAVELOG_URL', (string) ($data['wavelog_url'] ?? '')), '/'),
@@ -179,6 +243,20 @@ final class Config
             minPasswordLength: (int) self::env('QSLMAIL_MIN_PASSWORD_LENGTH', (string) ($auth['min_password_length'] ?? self::DEFAULT_MIN_PASSWORD_LENGTH)),
             secretKey: self::env('QSLMAIL_SECRET_KEY', (string) ($auth['secret_key'] ?? '')),
             language: self::env('QSLMAIL_LANGUAGE', (string) ($data['language'] ?? 'de')),
+            inboxEnabled: self::envBool('INBOX_ENABLED', (bool) ($inbox['enabled'] ?? false)),
+            inboxReplyAddr: $inboxValue('reply_addr'),
+            inboxPlusAddressing: self::envBool('INBOX_PLUS_ADDRESSING', (bool) ($inbox['plus_addressing'] ?? false)),
+            inboxHost: $inboxValue('imap_host'),
+            inboxPort: (int) $inboxValue('imap_port', $inboxSecurity === 'starttls' ? '143' : '993'),
+            inboxSecurity: $inboxSecurity,
+            inboxUsername: $inboxValue('imap_username'),
+            inboxPassword: $inboxValue('imap_password'),
+            inboxFolder: $inboxValue('folder', 'INBOX'),
+            inboxProcessedFolder: $inboxValue('processed_folder', 'QSL-Verarbeitet'),
+            inboxReviewFolder: $inboxValue('review_folder', 'QSL-Pruefen'),
+            inboxMaxMessageMb: (int) $inboxValue('max_message_mb', '25'),
+            inboxMaxPerRun: (int) $inboxValue('max_per_run', '50'),
+            inboxSince: $inboxValue('since'),
         );
     }
 

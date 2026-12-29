@@ -29,6 +29,7 @@ final class SmtpMailer implements Mailer
         ?array $template = null,
         ?array $fields = null,
         string $attachmentName = '',
+        ?array $reply = null,
     ): array {
         $firstName = Mapping::text($firstName !== '' ? $firstName : ($fields['first_name'] ?? ''));
         $lastName = Mapping::text($lastName !== '' ? $lastName : ($fields['last_name'] ?? ''));
@@ -43,9 +44,9 @@ final class SmtpMailer implements Mailer
         }
         $activeTemplate = $template ?? MailTemplates::defaultTemplate();
         $variables = MailTemplates::variablesFromFields($effectiveFields, $confirmUrl);
-        $rendered = MailTemplates::render($activeTemplate, $variables, $attachmentName);
+        $rendered = MailTemplates::render($activeTemplate, $variables, $attachmentName, null, $reply !== null ? MailTemplates::REPLY_HINT : '');
 
-        return [
+        $message = [
             'from' => $fromAddr,
             'to' => $toAddr,
             'first_name' => $firstName,
@@ -58,6 +59,23 @@ final class SmtpMailer implements Mailer
             'inline_card_cid' => $rendered['inline_card_cid'],
             'attachment_name' => $attachmentName,
             'attachment' => $cardPng,
+        ];
+        if ($reply !== null) {
+            $message['message_id'] = (string) $reply['message_id'];
+            $message['reply_to'] = (string) $reply['reply_to'];
+        }
+        return $message;
+    }
+
+    /** @return array{message_id:string,reply_to:string} */
+    public static function replyHeaders(Config $config, string $key): array
+    {
+        $at = (int) strrpos($config->inboxReplyAddr, '@');
+        $local = substr($config->inboxReplyAddr, 0, $at);
+        $domain = substr($config->inboxReplyAddr, $at + 1);
+        return [
+            'message_id' => 'qsl.' . $key . '@' . $domain,
+            'reply_to' => $config->inboxPlusAddressing ? $local . '+' . $key . '@' . $domain : $config->inboxReplyAddr,
         ];
     }
 
@@ -115,6 +133,13 @@ final class SmtpMailer implements Mailer
             'MIME-Version: 1.0',
             'Content-Type: multipart/mixed; boundary="' . $mixedBoundary . '"',
         ];
+        if (!empty($message['message_id'])) {
+            array_splice($headers, 3, 0, [
+                'Reply-To: ' . self::sanitizeHeader((string) ($message['reply_to'] ?? '')),
+                'Date: ' . date(DATE_RFC2822),
+                'Message-ID: <' . self::sanitizeHeader((string) $message['message_id']) . '>',
+            ]);
+        }
         $plainText = str_replace(["\r\n", "\r"], "\n", (string) ($message['text'] ?? ''));
         $attachmentName = self::sanitizeHeader((string) ($message['attachment_name'] ?? 'qsl.png'));
         $encodedPng = chunk_split(base64_encode((string) ($message['attachment'] ?? '')));

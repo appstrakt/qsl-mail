@@ -1130,6 +1130,11 @@ tr.is-uploaded { background-color: rgba(var(--bs-success-rgb, 0, 188, 140), 0.14
   border-color: rgba(var(--bs-info-rgb, 52, 152, 219), 0.62);
 }
 
+.log-badge-review {
+  background-color: rgba(var(--bs-warning-rgb, 243, 156, 18), 0.24);
+  border-color: rgba(var(--bs-warning-rgb, 243, 156, 18), 0.7);
+}
+
 .log-badge-wavelog {
   background-color: rgba(var(--bs-success-rgb, 0, 188, 140), 0.22);
   border-color: rgba(var(--bs-success-rgb, 0, 188, 140), 0.62);

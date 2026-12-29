@@ -64,6 +64,18 @@ Die E-Mail enthält einen Bestätigungslink. Die Gegenstation sieht dort die ver
 
 Nach der Bestätigung setzt qsl-mail in Wavelog den Empfang der Papier-QSL. Hochgeladene Gegenkarten bleiben in qsl-mail. Den Stand zeigt die Übersicht in den Spalten Bestätigung und Upload.
 
+## Gegenkarte per E-Mail-Antwort
+
+Wenn der Betreiber den Empfang per E-Mail eingeschaltet hat, kann die Gegenstation ihre Karte auch als Antwort auf die QSL-Mail schicken, eingefügt oder angehängt. Erlaubt sind wie beim Upload PNG, JPEG und WebP bis 8 MB. Jede verschickte Mail enthält dann einen Hinweis darauf.
+
+Ein Hintergrundlauf liest das Antwortpostfach regelmäßig. Er ordnet eine Antwort über die Kennung in der ursprünglichen Mail oder über den zitierten Bestätigungslink zu. Die Absenderadresse allein reicht dafür nicht, und mit gültiger Kennung darf sie abweichen.
+
+Die gefundene Karte wird wie ein Upload gespeichert und das QSO in Wavelog bestätigt. Ist Wavelog gerade nicht erreichbar, holt ein späterer Lauf die Bestätigung nach. Enthält die Mail mehrere Bilder, wird das größte übernommen und das im Protokoll vermerkt. Die eigene Karte im Zitat, kleine Logos, automatische Antworten und Unzustellbarkeitsmeldungen werden ignoriert.
+
+Eine schon vorhandene Gegenkarte wird per E-Mail nicht ersetzt. Solche Mails, Antworten ohne Karte, nicht unterstützte Formate und unklare Zuordnungen verschiebt qsl-mail in einen Prüfordner im Postfach. Ist das Konto bekannt, steht der Grund im Protokoll unter „E-Mail zur Prüfung“. Verarbeitete Mails kommen in einen eigenen Ordner. Es wird nichts gelöscht und niemand bekommt eine automatische Antwort.
+
+Eingerichtet wird das im Abschnitt `[inbox]` der `config.toml`. Den Lauf startet `php bin/posteingang.php`, etwa alle 10 Minuten als geplante Aufgabe. Einzelheiten stehen in der README.
+
 ## Erhaltene Karten
 
 Unter **Erhaltene Karten** liegen die Bilder, die Gegenstationen hochgeladen haben. Man kann sie ansehen, einzeln oder gesammelt herunterladen und in Wavelog von Hand einfügen. qsl-mail lädt diese Bilder nicht selbst nach Wavelog.

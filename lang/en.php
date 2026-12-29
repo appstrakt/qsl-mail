@@ -296,6 +296,18 @@ return array (
     'protocol.event_sent' => 'Card sent',
     'protocol.event_reply' => 'Reply received',
     'protocol.event_wavelog' => 'Confirmed in Wavelog',
+    'protocol.mail_review' => 'E-mail for review (%d)',
+    'protocol.event_mail_review' => 'E-mail for review',
+    'inbox.log.received' => 'Return card received by e-mail reply',
+    'inbox.log.received_largest' => 'Return card received by e-mail reply · %d images in the mail, the largest was kept',
+    'inbox.log.ambiguous' => 'E-mail not accepted: it refers to several sent cards',
+    'inbox.log.mail_too_large' => 'E-mail not accepted: the mail is larger than %d MB',
+    'inbox.log.unreadable' => 'E-mail not accepted: the structure of the mail could not be read completely',
+    'inbox.log.no_card' => 'E-mail not accepted: no return card found',
+    'inbox.log.format' => 'E-mail not accepted: file format %s is not supported (PNG, JPEG and WebP are allowed)',
+    'inbox.log.too_large' => 'E-mail not accepted: the image is too large (at most 8 MB and 40 megapixels)',
+    'inbox.log.invalid' => 'E-mail not accepted: the image is damaged or unreadable',
+    'inbox.log.exists' => 'E-mail not accepted: a return card already exists for this card',
     'account.title' => 'Account · QSL-Mail',
     'account.subtitle' => 'Own account',
     'account.must_change' => 'Please set your own password now. Only then are the other pages available.',
@@ -683,6 +695,7 @@ return array (
         3 => 'Uploaded to Wavelog: remembers that this card was already taken over. The change is saved at once.',
         4 => 'Download selected: downloads the ticked cards of this page.',
         5 => 'Mark as uploaded to Wavelog: sets the tick for every ticked card.',
+        6 => 'If receiving by e-mail is enabled, return cards sent as a reply to a QSL mail appear here as well.',
       ),
     ),
     'templates' => 
@@ -699,6 +712,7 @@ return array (
         4 => 'Use as default template: this template is preselected for a new send.',
         5 => 'Save template, save as a new copy, and delete template: the last remaining template cannot be deleted.',
         6 => 'Live preview: shows subject and body with sample data. View confirmation page opens the preview of the recipient page.',
+        7 => 'If receiving by e-mail is enabled, qsl-mail automatically adds a note to every mail that the recipient can reply with their own card. The preview shows it too.',
       ),
     ),
     'design' => 
@@ -749,6 +763,7 @@ return array (
         3 => 'Details of a send name, among other things, the design used and the send run.',
         4 => 'Flag after the callsign: appears when a stored country of origin is present for the QSO. The country name is shown on hover, focus, or tap.',
         5 => 'Every entry belongs to the own account. Other accounts do not see it.',
+        6 => 'E-mail for review: an e-mail reply was not accepted. The details give the reason; the mail itself is in the review folder of the mailbox.',
       ),
     ),
     'account' => 
@@ -936,6 +951,18 @@ return array (
     ),
     5 => 
     array (
+      'id' => 'antwort-per-mail',
+      'title' => 'Return card by e-mail reply',
+      'paragraphs' => 
+      array (
+        0 => 'If the operator has enabled receiving by e-mail, the other station can also send its card as a reply to the QSL mail, inserted or attached. As with uploads, PNG, JPEG and WebP up to 8 MB are accepted. Every mail sent then includes a note about this.',
+        1 => 'A background job reads the reply mailbox regularly. It matches a reply by the identifier in the original mail or by the quoted confirmation link. The sender address alone is not enough, and with a valid identifier it may differ.',
+        2 => 'The card found is stored like an upload and the QSO is confirmed in Wavelog. If Wavelog is unavailable, a later run completes the confirmation. If the mail contains several images, the largest is kept and this is noted in the log. The own card in the quote, small logos, automatic replies and bounce messages are ignored.',
+        3 => 'An existing return card is never replaced by e-mail. qsl-mail moves such mails, replies without a card, unsupported formats and unclear matches to a review folder in the mailbox. If the account is known, the reason appears in the log under “E-mail for review”. Processed mails go to a separate folder. Nothing is deleted and nobody receives an automatic reply.',
+      ),
+    ),
+    6 => 
+    array (
       'id' => 'erhaltene-karten',
       'title' => 'Received cards',
       'paragraphs' => 
@@ -944,7 +971,7 @@ return array (
         1 => '“Uploaded to Wavelog” remembers the own work state. The filter “Hide cards already uploaded to Wavelog” is on by default.',
       ),
     ),
-    6 => 
+    7 => 
     array (
       'id' => 'designs',
       'title' => 'Designs and standard cards',
@@ -955,7 +982,7 @@ return array (
         2 => 'Uploads are PNG, JPEG, or WebP and must be roughly DIN A6, landscape 148 × 105 mm or portrait 105 × 148 mm. They are scaled to 150 dpi.',
       ),
     ),
-    7 => 
+    8 => 
     array (
       'id' => 'designer',
       'title' => 'Card designer',
@@ -966,7 +993,7 @@ return array (
         2 => 'Administrator layouts of the standard cards live in the database. php bin/kartenlayouts.php export <directory> writes only these shared layouts and their logos, matched by the file name in assets/karten. php bin/kartenlayouts.php import <directory> reads them on an installation that has already been started once. Own user layouts, accounts, and tokens stay untouched.',
       ),
     ),
-    8 => 
+    9 => 
     array (
       'id' => 'vorlagen',
       'title' => 'Email templates',
@@ -976,7 +1003,7 @@ return array (
         1 => 'A template can be the default for new sends. The last template cannot be deleted. Which template a send uses is chosen on the overview.',
       ),
     ),
-    9 => 
+    10 => 
     array (
       'id' => 'protokoll',
       'title' => 'Log',

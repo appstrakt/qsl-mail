@@ -17,6 +17,9 @@ final class MailTemplates
         . "Confirm receipt and optionally upload your card:\n"
         . "{{bestaetigungslink}}\n\n"
         . "73\n";
+    /** Appended to every outgoing mail while replies by e-mail are enabled, also for saved templates. */
+    public const REPLY_HINT = "Die eigene QSL-Karte kann auch einfach als Antwort auf diese E-Mail geschickt werden (PNG, JPEG oder WebP, eingefügt oder angehängt).\n"
+        . 'You can also send your QSL card by simply replying to this e-mail (PNG, JPEG or WebP, inserted or attached).';
 
     /**
      * @return list<array{token:string,label:string,group:string,description:string}>
@@ -144,9 +147,13 @@ final class MailTemplates
         array $variables,
         string $attachmentName,
         ?string $previewCardUrl = null,
+        string $footer = '',
     ): array {
         $subjectRaw = self::normalizeLineEndings((string) ($template['subject'] ?? self::DEFAULT_SUBJECT));
         $bodyRaw = self::normalizeLineEndings((string) ($template['body'] ?? self::DEFAULT_BODY));
+        if ($footer !== '') {
+            $bodyRaw = rtrim($bodyRaw) . "\n\n" . $footer . "\n";
+        }
 
         $textReplacements = $variables;
         $textReplacements['{{qsl_karte}}'] = '[QSL-Karte im Anhang: ' . $attachmentName . ']';

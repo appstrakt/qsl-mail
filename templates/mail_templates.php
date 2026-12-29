@@ -230,7 +230,10 @@ foreach ($variables as $item) {
       const renderedSubject = replaceAllVars(subjectEl.value, true).replace(/[\r\n]+/g, ' ').trim();
       previewSubject.textContent = renderedSubject || 'QSL';
 
-      const rawBody = bodyEl.value.replace(/\r\n?/g, '\n');
+      let rawBody = bodyEl.value.replace(/\r\n?/g, '\n');
+<?php if (!empty($reply_hint)): ?>
+      rawBody = rawBody.trimEnd() + '\n\n' + <?= json_encode($reply_hint, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?> + '\n';
+<?php endif; ?>
       const usesInline = rawBody.indexOf('{{qsl_karte}}') !== -1;
       if (inlineBadge) {
         inlineBadge.style.display = usesInline ? 'inline-block' : 'none';

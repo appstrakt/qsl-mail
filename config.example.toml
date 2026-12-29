@@ -32,6 +32,30 @@ from_addr = "qsl@example.org"
 starttls = true
 use_ssl = false
 
+[inbox]
+# Gegenkarten aus Antworten auf QSL-Mails übernehmen. Standardmäßig aus.
+# Umgebungsvariablen: INBOX_ plus Schlüssel in Großbuchstaben, z. B. INBOX_ENABLED, INBOX_IMAP_PASSWORD.
+enabled = false
+# Adresse, an die Antworten gehen (Reply-To). Empfohlen ist ein eigenes Postfach nur dafür.
+reply_addr = ""
+# true nur, wenn der Mailserver Adressen wie qsl+kennung@example.org an qsl@example.org zustellt.
+plus_addressing = false
+imap_host = ""
+# ssl (Port 993) oder starttls (Port 143).
+imap_security = "ssl"
+imap_port = 993
+imap_username = ""
+imap_password = ""
+# Ordner, der gelesen wird. Fehlende Zielordner legt qsl-mail selbst an.
+folder = "INBOX"
+processed_folder = "QSL-Verarbeitet"
+review_folder = "QSL-Pruefen"
+# Größere Mails kommen ungelesen in den Prüfordner (1 bis 50).
+max_message_mb = 25
+max_per_run = 50
+# Optional JJJJ-MM-TT: ältere Mails im Ordner bleiben unberührt.
+since = ""
+
 [auth]
 # Anmeldung für die Betreiberseiten (Umgebungsvariable: QSLMAIL_AUTH_MODE).
 #   off     keine Anmeldung (Standard)
