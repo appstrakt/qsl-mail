@@ -709,6 +709,36 @@ foreach (array_keys(QslMail\ConfirmI18n::LANGUAGES) as $pickLang) {
     }
 }
 check($confirmPickAll, 'Dateiauswahl auf /bestaetigen ist in allen Bestätigungssprachen übersetzt');
+$dropAll = true;
+foreach (array_keys(QslMail\ConfirmI18n::LANGUAGES) as $dropLang) {
+    $dropMsg = array_map(static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8'), QslMail\ConfirmI18n::messages($dropLang));
+    $dropBody = $app->handle('GET', '/bestaetigen/' . $token, ['lang' => $dropLang])->body;
+    foreach (['drop_hint', 'nocard_title', 'nocard_text', 'nocard_upload', 'nocard_confirm'] as $dropKey) {
+        $dropAll = $dropAll && ($dropMsg[$dropKey] ?? '') !== '' && str_contains($dropBody, '>' . $dropMsg[$dropKey] . '<');
+    }
+    $dropAll = $dropAll
+        && str_contains($dropBody, 'data-max-bytes="8388608"')
+        && str_contains($dropBody, 'accept="image/png,image/jpeg,image/webp"')
+        && str_contains($dropBody, 'data-err-size="' . $dropMsg['err_upload_too_large'] . '"')
+        && str_contains($dropBody, 'data-err-format="' . $dropMsg['err_upload_format'] . '"')
+        && str_contains($dropBody, 'data-err-image="' . $dropMsg['err_upload_invalid_image'] . '"');
+}
+$dropPreview = $app->handle('GET', '/bestaetigen/vorschau', ['station_id' => '1', 'lang' => 'en'])->body;
+check(
+    $dropAll && str_contains($dropPreview, 'id="confirm-drop"') && str_contains($dropPreview, 'Confirm without a card')
+    && str_contains($dropPreview, "zone.addEventListener('drop'"),
+    'Ablagefläche und Rückfrage ohne Karte gibt es in allen Bestätigungssprachen und in der Vorschau'
+);
+$noCardEnv = new Harness(sampleQso());
+$noCardEnv->app->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['42']]));
+preg_match('#/bestaetigen/([A-Za-z0-9_-]+)#', $noCardEnv->sent[0]['text'] ?? '', $noCardMatch);
+$noCardDone = $noCardEnv->app->handle('POST', '/bestaetigen/' . ($noCardMatch[1] ?? ''), ['lang' => 'de'])->body;
+check(
+    str_contains($noCardDone, 'Empfang bestätigt. Vielen Dank.')
+    && !str_contains($noCardDone, 'id="confirm-ask"')
+    && str_contains($noCardDone, 'id="confirm-drop"'),
+    'Bestätigen ohne Karte bleibt möglich, danach entfällt die Rückfrage'
+);
 $nativeFileInputs = [];
 $fileInputCount = 0;
 foreach (glob(QSLMAIL_ROOT . '/templates/*.php') ?: [] as $pickTemplate) {

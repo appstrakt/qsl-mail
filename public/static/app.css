@@ -917,6 +917,28 @@ h2 .callsign,
   min-width: 0;
   overflow-wrap: anywhere;
 }
+#confirm-form [hidden] { display: none !important; }
+.confirm-drop {
+  gap: 0.5rem;
+  padding: 1rem;
+  border: 2px dashed var(--qsl-border-strong, var(--qsl-border));
+  border-radius: var(--bs-border-radius, 0.375rem);
+}
+.confirm-drop.is-over {
+  border-color: var(--qsl-accent, var(--qsl-primary));
+  background-color: rgba(var(--bs-primary-rgb, 55, 90, 127), 0.25);
+}
+.confirm-drop .banner { margin: 0.25rem 0 0; }
+.confirm-ask {
+  margin-top: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--qsl-border-strong, var(--qsl-border));
+  border-left: 4px solid var(--qsl-accent, var(--qsl-primary));
+  border-radius: var(--bs-border-radius, 0.375rem);
+}
+.confirm-ask:focus { outline: none; }
+.confirm-ask p { margin: 0 0 0.6rem; }
+.confirm-ask p:last-child { margin: 1rem 0 0; }
 .preview-design { margin: 0 0 0.75rem; }
 
 .template-layout {

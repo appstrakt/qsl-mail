@@ -119,30 +119,42 @@ $cardForHtml = !empty($record)
         <p><?= $h($t['uploaded_text']) ?></p>
         <img class="preview" src="<?= $h($basePath) ?>/uploads/<?= $h($record['token']) ?>" alt="<?= $h($t['uploaded_alt']) ?>">
       <?php endif; ?>
-      <form method="post" action="<?= $h($formAction) ?>" enctype="multipart/form-data" style="margin-top:1rem">
+      <form id="confirm-form" method="post" action="<?= $h($formAction) ?>" enctype="multipart/form-data" style="margin-top:1rem">
         <?= $csrfField ?? '' ?>
         <input type="hidden" name="lang" value="<?= $h($lang) ?>">
-        <div class="file-field">
+        <div class="file-field" id="confirm-drop" data-max-bytes="<?= 8 * 1024 * 1024 ?>" data-err-size="<?= $h($t['err_upload_too_large']) ?>" data-err-format="<?= $h($t['err_upload_format']) ?>" data-err-image="<?= $h($t['err_upload_invalid_image']) ?>">
           <span class="file-field-label" id="confirm-file-label"><?= $h($t['upload_label']) ?></span>
           <span class="file-pick">
             <input id="confirm-file" class="file-pick-input" type="file" name="card" accept="image/png,image/jpeg,image/webp" aria-labelledby="confirm-file-label" aria-describedby="confirm-file-name">
             <label class="button secondary file-pick-button" for="confirm-file"><?= $h($t['file_choose']) ?></label>
             <span class="file-pick-name" id="confirm-file-name" aria-live="polite" data-empty="<?= $h($t['file_none']) ?>"><?= $h($t['file_none']) ?></span>
           </span>
+          <span class="confirm-drop-hint" id="confirm-drop-hint" hidden><?= $h($t['drop_hint']) ?></span>
+          <div class="banner error" id="confirm-drop-error" role="alert" hidden></div>
         </div>
-        <p class="row actions" style="margin-top:1rem">
-          <button type="submit">
+        <p class="row actions" id="confirm-actions" style="margin-top:1rem">
+          <button type="submit" id="confirm-submit">
             <?= !empty($record['confirmed_at']) ? $h($t['btn_upload']) : $h($t['btn_confirm']) ?>
           </button>
           <?php if ($previewMode): ?>
           <a class="button secondary" href="<?= $h($basePath) ?>/vorlagen<?= $h($stationQuery) ?>"><?= $h($t['btn_back_templates']) ?></a>
           <?php endif; ?>
         </p>
+        <?php if (empty($record['confirmed_at']) && empty($record['uploaded_at'])): ?>
+        <div class="confirm-ask" id="confirm-ask" role="group" aria-labelledby="confirm-ask-title" aria-describedby="confirm-ask-text" tabindex="-1" hidden>
+          <p id="confirm-ask-title"><strong><?= $h($t['nocard_title']) ?></strong></p>
+          <p id="confirm-ask-text"><?= $h($t['nocard_text']) ?></p>
+          <p class="row actions">
+            <button type="button" id="confirm-ask-back"><?= $h($t['nocard_upload']) ?></button>
+            <button type="submit" class="secondary" id="confirm-ask-send"><?= $h($t['nocard_confirm']) ?></button>
+          </p>
+        </div>
+        <?php endif; ?>
       </form>
     </section>
     <?php endif; ?>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
-<?php if (!empty($record)) { require __DIR__ . '/_file_pick_script.php'; } ?>
+<?php if (!empty($record)) { require __DIR__ . '/_file_pick_script.php'; require __DIR__ . '/_confirm_upload_script.php'; } ?>
 </body>
 </html>
