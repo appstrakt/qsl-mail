@@ -909,6 +909,44 @@ final class Store
         }
     }
 
+    public function logoPath(int $accountId, string $designKey): string
+    {
+        $safe = preg_replace('/[^A-Za-z0-9_-]/', '_', $designKey) ?: 'karte';
+        return $this->dataDir . '/logos/' . $accountId . '/' . $safe . '.png';
+    }
+
+    public function saveLogo(int $accountId, string $designKey, string $pngBytes): void
+    {
+        $path = $this->logoPath($accountId, $designKey);
+        $dir = dirname($path);
+        if (!is_dir($dir) && !mkdir($dir, 0775, true) && !is_dir($dir)) {
+            throw new \RuntimeException('Logo-Verzeichnis konnte nicht angelegt werden');
+        }
+        if (file_put_contents($path, $pngBytes) === false) {
+            throw new \RuntimeException('Logo konnte nicht gespeichert werden');
+        }
+    }
+
+    public function copyLogo(int $fromAccount, int $toAccount, string $fromKey, string $toKey): void
+    {
+        $from = $this->logoPath($fromAccount, $fromKey);
+        if (!is_file($from)) {
+            return;
+        }
+        $bytes = (string) file_get_contents($from);
+        if ($bytes !== '') {
+            $this->saveLogo($toAccount, $toKey, $bytes);
+        }
+    }
+
+    public function deleteLogo(int $accountId, string $designKey): void
+    {
+        $path = $this->logoPath($accountId, $designKey);
+        if (is_file($path)) {
+            @unlink($path);
+        }
+    }
+
     public function designFilePath(array $design): string
     {
         $file = basename((string) $design['file_name']);
@@ -1261,6 +1299,15 @@ final class Store
         $ownDir = $this->designDir . '/' . $accountId;
         foreach ($designs->fetchAll(\PDO::FETCH_COLUMN) as $fileName) {
             $this->deleteStoredFile($ownDir . '/eigene', (string) $fileName);
+        }
+        $logoDir = $this->dataDir . '/logos/' . $accountId;
+        foreach (glob($logoDir . '/*') ?: [] as $left) {
+            if (is_file($left)) {
+                @unlink($left);
+            }
+        }
+        if (is_dir($logoDir)) {
+            @rmdir($logoDir);
         }
         foreach ([$ownDir . '/eigene', $ownDir . '/standard', $ownDir] as $dir) {
             foreach (glob($dir . '/*') ?: [] as $left) {

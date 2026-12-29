@@ -198,6 +198,12 @@ final class Application
             if ($method === 'POST' && $path === '/kartendesigner/zuruecksetzen') {
                 return $this->clearCardLayout($post);
             }
+            if ($method === 'GET' && $path === '/kartendesigner/logo') {
+                return $this->showCardLogo($query);
+            }
+            if ($method === 'POST' && $path === '/kartendesigner/logo') {
+                return $this->uploadCardLogo($post, $files);
+            }
             if ($method === 'GET' && preg_match('#^/design/(\d+)$#', $path, $match)) {
                 return $this->showDesign((int) $match[1]);
             }
@@ -884,7 +890,25 @@ final class Application
             return null;
         }
         $portrait = Cards::isPortrait((string) $design['path']);
-        return CardLayout::fitMarks($layout, $portrait ? Cards::A6_SHORT_PX : Cards::A6_LONG_PX);
+        $layout = CardLayout::fitMarks($layout, $portrait ? Cards::A6_SHORT_PX : Cards::A6_LONG_PX);
+        $logo = $this->store->logoPath($this->logoOwner($design, $stationId), $key);
+        if (is_file($logo)) {
+            $layout['logoPath'] = $logo;
+        }
+        return $layout;
+    }
+
+    /** Personal layout uses this account's logo; an inherited standard-card layout uses the shared logo. */
+    private function logoOwner(array $design, int $stationId): int
+    {
+        $key = $this->layoutKey($design, $stationId);
+        if ($this->store->getLayout($key) !== null) {
+            return $this->store->accountId();
+        }
+        if (($design['kind'] ?? '') === Store::DESIGN_BLANK && $this->store->getSharedLayout($key) !== null) {
+            return Store::GLOBAL_ACCOUNT_ID;
+        }
+        return $this->store->accountId();
     }
 
     /** Before a used standard card disappears, each personal layout keeps its own image and fields. */
@@ -900,6 +924,8 @@ final class Application
         foreach ($this->store->layoutsForDesign($key) as $row) {
             $copyId = $this->store->copyDesignToAccount($row['account_id'], (string) $design['name'], $bytes);
             $this->store->moveLayout($row['account_id'], $key, 'd:' . $copyId);
+            $this->store->copyLogo($row['account_id'], $row['account_id'], $key, 'd:' . $copyId);
+            $this->store->deleteLogo($row['account_id'], $key);
         }
         $this->store->useAccount($previous);
         $this->store->clearSharedLayout($key);
@@ -967,16 +993,22 @@ final class Application
             $values = CardLayout::values($this->cardFieldsFor($qso, $station), $qso);
         }
         $layout = $this->layoutFor($design, $currentStationId);
+        $layoutView = $layout ?? ['elements' => []];
+        unset($layoutView['logoPath']);
+        $logoPath = $this->store->logoPath($this->logoOwner($design, $currentStationId), $this->layoutKey($design, $currentStationId));
         return Response::html($this->render('card_designer', [
             'stations' => $stations,
             'station' => $station,
             'design' => $design,
             'design_portrait' => Cards::isPortrait($design['path']),
-            'layout' => $layout ?? ['elements' => []],
+            'layout' => $layoutView,
             'has_layout' => $layout !== null,
             'layout_personal' => $this->store->getLayout($this->layoutKey($design, $currentStationId)) !== null
                 || ($this->isAdmin() && ($design['kind'] ?? '') === Store::DESIGN_BLANK && $layout !== null),
             'is_admin' => $this->isAdmin(),
+            'logo_url' => is_file($logoPath)
+                ? $this->localUrl('/kartendesigner/logo?design=' . rawurlencode((string) $design['key']) . '&station_id=' . $currentStationId)
+                : '',
             'qsos' => array_slice($qsos, 0, 40),
             'qso' => $qso,
             'values' => $values,
@@ -1026,7 +1058,17 @@ final class Application
             $portrait = Cards::isPortrait((string) $design['path']);
             $layout = CardLayout::fitMarks($layout, $portrait ? Cards::A6_SHORT_PX : Cards::A6_LONG_PX);
             $key = $this->layoutKey($design, $stationId);
-            if (($design['kind'] ?? '') === Store::DESIGN_BLANK && $this->isAdmin()) {
+            $shared = ($design['kind'] ?? '') === Store::DESIGN_BLANK && $this->isAdmin();
+            if (CardLayout::hasLogo($layout)) {
+                $owner = $shared ? Store::GLOBAL_ACCOUNT_ID : $this->store->accountId();
+                if (!$shared && ($design['kind'] ?? '') === Store::DESIGN_BLANK && !is_file($this->store->logoPath($owner, $key))) {
+                    $this->store->copyLogo(Store::GLOBAL_ACCOUNT_ID, $owner, $key, $key);
+                }
+                if (!is_file($this->store->logoPath($owner, $key))) {
+                    throw new \InvalidArgumentException(I18n::t('msg.logo_missing'));
+                }
+            }
+            if ($shared) {
                 $this->store->saveSharedLayout($key, $layout);
                 $this->store->clearLayout($key);
             } else {
@@ -1053,9 +1095,102 @@ final class Application
         $key = $this->layoutKey($design, $stationId);
         if (($design['kind'] ?? '') === Store::DESIGN_BLANK && $this->isAdmin()) {
             $this->store->clearSharedLayout($key);
+            $this->store->deleteLogo(Store::GLOBAL_ACCOUNT_ID, $key);
         }
         $this->store->clearLayout($key);
+        $this->store->deleteLogo($this->store->accountId(), $key);
         return Response::redirect($this->localUrl($back . '&notice=' . rawurlencode(I18n::t('msg.layout_removed'))));
+    }
+
+    private function showCardLogo(array $query): Response
+    {
+        $stationId = (int) ($query['station_id'] ?? 0);
+        $design = $this->resolveDesign(self::designKey($query['design'] ?? null), $stationId);
+        if ($design === null) {
+            return new Response(404, '');
+        }
+        $path = $this->store->logoPath($this->logoOwner($design, $stationId), $this->layoutKey($design, $stationId));
+        if (!is_file($path)) {
+            return new Response(404, '');
+        }
+        return new Response(200, (string) file_get_contents($path), [
+            'Content-Type' => 'image/png',
+            'Cache-Control' => 'no-store',
+        ]);
+    }
+
+    private function uploadCardLogo(array $post, array $files): Response
+    {
+        $stationId = (int) ($post['station_id'] ?? 0);
+        $designKey = self::designKey($post['design'] ?? null);
+        $design = $this->resolveDesign($designKey, $stationId);
+        $back = '/kartendesigner?station_id=' . $stationId . '&design=' . rawurlencode($designKey);
+        if ($design === null) {
+            return Response::redirect($this->localUrl($back . '&error=' . rawurlencode(I18n::t('msg.not_found_design'))));
+        }
+        try {
+            $file = $files['logo'] ?? null;
+            if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+                throw new \InvalidArgumentException(I18n::t('msg.logo_choose'));
+            }
+            $content = (string) file_get_contents((string) $file['tmp_name']);
+            $png = $this->normalizeLogo($content, isset($file['type']) ? (string) $file['type'] : null);
+            $key = $this->layoutKey($design, $stationId);
+            $shared = ($design['kind'] ?? '') === Store::DESIGN_BLANK && $this->isAdmin();
+            $owner = $shared ? Store::GLOBAL_ACCOUNT_ID : $this->store->accountId();
+            $layout = $shared ? $this->store->adoptSharedLayout($key) : $this->store->getLayout($key);
+            if ($layout === null && !$shared && ($design['kind'] ?? '') === Store::DESIGN_BLANK) {
+                $layout = $this->store->adoptSharedLayout($key);
+                if ($layout !== null && CardLayout::hasLogo($layout)) {
+                    $this->store->copyLogo(Store::GLOBAL_ACCOUNT_ID, $owner, $key, $key);
+                }
+            }
+            $layout ??= ['elements' => []];
+            if (!CardLayout::hasLogo($layout)) {
+                $layout['elements'][] = [
+                    'id' => 'logo1', 'type' => 'logo', 'x' => 0.74, 'y' => 0.06, 'w' => 0.18,
+                ];
+            }
+            $layout = CardLayout::normalize($layout);
+            $this->store->saveLogo($owner, $key, $png);
+            if ($shared) {
+                $this->store->saveSharedLayout($key, $layout);
+                $this->store->clearLayout($key);
+            } else {
+                $this->store->saveLayout($key, $layout);
+            }
+        } catch (\Throwable $exc) {
+            return Response::redirect($this->localUrl($back . '&error=' . rawurlencode(self::userFacingError($exc))));
+        }
+        return Response::redirect($this->localUrl($back . '&notice=' . rawurlencode(I18n::t('msg.logo_saved'))));
+    }
+
+    private function normalizeLogo(string $content, ?string $contentType): string
+    {
+        if (strlen($content) > 2 * 1024 * 1024) {
+            throw new \InvalidArgumentException(I18n::t('msg.logo_too_large'));
+        }
+        $allowed = ['image/png', 'image/jpeg', 'image/webp'];
+        $detected = $contentType;
+        if (class_exists(\finfo::class)) {
+            $finfo = new \finfo(FILEINFO_MIME_TYPE);
+            $detected = $finfo->buffer($content) ?: $contentType;
+        }
+        if (!in_array($detected, $allowed, true)) {
+            throw new \InvalidArgumentException(I18n::t('msg.logo_format'));
+        }
+        $image = @imagecreatefromstring(Cards::withoutColorProfile($content));
+        if ($image === false) {
+            throw new \InvalidArgumentException(I18n::t('msg.logo_invalid'));
+        }
+        if (imagesx($image) > 2000 || imagesy($image) > 2000) {
+            throw new \InvalidArgumentException(I18n::t('msg.logo_pixels'));
+        }
+        imagealphablending($image, false);
+        imagesavealpha($image, true);
+        ob_start();
+        imagepng($image);
+        return (string) ob_get_clean();
     }
 
     private function showFlag(string $code): Response

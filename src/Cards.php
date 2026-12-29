@@ -381,6 +381,10 @@ final class Cards
             if (!is_array($element)) {
                 continue;
             }
+            if (($element['type'] ?? '') === 'logo') {
+                self::drawLogo($image, $element, (string) ($layout['logoPath'] ?? ''));
+                continue;
+            }
             $text = CardLayout::textOf($element, $values);
             if ($text === '') {
                 continue;
@@ -415,6 +419,37 @@ final class Cards
                 imagettftext($image, $size, 0, $x - (int) $bbox[0], $y, $color, $font, $line);
             }
         }
+    }
+
+    /** @param array<string, mixed> $element */
+    private static function drawLogo(\GdImage $image, array $element, string $path): void
+    {
+        if ($path === '' || !is_file($path)) {
+            return;
+        }
+        $raw = @file_get_contents($path);
+        if ($raw === false) {
+            return;
+        }
+        $logo = @imagecreatefromstring(self::withoutColorProfile($raw));
+        if ($logo === false) {
+            return;
+        }
+        $srcW = imagesx($logo);
+        $srcH = imagesy($logo);
+        $cardW = imagesx($image);
+        $cardH = imagesy($image);
+        $dstW = max(1, (int) round(((float) ($element['w'] ?? 0.18)) * $cardW));
+        $dstH = max(1, (int) round($dstW * $srcH / max(1, $srcW)));
+        $dstX = (int) round(((float) ($element['x'] ?? 0)) * $cardW);
+        $dstY = (int) round(((float) ($element['y'] ?? 0)) * $cardH);
+        if ($dstY + $dstH > $cardH) {
+            $dstH = max(1, $cardH - $dstY);
+            $dstW = max(1, (int) round($dstH * $srcW / max(1, $srcH)));
+        }
+        imagealphablending($image, true);
+        imagesavealpha($logo, true);
+        imagecopyresampled($image, $logo, $dstX, $dstY, 0, 0, $dstW, $dstH, $srcW, $srcH);
     }
 
     /** @return list<string> */

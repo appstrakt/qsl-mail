@@ -56,7 +56,13 @@
       }
     });
   }
+  function isLogo(item) {
+    return item && item.type === 'logo';
+  }
   function labelOf(item) {
+    if (isLogo(item)) {
+      return config.logoLabel || 'Logo';
+    }
     if (item.type === 'text') {
       return item.text || config.fallbackText || 'Text';
     }
@@ -89,9 +95,16 @@
     layer.replaceChildren();
     elements.forEach((item) => {
       const node = document.createElement('div');
-      node.className = 'designer-placed' + (isMark(item) ? ' is-mark' : '') + (item.id === selectedId ? ' is-selected' : '');
+      node.className = 'designer-placed' + (isMark(item) ? ' is-mark' : '') + (isLogo(item) ? ' is-logo' : '') + (item.id === selectedId ? ' is-selected' : '');
       node.dataset.id = item.id;
-      node.textContent = labelOf(item);
+      if (isLogo(item) && config.logoUrl) {
+        const image = document.createElement('img');
+        image.src = config.logoUrl;
+        image.alt = config.logoLabel || 'Logo';
+        node.appendChild(image);
+      } else {
+        node.textContent = labelOf(item);
+      }
       node.style.left = (item.x * 100) + '%';
       node.style.top = (item.y * 100) + '%';
       node.style.width = ((item.w || 0.28) * 100) + '%';
@@ -119,9 +132,19 @@
     }
     propEmpty.hidden = true;
     propPanel.hidden = false;
-    document.getElementById('prop-label').textContent = item.type === 'text' ? (config.freeText || 'Freier Text') : (fields[item.field] || item.field);
+    document.getElementById('prop-label').textContent = isLogo(item) ? (config.logoLabel || 'Logo') : (item.type === 'text' ? (config.freeText || 'Freier Text') : (fields[item.field] || item.field));
     const textRow = document.getElementById('prop-text-row');
     textRow.hidden = item.type !== 'text';
+    ['prop-font', 'prop-size', 'prop-bold', 'prop-color'].forEach((id) => {
+      const row = document.getElementById(id);
+      if (row && row.closest('label')) {
+        row.closest('label').hidden = isLogo(item);
+      }
+    });
+    const align = document.querySelector('.designer-align');
+    if (align) {
+      align.hidden = isLogo(item);
+    }
     document.getElementById('prop-text').value = item.text || '';
     document.getElementById('prop-font').value = item.font || defaultFont;
     document.getElementById('prop-size').value = String(item.size || defaultSize);

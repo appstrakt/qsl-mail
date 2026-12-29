@@ -134,11 +134,24 @@ final class CardLayout
 
     public static function textOf(array $element, array $values): string
     {
+        if (($element['type'] ?? '') === 'logo') {
+            return '';
+        }
         if (($element['type'] ?? '') === 'text') {
             return (string) ($element['text'] ?? '');
         }
         $key = (string) ($element['field'] ?? '');
         return (string) ($values[$key] ?? '');
+    }
+
+    public static function hasLogo(array $layout): bool
+    {
+        foreach ($layout['elements'] ?? [] as $element) {
+            if (is_array($element) && ($element['type'] ?? '') === 'logo') {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static function isMark(string $field): bool
@@ -199,6 +212,26 @@ final class CardLayout
     private static function element(array $item, int $index): array
     {
         $type = (string) ($item['type'] ?? '');
+        if ($type === 'logo') {
+            $id = trim((string) ($item['id'] ?? ''));
+            if ($id === '' || preg_match('/^[A-Za-z0-9_-]{1,40}$/', $id) !== 1) {
+                $id = 'e' . ($index + 1);
+            }
+            return [
+                'id' => $id,
+                'type' => 'logo',
+                'field' => '',
+                'text' => '',
+                'x' => self::fraction($item['x'] ?? 0, 'x'),
+                'y' => self::fraction($item['y'] ?? 0, 'y'),
+                'w' => self::width($item['w'] ?? 0.18),
+                'font' => self::DEFAULT_FONT,
+                'size' => self::DEFAULT_SIZE,
+                'bold' => false,
+                'color' => '#0c1c5c',
+                'align' => 'left',
+            ];
+        }
         if ($type !== 'field' && $type !== 'text') {
             throw new \InvalidArgumentException(I18n::t('layout.bad_type'));
         }

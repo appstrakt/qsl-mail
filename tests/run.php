@@ -3375,7 +3375,7 @@ check(
 
 $protectedPosts = [
     '/senden', '/kartenfelder', '/kartendesign/hochladen', '/kartendesign/umbenennen', '/kartendesign/entfernen',
-    '/kartendesigner/speichern', '/kartendesigner/zuruecksetzen',
+    '/kartendesigner/speichern', '/kartendesigner/zuruecksetzen', '/kartendesigner/logo',
     '/vorlagen/speichern', '/vorlagen/loeschen', '/erhaltene-karten/aktion',
     '/erhaltene-karten/status', '/bestaetigen/vorschau', '/abmelden', '/benutzer/anlegen', '/konto/passwort',
 ];
@@ -5305,6 +5305,72 @@ check(
     str_contains(urldecode((string) ($neuReset->headers['Location'] ?? '')), 'Die Karte wird wieder wie bisher beschriftet')
     && $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15', 'design' => (string) $neuOwnId])->body === $neuPreviewBefore->body,
     'Layout zurücksetzen stellt die bisherige Kartenbeschriftung wieder her'
+);
+
+$logoPng = $artPng(220, 24, 24, 90, 48);
+$logoImage = imagecreatefromstring($logoPng);
+ob_start();
+imagejpeg($logoImage, null, 90);
+$logoJpeg = (string) ob_get_clean();
+ob_start();
+imagewebp($logoImage, null, 90);
+$logoWebp = (string) ob_get_clean();
+$logoGif = "GIF89a\x01\x00\x01\x00\x00\x00\x00;";
+$logoBefore = $cardGet('neu', '/kartendesigner/karte', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']);
+$logoDesigner = $cardGet('neu', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']);
+$logoUpload = $cardApp->handle('POST', '/kartendesigner/logo', [], [
+    'csrf_token' => csrfFrom($logoDesigner->body), 'station_id' => '15', 'design' => (string) $neuOwnId,
+], ['logo' => uploadFile($logoPng, 'logo.png')], null, $cardCookies['neu']);
+$logoAfter = $cardGet('neu', '/kartendesigner/karte', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']);
+$logoPreview = $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15', 'design' => (string) $neuOwnId]);
+$logoDesignerAfter = $cardGet('neu', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']);
+$logoImageResponse = $cardGet('neu', '/kartendesigner/logo', ['design' => (string) $neuOwnId, 'station_id' => '15']);
+$zweiLogo = $cardGet('zwei', '/kartendesigner/logo', ['design' => (string) $neuOwnId, 'station_id' => '16']);
+$movedLogo = $layoutJson([
+    ['id' => 'logo1', 'type' => 'logo', 'x' => 0.12, 'y' => 0.55, 'w' => 0.28],
+    ['id' => 'call1', 'type' => 'field', 'field' => 'call', 'x' => 0.08, 'y' => 0.12, 'w' => 0.4, 'font' => 'sans', 'size' => 18, 'bold' => true, 'color' => '#aa0000', 'align' => 'left'],
+]);
+$logoMove = $cardApp->handle('POST', '/kartendesigner/speichern', [], [
+    'csrf_token' => csrfFrom($logoDesignerAfter->body), 'station_id' => '15', 'design' => (string) $neuOwnId, 'layout' => $movedLogo,
+], [], null, $cardCookies['neu']);
+$logoMovedCard = $cardGet('neu', '/kartendesigner/karte', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501']);
+$jpegUpload = $cardApp->handle('POST', '/kartendesigner/logo', [], [
+    'csrf_token' => csrfFrom($cardGet('neu', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15'])->body),
+    'station_id' => '15', 'design' => (string) $neuOwnId,
+], ['logo' => ['name' => 'logo.jpg', 'type' => 'image/jpeg', 'tmp_name' => uploadFile($logoJpeg, 'logo.jpg')['tmp_name'], 'error' => UPLOAD_ERR_OK, 'size' => strlen($logoJpeg)]], null, $cardCookies['neu']);
+$webpUpload = $cardApp->handle('POST', '/kartendesigner/logo', [], [
+    'csrf_token' => csrfFrom($cardGet('neu', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15'])->body),
+    'station_id' => '15', 'design' => (string) $neuOwnId,
+], ['logo' => ['name' => 'logo.webp', 'type' => 'image/webp', 'tmp_name' => uploadFile($logoWebp, 'logo.webp')['tmp_name'], 'error' => UPLOAD_ERR_OK, 'size' => strlen($logoWebp)]], null, $cardCookies['neu']);
+$gifUpload = $cardApp->handle('POST', '/kartendesigner/logo', [], [
+    'csrf_token' => csrfFrom($cardGet('neu', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15'])->body),
+    'station_id' => '15', 'design' => (string) $neuOwnId,
+], ['logo' => ['name' => 'logo.gif', 'type' => 'image/gif', 'tmp_name' => uploadFile($logoGif, 'logo.gif')['tmp_name'], 'error' => UPLOAD_ERR_OK, 'size' => strlen($logoGif)]], null, $cardCookies['neu']);
+$bigLogo = str_repeat('A', 2 * 1024 * 1024 + 1);
+$bigUpload = $cardApp->handle('POST', '/kartendesigner/logo', [], [
+    'csrf_token' => csrfFrom($cardGet('neu', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15'])->body),
+    'station_id' => '15', 'design' => (string) $neuOwnId,
+], ['logo' => uploadFile($bigLogo, 'logo.png')], null, $cardCookies['neu']);
+$logoEnglish = $cardApp->handle('GET', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501'], [], [], 'en', $cardCookies['neu']);
+check(
+    str_contains($logoDesigner->body, 'Logo auf die Karte setzen')
+    && str_contains($logoDesigner->body, 'höchstens 2 MB')
+    && str_contains(urldecode((string) ($logoUpload->headers['Location'] ?? '')), 'Logo gespeichert')
+    && $logoBefore->status === 200 && $logoAfter->status === 200 && $logoAfter->body !== $logoBefore->body
+    && $logoPreview->body === $logoAfter->body
+    && str_contains($logoDesignerAfter->body, '"type":"logo"')
+    && str_contains($logoDesignerAfter->body, 'logoUrl')
+    && $logoImageResponse->status === 200 && str_starts_with($logoImageResponse->body, "\x89PNG")
+    && $zweiLogo->status === 404
+    && str_contains(urldecode((string) ($logoMove->headers['Location'] ?? '')), 'Layout für „Neu privat“ gespeichert')
+    && $logoMovedCard->body !== $logoAfter->body
+    && str_contains(urldecode((string) ($jpegUpload->headers['Location'] ?? '')), 'Logo gespeichert')
+    && str_contains(urldecode((string) ($webpUpload->headers['Location'] ?? '')), 'Logo gespeichert')
+    && str_contains(urldecode((string) ($gifUpload->headers['Location'] ?? '')), 'PNG, JPEG oder WebP')
+    && str_contains(urldecode((string) ($bigUpload->headers['Location'] ?? '')), 'höchstens 2 MB')
+    && str_contains($logoEnglish->body, 'Place logo on the card')
+    && str_contains($logoEnglish->body, 'at most 2 MB'),
+    'Logo lässt sich hochladen, verschieben und in der Größe ändern; Vorschau und fremdes Konto bleiben getrennt'
 );
 
 $brandPages = [

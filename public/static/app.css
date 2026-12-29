@@ -1201,6 +1201,10 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
   outline: 1px dashed transparent;
 }
 .designer-placed.is-selected { outline-color: var(--qsl-accent); background: rgba(255, 255, 255, 0.18); }
+.designer-placed.is-logo { padding: 0; background: transparent; }
+.designer-placed.is-logo img { display: block; width: 100%; height: auto; pointer-events: none; }
+.designer-logo { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.8rem; }
+.designer-logo input[type="file"] { width: 100%; }
 .designer-placed.is-mark {
   overflow: hidden;
   white-space: nowrap;
@@ -1208,6 +1212,7 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
   line-height: 1;
 }
 .designer-props label, .designer-props select, .designer-props input[type="number"] { display: block; width: 100%; margin-bottom: 0.45rem; }
+.designer-props label[hidden], .designer-props .designer-align[hidden] { display: none; }
 .designer-props input[type="color"] { width: 3.2rem; height: 2rem; padding: 0; }
 .designer-align { border: 0; padding: 0; margin: 0.3rem 0 0.6rem; }
 .designer-align legend { font-weight: 600; margin-bottom: 0.25rem; }

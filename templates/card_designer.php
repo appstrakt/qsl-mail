@@ -46,6 +46,8 @@ $config = [
     'dpi' => 150,
     'defaultFont' => \QslMail\CardLayout::DEFAULT_FONT,
     'defaultSize' => \QslMail\CardLayout::DEFAULT_SIZE,
+    'logoUrl' => (string) ($logo_url ?? ''),
+    'logoLabel' => $tr('designer.logo'),
 ];
 ?>
 <!DOCTYPE html>
@@ -140,6 +142,16 @@ $config = [
           <input type="text" id="custom-text" class="text-input" maxlength="200" placeholder="<?= $h($tr('designer.text_placeholder')) ?>">
         </label>
         <button type="button" id="add-text" class="secondary"><?= $h($tr('designer.add_text')) ?></button>
+        <form method="post" action="<?= $h($basePath) ?>/kartendesigner/logo" enctype="multipart/form-data" class="designer-logo">
+          <?= $csrfField ?? '' ?>
+          <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
+          <input type="hidden" name="design" value="<?= $h($designKey) ?>">
+          <label><?= $h($tr('designer.logo')) ?>
+            <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required>
+          </label>
+          <p class="muted"><?= $h($tr('designer.logo_help')) ?></p>
+          <button type="submit" class="secondary"><?= $h($tr('designer.logo_upload')) ?></button>
+        </form>
       </aside>
 
       <section class="panel card designer-canvas-wrap">
