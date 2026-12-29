@@ -808,6 +808,107 @@ final class Store
         $stmt->execute([$this->accountId, $designKey]);
     }
 
+    /** Layout an administrator set for a standard card, used by accounts without their own layout. */
+    public function getSharedLayout(string $designKey): ?array
+    {
+        $stmt = $this->pdo->prepare('SELECT layout_json FROM card_layouts WHERE account_id = ? AND design_key = ?');
+        $stmt->execute([self::GLOBAL_ACCOUNT_ID, $designKey]);
+        $json = $stmt->fetchColumn();
+        return CardLayout::decode(is_string($json) ? $json : null);
+    }
+
+    public function saveSharedLayout(string $designKey, array $layout): void
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO card_layouts (account_id, design_key, layout_json, updated_at) VALUES (?, ?, ?, ?)
+             ON CONFLICT(account_id, design_key) DO UPDATE SET layout_json = excluded.layout_json, updated_at = excluded.updated_at'
+        );
+        $stmt->execute([self::GLOBAL_ACCOUNT_ID, $designKey, CardLayout::encode($layout), gmdate('c')]);
+    }
+
+    public function clearSharedLayout(string $designKey): void
+    {
+        $stmt = $this->pdo->prepare('DELETE FROM card_layouts WHERE account_id = ? AND design_key = ?');
+        $stmt->execute([self::GLOBAL_ACCOUNT_ID, $designKey]);
+    }
+
+    /**
+     * Earlier versions stored an administrator's standard-card layout on that administrator's account.
+     * The newest such layout becomes the shared one, once, so existing cards keep their fields.
+     */
+    public function adoptSharedLayout(string $designKey): ?array
+    {
+        $existing = $this->getSharedLayout($designKey);
+        if ($existing !== null) {
+            return $existing;
+        }
+        $stmt = $this->pdo->prepare(
+            "SELECT l.layout_json FROM card_layouts l
+             JOIN account_identities i ON i.account_id = l.account_id
+             LEFT JOIN users u ON i.auth_source = 'local' AND CAST(u.id AS TEXT) = i.user_ref AND u.role = 'admin'
+             LEFT JOIN wavelog_users w ON i.auth_source = 'wavelog' AND CAST(w.user_id AS TEXT) = i.user_ref AND w.role = 'admin'
+             WHERE l.design_key = ? AND l.account_id != ? AND (u.id IS NOT NULL OR w.user_id IS NOT NULL)
+             ORDER BY l.updated_at DESC LIMIT 1"
+        );
+        $stmt->execute([$designKey, self::GLOBAL_ACCOUNT_ID]);
+        $json = $stmt->fetchColumn();
+        $layout = CardLayout::decode(is_string($json) ? $json : null);
+        if ($layout === null) {
+            $legacy = $this->pdo->prepare(
+                "SELECT l.layout_json FROM card_layouts l
+                 WHERE l.account_id = ? AND l.design_key = ?
+                   AND NOT EXISTS (
+                     SELECT 1 FROM account_identities i
+                     LEFT JOIN users u ON i.auth_source = 'local' AND CAST(u.id AS TEXT) = i.user_ref
+                     LEFT JOIN wavelog_users w ON i.auth_source = 'wavelog' AND CAST(w.user_id AS TEXT) = i.user_ref
+                     WHERE i.account_id = l.account_id AND COALESCE(u.role, w.role, '') = 'operator'
+                   )"
+            );
+            $legacy->execute([self::LEGACY_ACCOUNT_ID, $designKey]);
+            $legacyJson = $legacy->fetchColumn();
+            $layout = CardLayout::decode(is_string($legacyJson) ? $legacyJson : null);
+        }
+        if ($layout !== null) {
+            $this->saveSharedLayout($designKey, $layout);
+        }
+        return $layout;
+    }
+
+    /** @return list<array{account_id:int,layout_json:string}> */
+    public function layoutsForDesign(string $designKey): array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT account_id, layout_json FROM card_layouts WHERE design_key = ? AND account_id != ?'
+        );
+        $stmt->execute([$designKey, self::GLOBAL_ACCOUNT_ID]);
+        $rows = [];
+        foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $rows[] = ['account_id' => (int) $row['account_id'], 'layout_json' => (string) $row['layout_json']];
+        }
+        return $rows;
+    }
+
+    public function moveLayout(int $accountId, string $fromKey, string $toKey): void
+    {
+        $stmt = $this->pdo->prepare('UPDATE card_layouts SET design_key = ?, updated_at = ? WHERE account_id = ? AND design_key = ?');
+        $stmt->execute([$toKey, gmdate('c'), $accountId, $fromKey]);
+    }
+
+    /**
+     * Copies a standard card into one account as an own design, so a personal layout keeps its image
+     * after the administrator removes the shared card.
+     */
+    public function copyDesignToAccount(int $accountId, string $name, string $pngBytes): int
+    {
+        $previous = $this->accountId;
+        $this->accountId = $accountId;
+        try {
+            return $this->insertDesign(self::DESIGN_OWN, $accountId, $name, $pngBytes, self::DESIGN_ORIGIN_UPLOAD, null);
+        } finally {
+            $this->accountId = $previous;
+        }
+    }
+
     public function designFilePath(array $design): string
     {
         $file = basename((string) $design['file_name']);

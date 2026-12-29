@@ -5216,7 +5216,7 @@ $zweiBlankPreview = $cardGet('zwei', '/vorschau/601/karte', ['station_id' => '16
 $plainBlank = $cardGet('neu', '/kartendesign/bild', ['design' => (string) $blankDesignerId, 'station_id' => '15']);
 check(
     $blankUpload2->status === 303 && $blankDesignerId > 0
-    && str_contains($zweiBlankDesigner->body, 'Standardkarte: das Layout gilt nur für dieses Konto')
+    && str_contains($zweiBlankDesigner->body, 'Sobald Sie das Layout ändern, entsteht eine eigene Kopie')
     && str_contains(urldecode((string) ($zweiBlankSave->headers['Location'] ?? '')), 'Die Standardkarte selbst bleibt unverändert')
     && $zweiBlankPreview->status === 200 && $neuBlankPreview->status === 200
     && $zweiBlankPreview->body !== $neuBlankPreview->body
@@ -5224,6 +5224,79 @@ check(
     && $plainBlank->status === 200,
     'Layout einer Blanko-Karte gilt nur für das Konto, das es speichert; die Blanko-Datei bleibt unverändert'
 );
+$sharedArt = $artPng(20, 40, 90);
+$sharedUpload = $cardPost('thomas', '/kartendesign/hochladen', ['scope' => 'blank', 'name' => 'Blanko Gemeinsam', 'station_id' => '11'], ['design' => uploadFile($sharedArt, 'gemeinsam.png')]);
+$sharedId = (int) $designIdByName('Blanko Gemeinsam');
+$neuSharedBefore = $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15', 'design' => (string) $sharedId]);
+$zweiSharedBefore = $cardGet('zwei', '/vorschau/601/karte', ['station_id' => '16', 'design' => (string) $sharedId]);
+$adminSharedSave = $cardApp->handle('POST', '/kartendesigner/speichern', [], [
+    'csrf_token' => csrfFrom($cardGet('thomas', '/kartendesigner', ['design' => (string) $sharedId, 'station_id' => '11'])->body),
+    'station_id' => '11', 'design' => (string) $sharedId, 'layout' => $callLayout,
+], [], null, $cardCookies['thomas']);
+$neuSharedAfter = $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15', 'design' => (string) $sharedId]);
+$zweiSharedAfter = $cardGet('zwei', '/vorschau/601/karte', ['station_id' => '16', 'design' => (string) $sharedId]);
+$neuSharedDesigner = $cardGet('neu', '/kartendesigner', ['design' => (string) $sharedId, 'station_id' => '15', 'qso_id' => '501']);
+$ownSharedLayout = $layoutJson([[
+    'id' => 'own1', 'type' => 'field', 'field' => 'call', 'x' => 0.2, 'y' => 0.4, 'w' => 0.3,
+    'font' => 'sans', 'size' => 12, 'bold' => false, 'color' => '#003300', 'align' => 'left',
+]]);
+$neuSharedSave = $cardApp->handle('POST', '/kartendesigner/speichern', [], [
+    'csrf_token' => csrfFrom($neuSharedDesigner->body), 'station_id' => '15', 'design' => (string) $sharedId, 'layout' => $ownSharedLayout,
+], [], null, $cardCookies['neu']);
+$neuSharedOwn = $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15', 'design' => (string) $sharedId]);
+$changedShared = $layoutJson([[
+    'id' => 'call2', 'type' => 'field', 'field' => 'call', 'x' => 0.5, 'y' => 0.2, 'w' => 0.3,
+    'font' => 'sans', 'size' => 16, 'bold' => true, 'color' => '#0000aa', 'align' => 'left',
+]]);
+$cardApp->handle('POST', '/kartendesigner/speichern', [], [
+    'csrf_token' => csrfFrom($cardGet('thomas', '/kartendesigner', ['design' => (string) $sharedId, 'station_id' => '11'])->body),
+    'station_id' => '11', 'design' => (string) $sharedId, 'layout' => $changedShared,
+], [], null, $cardCookies['thomas']);
+$neuSharedStill = $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15', 'design' => (string) $sharedId]);
+$zweiSharedAfterAdmin = $cardGet('zwei', '/vorschau/601/karte', ['station_id' => '16', 'design' => (string) $sharedId]);
+$sharedFile = $cardStore->designFilePath($cardStore->getDesign($sharedId) ?? ['scope' => 'blank', 'account_id' => 0, 'file_name' => '']);
+$sharedBytes = is_file($sharedFile) ? (string) file_get_contents($sharedFile) : '';
+$sharedRemove = $cardPost('thomas', '/kartendesign/entfernen', ['design_id' => (string) $sharedId, 'station_id' => '11']);
+$neuAccountId = $cardAccountId('neu');
+$copyDb = new PDO('sqlite:' . $cardStore->dataDir . '/qslmail.db');
+$copyStmt = $copyDb->prepare(
+    "SELECT id FROM card_designs WHERE name = 'Blanko Gemeinsam' AND scope = 'own' AND account_id = ? AND removed_at IS NULL"
+);
+$copyStmt->execute([$neuAccountId]);
+$neuCopyId = (int) $copyStmt->fetchColumn();
+$copyStmt = null;
+$copyDb = null;
+$previousAccount = $cardStore->accountId();
+$cardStore->useAccount($neuAccountId);
+$neuCopy = $neuCopyId > 0 ? $cardStore->getDesign($neuCopyId) : null;
+$neuCopyLayout = $cardStore->getLayout('d:' . $neuCopyId);
+$neuCopyFile = $neuCopy !== null ? $cardStore->designFilePath($neuCopy) : '';
+$cardStore->useAccount($previousAccount);
+$neuCopyPreview = $neuCopyId > 0 ? $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15', 'design' => (string) $neuCopyId]) : new Response(0, '');
+$zweiSharedGone = $cardGet('zwei', '/kartendesign/bild', ['design' => (string) $sharedId, 'station_id' => '16']);
+check(
+    $sharedUpload->status === 303 && $sharedId > 0
+    && str_contains(urldecode((string) ($adminSharedSave->headers['Location'] ?? '')), 'Es gilt für Benutzer ohne eigenes Layout dieser Karte')
+    && $neuSharedBefore->status === 200 && $neuSharedAfter->status === 200
+    && $neuSharedAfter->body !== $neuSharedBefore->body
+    && $zweiSharedAfter->status === 200 && $zweiSharedAfter->body !== $zweiSharedBefore->body
+    && str_contains($neuSharedDesigner->body, 'Felder der Standardkarte')
+    && str_contains($neuSharedDesigner->body, 'Sobald Sie das Layout ändern, entsteht eine eigene Kopie')
+    && str_contains(urldecode((string) ($neuSharedSave->headers['Location'] ?? '')), 'Eigenes Layout für „Blanko Gemeinsam“ gespeichert')
+    && $neuSharedOwn->body !== $neuSharedAfter->body
+    && $neuSharedStill->body === $neuSharedOwn->body
+    && $zweiSharedAfterAdmin->status === 200 && $zweiSharedAfterAdmin->body !== $zweiSharedAfter->body
+    && $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15', 'design' => (string) $neuOwnId])->body === $cardGet('neu', '/kartendesigner/karte', ['design' => (string) $neuOwnId, 'station_id' => '15', 'qso_id' => '501'])->body
+    && $sharedRemove->status === 303
+    && $neuCopyId > 0 && $neuCopy !== null && $neuCopy['removed_at'] === null
+    && $neuCopyLayout !== null && ($neuCopyLayout['elements'][0]['id'] ?? '') === 'own1'
+    && $sharedBytes !== '' && is_file($neuCopyFile) && hash_file('sha256', $neuCopyFile) === hash('sha256', $sharedBytes)
+    && !is_file($sharedFile)
+    && $neuCopyPreview->status === 200 && $neuCopyPreview->body === $neuSharedOwn->body
+    && $zweiSharedGone->status === 404,
+    'Admin-Felder einer Standardkarte gelten ohne eigenes Layout; eine Benutzerkopie bleibt bei späterer Änderung und beim Löschen erhalten'
+);
+
 $neuReset = $cardApp->handle('POST', '/kartendesigner/zuruecksetzen', [], [
     'csrf_token' => csrfFrom($cardGet('neu', '/kartendesigner', ['design' => (string) $neuOwnId, 'station_id' => '15'])->body),
     'station_id' => '15', 'design' => (string) $neuOwnId,

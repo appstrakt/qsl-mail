@@ -796,6 +796,9 @@ final class Application
             if ($this->store->designInActiveRun($designId)) {
                 return $this->designPageRedirect($stationId, 'error', I18n::t('msg.design_busy', (string) $design['name']));
             }
+            if ($design['scope'] === Store::DESIGN_BLANK) {
+                $this->keepPersonalCopies($design);
+            }
             $this->store->removeDesign($designId);
             return $this->designPageRedirect($stationId, 'notice', I18n::t('msg.design_removed', (string) $design['name']));
         }
@@ -872,12 +875,34 @@ final class Application
 
     private function layoutFor(array $design, int $stationId): ?array
     {
-        $layout = $this->store->getLayout($this->layoutKey($design, $stationId));
+        $key = $this->layoutKey($design, $stationId);
+        $layout = $this->store->getLayout($key);
+        if ($layout === null && ($design['kind'] ?? '') === Store::DESIGN_BLANK) {
+            $layout = $this->store->adoptSharedLayout($key);
+        }
         if ($layout === null) {
             return null;
         }
         $portrait = Cards::isPortrait((string) $design['path']);
         return CardLayout::fitMarks($layout, $portrait ? Cards::A6_SHORT_PX : Cards::A6_LONG_PX);
+    }
+
+    /** Before a used standard card disappears, each personal layout keeps its own image and fields. */
+    private function keepPersonalCopies(array $design): void
+    {
+        $key = 'd:' . (string) $design['id'];
+        $path = $this->store->designFilePath($design);
+        $bytes = is_file($path) ? (string) file_get_contents($path) : '';
+        if ($bytes === '') {
+            return;
+        }
+        $previous = $this->store->accountId();
+        foreach ($this->store->layoutsForDesign($key) as $row) {
+            $copyId = $this->store->copyDesignToAccount($row['account_id'], (string) $design['name'], $bytes);
+            $this->store->moveLayout($row['account_id'], $key, 'd:' . $copyId);
+        }
+        $this->store->useAccount($previous);
+        $this->store->clearSharedLayout($key);
     }
 
     private function cardDesignerPage(array $query): Response
@@ -949,6 +974,9 @@ final class Application
             'design_portrait' => Cards::isPortrait($design['path']),
             'layout' => $layout ?? ['elements' => []],
             'has_layout' => $layout !== null,
+            'layout_personal' => $this->store->getLayout($this->layoutKey($design, $currentStationId)) !== null
+                || ($this->isAdmin() && ($design['kind'] ?? '') === Store::DESIGN_BLANK && $layout !== null),
+            'is_admin' => $this->isAdmin(),
             'qsos' => array_slice($qsos, 0, 40),
             'qso' => $qso,
             'values' => $values,
@@ -997,12 +1025,18 @@ final class Application
             }
             $portrait = Cards::isPortrait((string) $design['path']);
             $layout = CardLayout::fitMarks($layout, $portrait ? Cards::A6_SHORT_PX : Cards::A6_LONG_PX);
-            $this->store->saveLayout($this->layoutKey($design, $stationId), $layout);
+            $key = $this->layoutKey($design, $stationId);
+            if (($design['kind'] ?? '') === Store::DESIGN_BLANK && $this->isAdmin()) {
+                $this->store->saveSharedLayout($key, $layout);
+                $this->store->clearLayout($key);
+            } else {
+                $this->store->saveLayout($key, $layout);
+            }
         } catch (\InvalidArgumentException $exc) {
             return Response::redirect($this->localUrl($back . '&error=' . rawurlencode($exc->getMessage())));
         }
         $note = ($design['kind'] ?? '') === 'blank'
-            ? I18n::t('msg.layout_saved_blank', (string) $design['name'])
+            ? I18n::t($this->isAdmin() ? 'msg.layout_saved_blank_admin' : 'msg.layout_saved_blank', (string) $design['name'])
             : I18n::t('msg.layout_saved', (string) $design['name']);
         return Response::redirect($this->localUrl($back . '&notice=' . rawurlencode($note)));
     }
@@ -1016,7 +1050,11 @@ final class Application
         if ($design === null) {
             return Response::redirect($this->localUrl($back . '&error=' . rawurlencode(I18n::t('msg.not_found_design'))));
         }
-        $this->store->clearLayout($this->layoutKey($design, $stationId));
+        $key = $this->layoutKey($design, $stationId);
+        if (($design['kind'] ?? '') === Store::DESIGN_BLANK && $this->isAdmin()) {
+            $this->store->clearSharedLayout($key);
+        }
+        $this->store->clearLayout($key);
         return Response::redirect($this->localUrl($back . '&notice=' . rawurlencode(I18n::t('msg.layout_removed'))));
     }
 

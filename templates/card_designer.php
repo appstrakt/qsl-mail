@@ -114,14 +114,16 @@ $config = [
         <?php else: ?>
         · <?= $h($tr('designer.no_qso_hint')) ?>
         <?php endif; ?>
-        <?php if (!empty($has_layout)): ?>
+        <?php if (!empty($layout_personal)): ?>
         · <?= $h($tr('designer.saved')) ?>
+        <?php elseif (!empty($has_layout)): ?>
+        · <?= $h($tr('designer.shared')) ?>
         <?php else: ?>
         · <?= $h($tr('designer.unsaved')) ?>
         <?php endif; ?>
       </p>
       <?php if (($design['kind'] ?? '') === 'blank'): ?>
-      <p class="muted"><?= $h($tr('designer.blank_note')) ?></p>
+      <p class="muted"><?= $h($tr(!empty($is_admin) ? 'designer.blank_note_admin' : 'designer.blank_note')) ?></p>
       <?php endif; ?>
     </section>
 
@@ -197,7 +199,7 @@ $config = [
         <input type="hidden" name="layout" id="layout-json" value="">
         <button type="submit"><?= $h($tr('designer.save')) ?></button>
       </form>
-      <?php if (!empty($has_layout)): ?>
+      <?php if (!empty($layout_personal)): ?>
       <form method="post" action="<?= $h($basePath) ?>/kartendesigner/zuruecksetzen" onsubmit="return confirm(<?= $h(json_encode($tr('designer.reset_confirm'), JSON_UNESCAPED_UNICODE)) ?>)">
         <?= $csrfField ?? '' ?>
         <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
