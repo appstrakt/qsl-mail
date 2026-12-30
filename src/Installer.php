@@ -183,7 +183,7 @@ final class Installer
             $draft['wavelog_url'] = rtrim(trim((string) ($post['wavelog_url'] ?? '')), '/');
             $draft['wavelog_token'] = trim((string) ($post['wavelog_token'] ?? ''));
             $_SESSION['install_draft'] = $draft;
-            $problem = $this->checkWavelog($draft['wavelog_url'], $draft['wavelog_token'], $lang);
+            $problem = $this->checkWavelog($draft['wavelog_url'], $draft['wavelog_token'], $lang, ($draft['same_server'] ?? '') === 'yes');
             return $problem === null ? ['step' => 'users', 'error' => ''] : ['step' => 'wavelog', 'error' => $problem];
         }
         if ($step === 'users') {
@@ -195,6 +195,8 @@ final class Installer
             if ($choice === 'local') {
                 $draft['imported_users'] = '';
                 $draft['users_listed'] = '';
+                $draft['admin_keep'] = '';
+                $draft['admin_seen'] = '';
                 $_SESSION['install_draft'] = $draft;
                 return ['step' => 'public', 'error' => ''];
             }
@@ -206,11 +208,14 @@ final class Installer
             if (!$listed['ok']) {
                 $draft['imported_users'] = '';
                 $draft['users_listed'] = '';
+                $draft['admin_keep'] = '';
+                $draft['admin_seen'] = '';
                 $_SESSION['install_draft'] = $draft;
                 $code = (string) ($listed['error'] ?? 'users_unreadable');
                 return ['step' => 'users', 'error' => InstallI18n::t($lang, $code)];
             }
             $draft['imported_users'] = json_encode($listed['users'], JSON_UNESCAPED_UNICODE) ?: '[]';
+            $this->rememberAdminKeep($draft, $listed['users'], $post);
             $alreadyListed = ($draft['users_listed'] ?? '') === '1' && ($post['users_accept'] ?? '') === '1';
             $draft['users_listed'] = '1';
             $_SESSION['install_draft'] = $draft;
@@ -311,11 +316,14 @@ final class Installer
         return $rows;
     }
 
-    private function checkWavelog(string $url, string $token, string $lang): ?string
+    private function checkWavelog(string $url, string $token, string $lang, bool $tokenOptional): ?string
     {
         $localHttp = str_starts_with($url, 'http://localhost') || str_starts_with($url, 'http://127.0.0.1');
-        if ($url === '' || $token === '' || (!str_starts_with($url, 'https://') && !$localHttp)) {
+        if ($url === '' || (!str_starts_with($url, 'https://') && !$localHttp)) {
             return InstallI18n::t($lang, 'bad_input') . ' ' . InstallI18n::t($lang, 'fail_http');
+        }
+        if ($token === '') {
+            return $tokenOptional ? null : InstallI18n::t($lang, 'bad_input') . ' ' . InstallI18n::t($lang, 'fail_http');
         }
         try {
             $client = new WavelogClient($url, $token, $this->http);
@@ -498,6 +506,9 @@ final class Installer
             if ($choice === 'wavelog' || $choice === 'local') {
                 $draft['users_from'] = $choice;
             }
+            if (($post['admin_keep_present'] ?? '') === '1') {
+                $this->rememberAdminKeep($draft, $this->importedUsers($draft), $post);
+            }
         } elseif ($step === 'public') {
             if (array_key_exists('public_base_url', $post)) {
                 $draft['public_base_url'] = rtrim(trim((string) $post['public_base_url']), '/');
@@ -625,7 +636,8 @@ final class Installer
             }
             $html .= '<h2>' . $this->h($t('wavelog')) . '</h2>';
             $html .= $this->field('wavelog_url', $t('wavelog_url'), (string) ($draft['wavelog_url'] ?? ''), $t('wavelog_url_help'));
-            $html .= $this->field('wavelog_token', $t('token'), (string) ($draft['wavelog_token'] ?? ''), $t('token_help'), 'password');
+            $tokenHelp = (($draft['same_server'] ?? '') === 'yes') ? $t('token_help_same') : $t('token_help');
+            $html .= $this->field('wavelog_token', $t('token'), (string) ($draft['wavelog_token'] ?? ''), $tokenHelp, 'password');
         } elseif ($step === 'users') {
             $html .= '<h2>' . $this->h($t('users')) . '</h2>';
             $html .= '<p>' . $this->h($t('users_ask')) . '</p>';
@@ -638,12 +650,28 @@ final class Installer
             $html .= '<p class="help">' . $this->h($t('users_auth_separate')) . '</p>';
             if ($from === 'wavelog' && ($draft['users_listed'] ?? '') === '1') {
                 $html .= '<input type="hidden" name="users_accept" value="1">';
-                $html .= '<p>' . $this->h($t('users_listed')) . '</p><ul>';
+                $html .= '<p>' . $this->h($t('users_listed')) . '</p>';
+                $html .= '<div class="user-window"><ul>';
+                $admins = [];
                 foreach ($this->importedUsers($draft) as $user) {
                     $role = $user['role'] === AuthUser::ROLE_ADMIN ? $t('users_role_admin') : $t('users_role_operator');
-                    $html .= '<li>' . $this->h($user['callsign'] . ' · ' . $user['username'] . ' · ' . $role) . '</li>';
+                    $adminClass = $user['role'] === AuthUser::ROLE_ADMIN ? ' class="wavelog-admin"' : '';
+                    $html .= '<li' . $adminClass . '>' . $this->h($user['callsign'] . ' · ' . $user['username'] . ' · ' . $role) . '</li>';
+                    if ($user['role'] === AuthUser::ROLE_ADMIN) {
+                        $admins[] = $user;
+                    }
                 }
-                $html .= '</ul><p class="help">' . $this->h($t('readonly')) . '</p>';
+                $html .= '</ul></div>';
+                if ($admins !== []) {
+                    $html .= '<input type="hidden" name="admin_keep_present" value="1">';
+                    $html .= '<p>' . $this->h($t('users_admins_keep')) . '</p>';
+                    $html .= '<p class="help">' . $this->h($t('users_admins_keep_help')) . '</p>';
+                    foreach ($admins as $user) {
+                        $checked = $this->keepsAdmin($draft, $user) ? ' checked' : '';
+                        $html .= '<p><label class="choice"><input type="checkbox" name="admin_keep[]" value="' . $this->h($this->adminKey($user)) . '"' . $checked . '> ' . $this->h($user['callsign'] . ' · ' . $user['username']) . '</label></p>';
+                    }
+                }
+                $html .= '<p class="help">' . $this->h($t('readonly')) . '</p>';
             }
         } elseif ($step === 'public') {
             $html .= '<h2>' . $this->h($t('public')) . '</h2>';
@@ -707,7 +735,7 @@ final class Installer
             if (($draft['users_from'] ?? '') === 'wavelog') {
                 $html .= '<p class="help">' . $this->h($t('admin_after_import')) . '</p><ul>';
                 foreach ($this->importedUsers($draft) as $user) {
-                    $role = $user['role'] === AuthUser::ROLE_ADMIN ? $t('users_role_admin') : $t('users_role_operator');
+                    $role = $this->effectiveRole($draft, $user) === AuthUser::ROLE_ADMIN ? $t('users_role_admin') : $t('users_role_operator');
                     $html .= '<li>' . $this->h($user['callsign'] . ' · ' . $user['username'] . ' · ' . $role) . '</li>';
                 }
                 $html .= '</ul>';
@@ -798,7 +826,7 @@ final class Installer
             if ($username === null || $store->getUserByUsername($username) !== null) {
                 continue;
             }
-            $store->createUser($username, LocalUserDirectory::hashPassword(bin2hex(random_bytes(16))), $user['role'], true);
+            $store->createUser($username, LocalUserDirectory::hashPassword(bin2hex(random_bytes(16))), $this->effectiveRole($draft, $user), true);
         }
     }
 
@@ -824,6 +852,99 @@ final class Installer
             ];
         }
         return $users;
+    }
+
+    /**
+     * Wavelog marks an administrator with user_type 99. WavelogImport stores that as role admin.
+     *
+     * @param array<string,string> $draft
+     * @param list<array{username:string,callsign:string,role:string}> $users
+     * @param array<string,mixed> $post
+     */
+    private function rememberAdminKeep(array &$draft, array $users, array $post): void
+    {
+        $admins = [];
+        foreach ($users as $user) {
+            if ($user['role'] === AuthUser::ROLE_ADMIN) {
+                $admins[] = $this->adminKey($user);
+            }
+        }
+        if (($post['admin_keep_present'] ?? '') === '1') {
+            $posted = $post['admin_keep'] ?? [];
+            if (!is_array($posted)) {
+                $posted = [$posted];
+            }
+            $keep = [];
+            foreach ($posted as $key) {
+                if (!is_string($key) && !is_int($key)) {
+                    continue;
+                }
+                $key = (string) $key;
+                if (in_array($key, $admins, true) && !in_array($key, $keep, true)) {
+                    $keep[] = $key;
+                }
+            }
+            $draft['admin_keep'] = json_encode($keep, JSON_UNESCAPED_UNICODE) ?: '[]';
+            $draft['admin_seen'] = json_encode($admins, JSON_UNESCAPED_UNICODE) ?: '[]';
+            return;
+        }
+        $previous = json_decode((string) ($draft['admin_keep'] ?? ''), true);
+        if (!is_array($previous)) {
+            $draft['admin_keep'] = json_encode($admins, JSON_UNESCAPED_UNICODE) ?: '[]';
+            $draft['admin_seen'] = json_encode($admins, JSON_UNESCAPED_UNICODE) ?: '[]';
+            return;
+        }
+        $previousKeys = [];
+        foreach ($previous as $key) {
+            if (is_string($key) || is_int($key)) {
+                $previousKeys[] = (string) $key;
+            }
+        }
+        $seen = json_decode((string) ($draft['admin_seen'] ?? ''), true);
+        $seenKeys = [];
+        if (is_array($seen)) {
+            foreach ($seen as $key) {
+                if (is_string($key) || is_int($key)) {
+                    $seenKeys[] = (string) $key;
+                }
+            }
+        } else {
+            $seenKeys = $previousKeys;
+        }
+        $keep = [];
+        foreach ($admins as $id) {
+            if (!in_array($id, $seenKeys, true) || in_array($id, $previousKeys, true)) {
+                $keep[] = $id;
+            }
+        }
+        $draft['admin_keep'] = json_encode($keep, JSON_UNESCAPED_UNICODE) ?: '[]';
+        $draft['admin_seen'] = json_encode($admins, JSON_UNESCAPED_UNICODE) ?: '[]';
+    }
+
+    /** @param array{username:string,callsign:string,role:string} $user */
+    private function adminKey(array $user): string
+    {
+        $username = trim($user['username']);
+        return $username !== '' ? $username : trim($user['callsign']);
+    }
+
+    /** @param array<string,string> $draft @param array{username:string,callsign:string,role:string} $user */
+    private function keepsAdmin(array $draft, array $user): bool
+    {
+        if ($user['role'] !== AuthUser::ROLE_ADMIN) {
+            return false;
+        }
+        $decoded = json_decode((string) ($draft['admin_keep'] ?? ''), true);
+        if (!is_array($decoded)) {
+            return true;
+        }
+        return in_array($this->adminKey($user), $decoded, true);
+    }
+
+    /** @param array<string,string> $draft @param array{username:string,callsign:string,role:string} $user */
+    private function effectiveRole(array $draft, array $user): string
+    {
+        return $this->keepsAdmin($draft, $user) ? AuthUser::ROLE_ADMIN : AuthUser::ROLE_OPERATOR;
     }
 
     /** @param array{username:string,callsign:string,role:string} $user */
@@ -864,6 +985,9 @@ label.choice{display:inline-block;margin:0 1rem .4rem 0}
 .help{color:#444;font-size:.95rem} .error,.bad{color:#8a1f1f} .ok{color:#1d5c32} .warn{color:#7a5b00}
 button{padding:.4rem .8rem;margin-right:.4rem}
 ul{padding-left:1.2rem}
+.user-window{border:1px solid #c8c8c4;border-radius:8px;height:11rem;overflow:auto;margin:.4rem 0 .8rem;padding:.15rem .7rem;background:#fff}
+.user-window ul{margin:.45rem 0}
+li.wavelog-admin{color:#8a1f1f}
 .block{border:1px solid #c8c8c4;border-radius:8px;padding:1rem 1.1rem;margin:0 0 1rem;background:#fff}
 .block h2{margin-top:0}
 nav.steps{display:flex;flex-wrap:wrap;gap:.35rem;margin:0 0 1rem}

@@ -57,13 +57,13 @@ Say whether Wavelog is on the **same server**.
 
 ### Wavelog
 
-Enter the public Wavelog address without a trailing slash, and the API v2 token of the administrator account. The installer checks the token. It is stored later in `config.toml`. The token is not read from Wavelog files.
+Enter the public Wavelog address without a trailing slash. When Wavelog is on this server, the API v2 token may stay empty if the local administrator has no web token. Other users can enter their token after sign-in. A token entered here is checked and stored later in `config.toml`. The token is not read from Wavelog files. When Wavelog is not on this server, the token is still required.
 
 ### Users
 
 Choose one:
 
-- **Take the users over from Wavelog.** This needs Wavelog on the same server and a readable database. Wavelog is only read. The users found there are listed. QSL-Mail creates those accounts. Wavelog passwords are not copied.
+- **Take the users over from Wavelog.** This needs Wavelog on the same server and a readable database. Wavelog is only read. The users found there are listed in a window with a fixed height and a scrollbar. Accounts with Wavelog `user_type` 99 are shown in red. Each of those administrators has a checkbox: ticked means QSL-Mail administrator, empty means a normal user. The choice stays when going back or forward. QSL-Mail creates those accounts. Wavelog passwords are not copied. A missing token of the local administrator does not block this step.
 - **Create local users.** No Wavelog accounts are copied. The start administrator is kept or renamed, and the password must be changed.
 
 This question only decides where the QSL-Mail accounts come from.

@@ -502,7 +502,93 @@ if ($liveUsers->connect_errno === 0) {
         && !password_verify('not-a-real-hash', (string) $importedAdmin['password_hash']),
         'Übernommene Wavelog-Benutzer werden ohne Wavelog-Passwort in QSL-Mail angelegt'
     );
+    check(
+        str_contains($takeListed->body, 'class="user-window"')
+        && str_contains($takeListed->body, 'class="wavelog-admin">DL1ABC · dl1abc')
+        && !str_contains($takeListed->body, 'class="wavelog-admin">DL2XYZ')
+        && str_contains($takeListed->body, 'name="admin_keep[]" value="dl1abc" checked')
+        && str_contains($takeListed->body, 'overflow:auto'),
+        'Übernahmeliste steht im Bildlauffenster, Wavelog-Administratoren sind rot und zunächst angehakt'
+    );
+
+    $noTokenHttp = new class implements HttpClient {
+        public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
+        {
+            throw new RuntimeException('Datenbankmodus darf keinen Wavelog-Token verlangen');
+        }
+    };
+    $_SESSION = [];
+    $keepConfig = $installRoot . '/keep-config.toml';
+    $keepData = $installRoot . '/keep-data';
+    mkdir($keepData, 0775, true);
+    $keepInstaller = new Installer($keepConfig, $keepData, $noTokenHttp);
+    $keepInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+    $keepInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+    $keepInstaller->handle('POST', '/install', ['lang' => 'en'], ['same_server' => 'yes', 'wavelog_path' => $takeRoot]);
+    $keepUsers = $keepInstaller->handle('POST', '/install', ['lang' => 'en'], ['wavelog_url' => 'https://log.example.org', 'wavelog_token' => '']);
+    check(
+        str_contains($keepUsers->body, 'Should the users be taken over from Wavelog')
+        && !str_contains($keepUsers->body, 'Please correct the marked values'),
+        'Datenbankmodus kommt ohne Token des lokalen Administrators zum Benutzerschritt'
+    );
+    $keepListed = $keepInstaller->handle('POST', '/install', ['lang' => 'en'], ['users_from' => 'wavelog']);
+    $keepBack = $keepInstaller->handle('POST', '/install', ['lang' => 'en'], [
+        'back' => '1',
+        'users_from' => 'wavelog',
+        'users_accept' => '1',
+        'admin_keep_present' => '1',
+    ]);
+    $keepInstaller->handle('POST', '/install', ['lang' => 'en'], ['wavelog_url' => 'https://log.example.org', 'wavelog_token' => '']);
+    $keepAgain = $keepInstaller->handle('GET', '/install', ['lang' => 'en'], []);
+    check(
+        str_contains($keepListed->body, 'name="admin_keep[]" value="dl1abc" checked')
+        && str_contains($keepBack->body, 'Wavelog address')
+        && str_contains($keepAgain->body, 'name="admin_keep[]" value="dl1abc"')
+        && !str_contains($keepAgain->body, 'name="admin_keep[]" value="dl1abc" checked'),
+        'Abgewählte Administrator-Tickbox bleibt nach Zurück und erneutem Weiter leer'
+    );
+    $keepInstaller->handle('POST', '/install', ['lang' => 'en'], [
+        'users_from' => 'wavelog',
+        'users_accept' => '1',
+        'admin_keep_present' => '1',
+    ]);
+    $keepInstaller->handle('POST', '/install', ['lang' => 'en'], ['public_base_url' => 'https://qsl.example.org', 'language' => 'en', 'auth_mode' => 'local']);
+    $keepInstaller->handle('POST', '/install', ['lang' => 'en'], ['qrz_ask' => 'no', 'ham_ask' => 'no', 'smtp_ask' => 'no', 'inbox_ask' => 'no']);
+    $keepAdminPage = $keepInstaller->handle('GET', '/install', ['lang' => 'en'], []);
+    $keepInstaller->handle('POST', '/install', ['lang' => 'en'], [
+        'new_username' => 'chef',
+        'new_password' => 'neues-passwort',
+        'new_password2' => 'neues-passwort',
+    ]);
+    $keepInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+    $keepStore = new Store($keepData);
+    $demoted = $keepStore->getUserByUsername('DL1ABC');
+    $keptOperator = $keepStore->getUserByUsername('DL2XYZ');
+    $keepConfigText = is_file($keepConfig) ? (string) file_get_contents($keepConfig) : '';
+    check(
+        str_contains($keepAdminPage->body, 'DL1ABC · dl1abc · Operator')
+        && $keepInstaller->finished()
+        && $demoted !== null
+        && $demoted['role'] === 'operator'
+        && $keptOperator !== null
+        && $keptOperator['role'] === 'operator'
+        && str_contains($keepConfigText, 'wavelog_token = ""'),
+        'Abgewählter Wavelog-Administrator wird normaler Benutzer, die Installation bleibt ohne Token zulässig'
+    );
 }
+
+$_SESSION = [];
+$needToken = new Installer($installRoot . '/need-token-config.toml', $installRoot . '/need-token-data', $installHttp);
+mkdir($installRoot . '/need-token-data', 0775, true);
+$needToken->handle('POST', '/install', ['lang' => 'en'], []);
+$needToken->handle('POST', '/install', ['lang' => 'en'], []);
+$needToken->handle('POST', '/install', ['lang' => 'en'], ['same_server' => 'no']);
+$needTokenPage = $needToken->handle('POST', '/install', ['lang' => 'en'], ['wavelog_url' => 'https://log.example.org', 'wavelog_token' => '']);
+check(
+    str_contains($needTokenPage->body, 'Wavelog address')
+    && !str_contains($needTokenPage->body, 'Should the users be taken over from Wavelog'),
+    'Ohne Datenbankmodus bleibt ein fehlender Wavelog-Token ein Fehler'
+);
 
 $updateRoot = tempDir();
 $updateConfig = $updateRoot . '/config.toml';
