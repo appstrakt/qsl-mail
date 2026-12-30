@@ -3873,7 +3873,7 @@ check(
 );
 
 // ---------------------------------------------------------------------------
-// Anmeldung mit Wavelog-Konto und persönlichem API-Token (Modus wavelog)
+// Anmeldung im Modus wavelog: lokaler Administrator und Wavelog-Benutzername
 // ---------------------------------------------------------------------------
 
 $tokenHttp = new class implements HttpClient {
@@ -3913,167 +3913,178 @@ check(
     'Abgelehnter Token wirft WavelogError mit Status 401, ohne den Token in der Meldung'
 );
 
+$loginRoot = tempDir();
+$loginRouter = $loginRoot . '/router.php';
+file_put_contents($loginRouter, <<<'PHP'
+<?php
+$path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
+$path = preg_replace('#^/index\.php#', '', $path) ?: '/';
+if ($path === '/user/login' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET') {
+    header('Content-Type: text/html');
+    echo '<form><input name="user_name"><input name="user_password" type="password"></form>';
+    return;
+}
+if ($path === '/user/login' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    $ok = ($_POST['user_name'] ?? '') === 'dl1abc' && ($_POST['user_password'] ?? '') === 'wavelog-op-geheim';
+    header('Location: ' . ($ok ? '/index.php/dashboard' : '/index.php/user/login'), true, 302);
+    return;
+}
+if ($path === '/dashboard') {
+    header('Content-Type: text/html');
+    echo "<script>var userName = 'dl1abc';</script><a href=\"/index.php/user/edit/12\">Account</a><span class=\"callsign\">DL1ABC</span>";
+    return;
+}
+http_response_code(404);
+PHP);
+$loginPort = 18000 + random_int(0, 1000);
+$loginProc = proc_open(
+    [PHP_BINARY, '-S', '127.0.0.1:' . $loginPort, $loginRouter],
+    [1 => ['file', $loginRoot . '/out', 'w'], 2 => ['file', $loginRoot . '/err', 'w']],
+    $loginPipes,
+);
+$loginReady = false;
+for ($i = 0; $i < 40; $i++) {
+    $probe = @file_get_contents('http://127.0.0.1:' . $loginPort . '/index.php/user/login');
+    if (is_string($probe) && str_contains($probe, 'user_password')) {
+        $loginReady = true;
+        break;
+    }
+    usleep(50000);
+}
+$loginClient = new WavelogClient('http://127.0.0.1:' . $loginPort, '');
+$loginOk = $loginReady ? $loginClient->verifyLogin('dl1abc', 'wavelog-op-geheim', 3.0) : null;
+$loginBad = $loginReady ? $loginClient->verifyLogin('dl1abc', 'falsch', 3.0) : ['user_id' => 0];
+if (is_resource($loginProc)) {
+    proc_terminate($loginProc);
+    proc_close($loginProc);
+}
+check(
+    $loginOk === ['user_id' => 12, 'callsign' => 'DL1ABC', 'username' => 'dl1abc'] && $loginBad === null,
+    'WavelogClient prüft Benutzername und Passwort an der Wavelog-Anmeldung und liest danach Benutzer-ID und Rufzeichen'
+);
+
 $wlEnv = new Harness(sampleQso());
 $wlApp = $wlEnv->app;
 $wlFake = $wlEnv->fake;
 $wlNow = 1_800_000_000;
 $wlApp->auth = new Auth($wlApp->store, Auth::MODE_WAVELOG, static function () use (&$wlNow): int {
     return $wlNow;
-}, new WavelogUserDirectory($wlApp->store, $wlFake));
+}, new WavelogUserDirectory($wlApp->store, $wlFake), Config::DEFAULT_MIN_PASSWORD_LENGTH, new LocalUserDirectory($wlApp->store));
 $opToken = 'wl2_' . bin2hex(random_bytes(20));
 $adminToken = 'wl2_' . bin2hex(random_bytes(20));
-$clubToken = 'wl2_' . bin2hex(random_bytes(20));
+$opPassword = 'wavelog-op-geheim';
 $wlFake->tokenOwners = [
-    $opToken => ['owner' => 'dl1abc', 'user_id' => 12],
-    $adminToken => ['owner' => 'DO4XY', 'user_id' => 1],
-    $clubToken => ['owner' => 'DL0QSL', 'user_id' => 40],
+    $opToken => ['owner' => 'dl1abc', 'user_id' => 12, 'scopes' => ['station:read', 'qso:read', 'qso:write', 'lookup:read', 'confirmation:read']],
+    $adminToken => ['owner' => 'DO4XY', 'user_id' => 1, 'scopes' => ['station:read', 'qso:read', 'qso:write', 'lookup:read', 'confirmation:read']],
 ];
 $wlFake->appTokenOwner = ['owner' => 'DO4XY', 'user_id' => 1];
+$wlFake->logins = [
+    'dl1abc' => ['password' => $opPassword, 'user_id' => 12, 'callsign' => 'DL1ABC'],
+    'do4xy' => ['password' => 'wavelog-admin-geheim', 'user_id' => 1, 'callsign' => 'DO4XY'],
+];
+$wlApp->store->createUser('admin', LocalUserDirectory::hashPassword('lokales-admin-pw'), AuthUser::ROLE_ADMIN, false);
 
 $cfgWavelogApp = new Application(new Config(dataDir: tempDir(), authMode: 'wavelog'), $wlFake);
 check(
     $cfgWavelogApp->auth instanceof Auth && $cfgWavelogApp->auth->directory() instanceof WavelogUserDirectory
+    && $cfgWavelogApp->auth->localDirectory() instanceof LocalUserDirectory
     && $cfgWavelogApp->handle('GET', '/')->status === 303,
-    'Config mit authMode wavelog nutzt das Wavelog-Benutzerverzeichnis mit dem vorhandenen Wavelog-Client'
+    'Config mit authMode wavelog nutzt das Wavelog-Benutzerverzeichnis und lässt den lokalen Administrator zu'
 );
 
 $wlLoginPage = $wlApp->handle('GET', '/anmelden');
 check(
-    $wlLoginPage->status === 200 && str_contains($wlLoginPage->body, 'Rufzeichen (Wavelog-Konto)')
-    && str_contains($wlLoginPage->body, 'Passwort oder Wavelog-API-Token') && str_contains($wlLoginPage->body, 'Erste Anmeldung, Passwort vergessen')
+    $wlLoginPage->status === 200 && str_contains($wlLoginPage->body, 'Benutzername')
+    && str_contains($wlLoginPage->body, 'Wavelog-Benutzername') && str_contains($wlLoginPage->body, 'nach der Anmeldung')
+    && !str_contains($wlLoginPage->body, 'Passwort oder Wavelog-API-Token')
     && !str_contains($wlLoginPage->body, 'bin/benutzer.php'),
-    'Anmeldeseite im Modus wavelog fragt Rufzeichen und Passwort oder (erste Anmeldung, Wiederherstellung) API-Token ab'
+    'Anmeldeseite im Modus wavelog fragt Benutzername und Passwort; der Token kommt erst nach der Anmeldung'
 );
 
-/** Sets the own password after a token login; returns the response of the form post. */
-function wlSetPassword(Application $app, array $cookies, string $password): Response
+/** Saves the personal token after sign-in. */
+function wlSaveToken(Application $app, array $cookies, string $token): Response
 {
     $csrf = csrfFrom($app->handle('GET', '/konto', [], [], [], null, $cookies)->body);
-    return $app->handle('POST', '/konto/passwort', [], [
-        'csrf_token' => $csrf, 'new_password' => $password, 'new_password_repeat' => $password,
-    ], [], null, $cookies);
+    return $app->handle('POST', '/konto/token', [], ['csrf_token' => $csrf, 'wavelog_token' => $token], [], null, $cookies);
 }
 
-$tokenCallsBefore = $wlFake->tokenCalls;
-[$wlOpLogin, $wlOpCookie] = loginAs($wlApp, 'DL1ABC', $opToken, '/protokoll');
+[$wlAdminLogin, $wlAdminCookie] = loginAs($wlApp, 'admin', 'lokales-admin-pw', '/');
+$wlAdminCookies = [Auth::SESSION_COOKIE => $wlAdminCookie];
+$wlAdminHome = $wlApp->handle('GET', '/benutzer', [], [], [], null, $wlAdminCookies);
+check(
+    $wlAdminLogin->status === 303 && ($wlAdminLogin->headers['Location'] ?? '') === '/' && $wlAdminCookie !== null
+    && $wlAdminHome->status === 200
+    && $wlApp->store->accountIdForIdentity('local', (string) $wlApp->store->getUserByUsername('admin')['id']) === Store::LEGACY_ACCOUNT_ID
+    && loginAs($wlApp, 'admin', 'falsches-lokales')[1] === null,
+    'Im Modus wavelog meldet sich der Administrator mit dem lokalen Passwort an und übernimmt die bisherigen Daten'
+);
+
+$loginCallsBefore = $wlFake->loginCalls;
+[$wlOpLogin, $wlOpCookie] = loginAs($wlApp, 'dl1abc', $opPassword, '/protokoll');
 $wlOpCookies = [Auth::SESSION_COOKIE => $wlOpCookie];
 $wlOpUser = $wlApp->store->getWavelogUser(12);
 $wlOpAccountId = $wlApp->store->accountIdForIdentity('wavelog', '12');
-$wlOpAccountRow = $wlOpAccountId !== null ? $wlApp->store->getAccount($wlOpAccountId) : null;
+$wlOpAccountBefore = $wlOpAccountId !== null ? $wlApp->store->getAccount($wlOpAccountId) : null;
+$wlOpHome = $wlApp->handle('GET', '/', [], [], [], null, $wlOpCookies);
+$wlOpAccountPage = $wlApp->handle('GET', '/konto', [], [], [], null, $wlOpCookies);
 check(
-    $wlOpLogin->status === 303 && ($wlOpLogin->headers['Location'] ?? '') === '/konto' && is_string($wlOpCookie)
+    $wlOpLogin->status === 303 && ($wlOpLogin->headers['Location'] ?? '') === '/protokoll' && is_string($wlOpCookie)
     && str_contains((string) setCookieHeader($wlOpLogin, Auth::SESSION_COOKIE), 'HttpOnly; Secure; SameSite=Lax')
     && $wlOpUser !== null && $wlOpUser['callsign'] === 'DL1ABC' && $wlOpUser['role'] === AuthUser::ROLE_OPERATOR
-    && $wlOpUser['must_set_password'] === true
-    && $wlFake->tokenCalls === $tokenCallsBefore + 2
+    && $wlOpUser['must_set_password'] === false && $wlOpUser['has_password'] === false
+    && $wlFake->loginCalls === $loginCallsBefore + 1
     && $wlOpAccountId !== null && $wlOpAccountId !== Store::LEGACY_ACCOUNT_ID
-    && $wlOpAccountRow !== null && $wlOpAccountRow['has_token'] && $wlOpAccountRow['token_hint'] === substr($opToken, -4)
-    && $wlOpAccountRow['token_user_id'] === 12,
-    'Erste Anmeldung mit Rufzeichen und Token: Betreiber mit eigenem Konto, Token verschlüsselt hinterlegt, weiter zum Passwort festlegen'
-);
-$tokenCallsAfterLogin = $wlFake->tokenCalls;
-$wlOpForced = $wlApp->handle('GET', '/', [], [], [], null, $wlOpCookies);
-$wlOpForcedToken = $wlApp->handle('POST', '/konto/token', [], ['csrf_token' => csrfFrom($wlApp->handle('GET', '/konto', [], [], [], null, $wlOpCookies)->body), 'wavelog_token' => $opToken], [], null, $wlOpCookies);
-$wlOpFirstAccount = $wlApp->handle('GET', '/konto', [], [], [], null, $wlOpCookies);
-$wlOpShortPw = wlSetPassword($wlApp, $wlOpCookies, 'kurz123');
-$wlOpSetPw = wlSetPassword($wlApp, $wlOpCookies, 'op-passwort-123');
-$wlOpHome = $wlApp->handle('GET', '/', [], [], [], null, $wlOpCookies);
-$wlOpUsers = $wlApp->handle('GET', '/benutzer', [], [], [], null, $wlOpCookies);
-$wlOpAccount = $wlApp->handle('GET', '/konto', [], [], [], null, $wlOpCookies);
-check(
-    $wlOpForced->status === 303 && ($wlOpForced->headers['Location'] ?? '') === '/konto' && $wlOpForcedToken->status === 403
-    && $wlOpFirstAccount->status === 200 && str_contains($wlOpFirstAccount->body, 'Passwort festlegen')
-    && !str_contains($wlOpFirstAccount->body, 'name="current_password"') && str_contains($wlOpFirstAccount->body, 'mindestens 8 Zeichen')
-    && ($wlOpShortPw->headers['Location'] ?? '') === '/konto?fehler=passwortregel'
-    && ($wlOpSetPw->headers['Location'] ?? '') === '/konto?hinweis=passwort-festgelegt'
-    && $wlApp->store->getWavelogUser(12)['has_password'] === true && $wlApp->store->getWavelogUser(12)['must_set_password'] === false
-    && $wlOpHome->status === 200 && str_contains($wlOpHome->body, 'Abmelden (<span class="username">DL1ABC</span>)') && !str_contains($wlOpHome->body, 'href="/benutzer')
-    && str_contains($headerUser($wlOpHome->body), '<span class="callsign">DL1ABC</span>')
-    && str_contains($headerUser($wlOpHome->body), 'fa-user')
-    && !str_contains($headerUser($wlOpHome->body), 'DO4XY')
-    && $wlOpUsers->status === 403
-    && $wlOpAccount->status === 200 && str_contains($wlOpAccount->body, 'name="current_password"')
-    && str_contains($wlOpAccount->body, 'hinterlegt') && str_contains($wlOpAccount->body, '…' . substr($opToken, -4))
-    && !str_contains($wlOpAccount->body, $opToken)
-    && $wlFake->tokenCalls === $tokenCallsAfterLogin,
-    'Nach der Token-Anmeldung muss erst ein Passwort (Mindestlänge) festgelegt werden; danach trägt die Sitzung ohne weitere Token-Prüfung'
+    && $wlOpAccountBefore !== null && $wlOpAccountBefore['has_token'] === false
+    && $wlOpHome->status === 200 && str_contains($wlOpHome->body, 'Abmelden (<span class="username">DL1ABC</span>)')
+    && $wlOpAccountPage->status === 200 && str_contains($wlOpAccountPage->body, 'name="wavelog_token"')
+    && !str_contains($wlOpAccountPage->body, 'name="current_password"'),
+    'Wavelog-Benutzer meldet sich mit Benutzername und Wavelog-Passwort an, ohne Token und ohne eigenes qsl-mail-Passwort'
 );
 
-$tokenCallsBeforePw = $wlFake->tokenCalls;
-[$wlPwLogin, $wlPwCookie] = loginAs($wlApp, 'dl1abc', 'op-passwort-123', '/protokoll');
-$wlPwWrong = loginAs($wlApp, 'DL1ABC', 'falsches-passwort');
-$wlPwOther = loginAs($wlApp, 'DO4XY', 'op-passwort-123');
+$wlOpSaved = wlSaveToken($wlApp, $wlOpCookies, $opToken);
+$wlOpAccountRow = $wlApp->store->getAccount((int) $wlOpAccountId);
 check(
-    $wlPwLogin->status === 303 && ($wlPwLogin->headers['Location'] ?? '') === '/protokoll' && $wlPwCookie !== null
-    && $wlPwWrong[1] === null && str_contains($wlPwWrong[0]->body, 'Rufzeichen, Passwort oder Token ist falsch.')
-    && $wlPwOther[1] === null
-    && $wlFake->tokenCalls === $tokenCallsBeforePw,
-    'Danach meldet sich der Wavelog-Benutzer mit Rufzeichen und Passwort an, ohne Wavelog zu fragen'
+    ($wlOpSaved->headers['Location'] ?? '') === '/konto?hinweis=token-gespeichert'
+    && $wlOpAccountRow !== null && $wlOpAccountRow['has_token'] && $wlOpAccountRow['token_user_id'] === 12
+    && $wlOpAccountRow['token_hint'] === substr($opToken, -4),
+    'Nach der Anmeldung lässt sich der persönliche Wavelog-Token unter Konto hinterlegen'
 );
 
-$wlMismatch = loginAs($wlApp, 'DO4XY', $opToken);
-$wlUnknown = loginAs($wlApp, 'DL1ABC', 'wl2_' . bin2hex(random_bytes(20)));
-$wlBadFormat = loginAs($wlApp, 'DL1ABC', 'kein-token');
-$tokenCallsBeforeFormat = $wlFake->tokenCalls;
-loginAs($wlApp, 'DL1ABC', 'wl2_kurz');
-$wlFake->tokenFailure = 0;
-$wlDown = loginAs($wlApp, 'DL1ABC', $opToken);
-$wlFake->tokenFailure = 403;
-$wlRevoked = loginAs($wlApp, 'DL0QSL', $clubToken);
-$wlFake->tokenFailure = null;
+$wlPwWrong = loginAs($wlApp, 'dl1abc', 'falsches-passwort');
+$wlFake->loginFailure = 0;
+$wlDown = loginAs($wlApp, 'dl1abc', $opPassword);
+$wlFake->loginFailure = null;
 $sameMessage = static fn(array $result): bool => $result[0]->status === 200 && $result[1] === null
-    && str_contains($result[0]->body, 'Rufzeichen, Passwort oder Token ist falsch.');
+    && str_contains($result[0]->body, 'Benutzername oder Passwort ist falsch.');
 check(
-    $sameMessage($wlMismatch) && $sameMessage($wlUnknown) && $sameMessage($wlBadFormat) && $sameMessage($wlDown) && $sameMessage($wlRevoked)
-    && $wlFake->tokenCalls === $tokenCallsBeforeFormat + 2,
-    'Falsches Rufzeichen, unbekannter Token, falsches Format, Wavelog-Ausfall und gesperrter Club-Token: einheitliche Meldung, niemand wird eingelassen'
+    $sameMessage($wlPwWrong) && $sameMessage($wlDown),
+    'Falsches Wavelog-Passwort und Wavelog-Ausfall: einheitliche Meldung, niemand wird eingelassen'
 );
 
-[$wlClubLogin, $wlClubCookie] = loginAs($wlApp, 'dl0qsl', $clubToken);
-check(
-    $wlClubLogin->status === 303 && $wlClubCookie !== null && $wlApp->store->getWavelogUser(40)['role'] === AuthUser::ROLE_OPERATOR
-    && loginAs($wlApp, 'DL1ABC', $clubToken)[1] === null,
-    'Club-Token meldet sich wie in der Wavelog-API als Clubstation an (Rufzeichen der Clubstation), nicht als Mitglied'
-);
-
-[$wlAdminLogin, $wlAdminCookie] = loginAs($wlApp, 'do4xy', $adminToken);
-$wlAdminCookies = [Auth::SESSION_COOKIE => $wlAdminCookie];
-wlSetPassword($wlApp, $wlAdminCookies, 'admin-passwort-123');
-$wlUsersPage = $wlApp->handle('GET', '/benutzer', [], [], [], null, $wlAdminCookies);
-$wlAdminCsrf = csrfFrom($wlUsersPage->body);
+[$wlOwnerLogin, $wlOwnerCookie] = loginAs($wlApp, 'do4xy', 'wavelog-admin-geheim');
+$wlUsersPage = $wlApp->handle('GET', '/benutzer', [], [], [], null, [Auth::SESSION_COOKIE => $wlOwnerCookie]);
+$wlOwnerCsrf = csrfFrom($wlUsersPage->body);
 $wlCreate = $wlApp->handle('POST', '/benutzer/anlegen', [], [
-    'csrf_token' => $wlAdminCsrf, 'username' => 'neu', 'role' => 'admin', 'password' => 'start-passwort-1', 'password_repeat' => 'start-passwort-1',
-], [], null, $wlAdminCookies);
-$wlReset = $wlApp->handle('POST', '/benutzer/passwort', [], [
-    'csrf_token' => $wlAdminCsrf, 'user_id' => '1', 'password' => 'start-passwort-1', 'password_repeat' => 'start-passwort-1',
-], [], null, $wlAdminCookies);
+    'csrf_token' => $wlOwnerCsrf, 'username' => 'neu', 'role' => 'admin', 'password' => 'start-passwort-1', 'password_repeat' => 'start-passwort-1',
+], [], null, [Auth::SESSION_COOKIE => $wlOwnerCookie]);
 check(
-    $wlAdminLogin->status === 303 && $wlApp->store->getWavelogUser(1)['role'] === AuthUser::ROLE_ADMIN
+    $wlOwnerLogin->status === 303 && $wlApp->store->getWavelogUser(1)['role'] === AuthUser::ROLE_ADMIN
     && $wlUsersPage->status === 200 && str_contains($wlUsersPage->body, 'Angemeldete Wavelog-Benutzer')
-    && str_contains($wlUsersPage->body, 'DL1ABC') && str_contains($wlUsersPage->body, 'DL0QSL') && str_contains($wlUsersPage->body, 'DO4XY')
-    && !str_contains($wlUsersPage->body, '/benutzer/anlegen') && !str_contains($wlUsersPage->body, '/benutzer/passwort')
+    && str_contains($wlUsersPage->body, 'DL1ABC') && str_contains($wlUsersPage->body, 'DO4XY')
+    && !str_contains($wlUsersPage->body, '/benutzer/anlegen')
     && ($wlCreate->headers['Location'] ?? '') === '/benutzer?fehler=nicht-verfuegbar'
-    && ($wlReset->headers['Location'] ?? '') === '/benutzer?fehler=nicht-verfuegbar'
-    && $wlApp->store->countUsers() === 0
-    && $wlApp->store->accountIdForIdentity('wavelog', '1') === Store::LEGACY_ACCOUNT_ID
-    && $wlApp->store->accountIdForIdentity('wavelog', '40') !== Store::LEGACY_ACCOUNT_ID,
-    'Besitzer des qsl-mail-Tokens wird Administrator und übernimmt die bisherigen Daten; /benutzer zeigt nur Anmeldungen'
+    && $wlApp->store->accountIdForIdentity('wavelog', '1') !== Store::LEGACY_ACCOUNT_ID,
+    'Besitzer des qsl-mail-Tokens wird Administrator; die bisherigen Daten bleiben beim zuerst angemeldeten lokalen Administrator'
 );
-$wlAppDown = (new Harness(sampleQso()));
-$wlAppDown->fake->tokenOwners = [$adminToken => ['owner' => 'DO4XY', 'user_id' => 1]];
-$wlAppDown->fake->appTokenOwner = null;
-$wlAppDown->app->auth = new Auth($wlAppDown->app->store, Auth::MODE_WAVELOG, null, new WavelogUserDirectory($wlAppDown->app->store, $wlAppDown->fake));
-[, $wlDownCookie] = loginAs($wlAppDown->app, 'DO4XY', $adminToken);
+
 $wlNoAppToken = new Harness(sampleQso());
-$wlNoAppToken->fake->tokenOwners = [$adminToken => ['owner' => 'DO4XY', 'user_id' => 1]];
+$wlNoAppToken->fake->logins = ['do4xy' => ['password' => 'wavelog-admin-geheim', 'user_id' => 1, 'callsign' => 'DO4XY']];
 $wlNoAppToken->app->auth = new Auth($wlNoAppToken->app->store, Auth::MODE_WAVELOG, null, new WavelogUserDirectory($wlNoAppToken->app->store, $wlNoAppToken->fake, false));
-[, $wlNoAppCookie] = loginAs($wlNoAppToken->app, 'DO4XY', $adminToken);
+[, $wlNoAppCookie] = loginAs($wlNoAppToken->app, 'do4xy', 'wavelog-admin-geheim');
 check(
-    $wlDownCookie === null && $wlAppDown->app->store->getWavelogUser(1) === null
-    && str_contains((string) json_encode($wlAppDown->app->store->listAuthLog(10)), 'Besitzer des qsl-mail-Tokens nicht ermittelbar')
-    && $wlNoAppCookie !== null && $wlNoAppToken->app->store->getWavelogUser(1)['role'] === AuthUser::ROLE_OPERATOR
+    $wlNoAppCookie !== null && $wlNoAppToken->app->store->getWavelogUser(1)['role'] === AuthUser::ROLE_OPERATOR
     && $wlNoAppToken->app->store->accountIdForIdentity('wavelog', '1') !== Store::LEGACY_ACCOUNT_ID,
-    'Lässt sich der Besitzer des qsl-mail-Tokens nicht ermitteln, wird niemand eingelassen, bevor die bisherigen Daten zugeordnet sind; ohne App-Token gibt es keinen Administrator'
+    'Ohne App-Token ist ein Wavelog-Konto Betreiber und übernimmt die bisherigen Daten nicht'
 );
 
 $wlTokenInName = loginAs($wlApp, $opToken, $opToken);
@@ -4082,14 +4093,12 @@ $wlDbBytes = (string) file_get_contents($wlApp->store->dataDir . '/qslmail.db');
 foreach (glob($wlApp->store->dataDir . '/qslmail.db*') ?: [] as $dbPart) {
     $wlDbBytes .= (string) file_get_contents($dbPart);
 }
-$allTokens = [$opToken, $adminToken, $clubToken];
-$tokenLeaks = array_filter($allTokens, static fn(string $t): bool => str_contains($wlDbBytes, $t) || str_contains($wlLogBody, $t)
-    || str_contains($wlTokenInName[0]->body, $t) || str_contains((string) json_encode($wlApp->store->listAuthLog(1000)), $t)
-    || str_contains($wlOpLogin->body . implode('', $wlOpLogin->cookies) . implode('', $wlOpLogin->headers), $t));
 check(
-    $tokenLeaks === [] && str_contains($wlLogBody, '(Token im Namensfeld)') && str_contains($wlLogBody, 'Rufzeichen passt nicht zum Token')
-    && str_contains($wlLogBody, 'Wavelog nicht erreichbar') && str_contains($wlLogBody, 'Club-Mitgliedschaft beendet'),
-    'Token landet weder in Datenbank, Sitzung, Cookies, Anmeldeprotokoll noch Seiten; das Protokoll nennt nur den Grund'
+    !str_contains($wlDbBytes, $opPassword) && !str_contains($wlDbBytes, 'wavelog-admin-geheim')
+    && !str_contains($wlDbBytes, $opToken) && !str_contains($wlLogBody, $opToken)
+    && !str_contains($wlTokenInName[0]->body, $opToken) && !str_contains((string) json_encode($wlApp->store->listAuthLog(1000)), $opToken)
+    && str_contains($wlLogBody, '(Token im Namensfeld)'),
+    'Wavelog-Passwort und Token landen nicht im Klartext in der Datenbank, im Protokoll oder auf Seiten'
 );
 
 $throttleWl = new Harness(sampleQso());
@@ -4097,15 +4106,15 @@ $throttleWlNow = 1_800_000_000;
 $throttleWl->app->auth = new Auth($throttleWl->app->store, Auth::MODE_WAVELOG, static function () use (&$throttleWlNow): int {
     return $throttleWlNow;
 }, new WavelogUserDirectory($throttleWl->app->store, $throttleWl->fake));
-$throttleWl->fake->tokenOwners = [$opToken => ['owner' => 'DL1ABC', 'user_id' => 12]];
+$throttleWl->fake->logins = ['dl1abc' => ['password' => $opPassword, 'user_id' => 12, 'callsign' => 'DL1ABC']];
 for ($i = 0; $i < 5; $i++) {
-    loginAs($throttleWl->app, 'DL1ABC', 'wl2_' . bin2hex(random_bytes(20)));
+    loginAs($throttleWl->app, 'dl1abc', 'falsch-' . $i);
 }
-$throttledCalls = $throttleWl->fake->tokenCalls;
-[$wlThrottled, $wlThrottledCookie] = loginAs($throttleWl->app, 'DL1ABC', $opToken);
-$callsDuringThrottle = $throttleWl->fake->tokenCalls - $throttledCalls;
+$throttledCalls = $throttleWl->fake->loginCalls;
+[$wlThrottled, $wlThrottledCookie] = loginAs($throttleWl->app, 'dl1abc', $opPassword);
+$callsDuringThrottle = $throttleWl->fake->loginCalls - $throttledCalls;
 $throttleWlNow += 15 * 60 + 1;
-[, $wlAfterWindowCookie] = loginAs($throttleWl->app, 'DL1ABC', $opToken);
+[, $wlAfterWindowCookie] = loginAs($throttleWl->app, 'dl1abc', $opPassword);
 check(
     $wlThrottled->status === 429 && $wlThrottledCookie === null && $callsDuringThrottle === 0
     && $wlAfterWindowCookie !== null,
@@ -4116,7 +4125,7 @@ $wlLogoutCsrf = csrfFrom($throttleWl->app->handle('GET', '/konto', [], [], [], n
 $wlBadLogout = $throttleWl->app->handle('POST', '/abmelden', [], ['csrf_token' => 'falsch'], [], null, $wlExpiryCookies);
 $wlLogout = $throttleWl->app->handle('POST', '/abmelden', [], ['csrf_token' => $wlLogoutCsrf], [], null, $wlExpiryCookies);
 $wlAfterLogout = $throttleWl->app->handle('GET', '/konto', [], [], [], null, $wlExpiryCookies);
-[, $wlExpiringCookie] = loginAs($throttleWl->app, 'DL1ABC', $opToken);
+[, $wlExpiringCookie] = loginAs($throttleWl->app, 'dl1abc', $opPassword);
 $throttleWlNow += 12 * 3600 + 1;
 $wlExpired = $throttleWl->app->handle('GET', '/konto', [], [], [], null, [Auth::SESSION_COOKIE => $wlExpiringCookie]);
 check(
@@ -4124,35 +4133,26 @@ check(
     && $wlAfterLogout->status === 303 && $wlExpired->status === 303,
     'Im Modus wavelog gelten CSRF beim Abmelden und die Sitzungsdauer von 12 Stunden wie bei der lokalen Anmeldung'
 );
-[, $wlFirstPwCookie] = loginAs($throttleWl->app, 'DL1ABC', $opToken);
-wlSetPassword($throttleWl->app, [Auth::SESSION_COOKIE => $wlFirstPwCookie], 'erstes-passwort-1');
-for ($i = 0; $i < 5; $i++) {
-    loginAs($throttleWl->app, 'DL1ABC', 'vergessen-' . $i);
-}
-[$wlPwLocked, $wlPwLockedCookie] = loginAs($throttleWl->app, 'DL1ABC', 'erstes-passwort-1');
-[$wlRecover, $wlRecoverCookie] = loginAs($throttleWl->app, 'DL1ABC', $opToken);
-$wlRecoverCookies = [Auth::SESSION_COOKIE => $wlRecoverCookie];
-$wlRecoverAccount = $throttleWl->app->handle('GET', '/konto', [], [], [], null, $wlRecoverCookies);
-$wlRecoverSet = wlSetPassword($throttleWl->app, $wlRecoverCookies, 'neues-passwort-2');
-$throttleWlNow += 15 * 60 + 1;
-check(
-    $wlPwLocked->status === 429 && $wlPwLockedCookie === null
-    && $wlRecover->status === 303 && ($wlRecover->headers['Location'] ?? '') === '/konto' && $wlRecoverCookie !== null
-    && str_contains($wlRecoverAccount->body, 'Passwort festlegen') && !str_contains($wlRecoverAccount->body, 'name="current_password"')
-    && ($wlRecoverSet->headers['Location'] ?? '') === '/konto?hinweis=passwort-festgelegt'
-    && loginAs($throttleWl->app, 'DL1ABC', 'erstes-passwort-1')[1] === null
-    && loginAs($throttleWl->app, 'DL1ABC', 'neues-passwort-2')[1] !== null,
-    'Passwort vergessen oder gesperrt: Anmeldung mit dem Wavelog-Token setzt ein neues Passwort, das alte gilt nicht mehr'
-);
 
 $wlLocalSession = new Harness(sampleQso());
 $wlLocalSession->app->auth = new Auth($wlLocalSession->app->store, Auth::MODE_LOCAL);
 $wlLocalSession->app->store->createUser('dk0abc', LocalUserDirectory::hashPassword('richtiges-passwort'), AuthUser::ROLE_ADMIN, false);
 [, $localCookie] = loginAs($wlLocalSession->app, 'dk0abc', 'richtiges-passwort');
-$wlLocalSession->app->auth = new Auth($wlLocalSession->app->store, Auth::MODE_WAVELOG, null, new WavelogUserDirectory($wlLocalSession->app->store, $wlLocalSession->fake));
+$wlLocalSession->fake->logins = ['dl1abc' => ['password' => $opPassword, 'user_id' => 12, 'callsign' => 'DL1ABC']];
+$wlLocalSession->app->auth = new Auth(
+    $wlLocalSession->app->store,
+    Auth::MODE_WAVELOG,
+    null,
+    new WavelogUserDirectory($wlLocalSession->app->store, $wlLocalSession->fake),
+    Config::DEFAULT_MIN_PASSWORD_LENGTH,
+    new LocalUserDirectory($wlLocalSession->app->store),
+);
+[, $wlKeptCookie] = loginAs($wlLocalSession->app, 'dl1abc', $opPassword);
+$wlLocalSession->app->auth = new Auth($wlLocalSession->app->store, Auth::MODE_LOCAL);
 check(
-    $wlLocalSession->app->handle('GET', '/', [], [], [], null, [Auth::SESSION_COOKIE => $localCookie])->status === 303,
-    'Nach dem Umschalten auf wavelog gelten bestehende lokale Sitzungen nicht mehr'
+    $wlLocalSession->app->handle('GET', '/', [], [], [], null, [Auth::SESSION_COOKIE => $localCookie])->status === 200
+    && $wlLocalSession->app->handle('GET', '/', [], [], [], null, [Auth::SESSION_COOKIE => $wlKeptCookie])->status === 303,
+    'Im Modus wavelog bleibt die lokale Administratorsitzung gültig; nach dem Umschalten auf local gilt die Wavelog-Sitzung nicht mehr'
 );
 
 $cliData = tempDir();
@@ -4784,21 +4784,21 @@ $pleskWlEnv->fake->tokenOwners = [
     $pleskNewToken => ['owner' => 'DL5NEU', 'user_id' => 5, 'scopes' => $fullScopes],
     $pleskAppToken => ['owner' => 'DO4XY', 'user_id' => 1, 'scopes' => $fullScopes],
 ];
+$pleskWlEnv->fake->logins = ['dl5neu' => ['password' => 'neu-passwort-1', 'user_id' => 5, 'callsign' => 'DL5NEU']];
 $pleskWlEnv->app->auth = new Auth($pleskWlEnv->app->store, Auth::MODE_WAVELOG, null, new WavelogUserDirectory($pleskWlEnv->app->store, $pleskWlEnv->fake));
-[, $pleskWlCookie] = loginAs($pleskWlEnv->app, 'DL5NEU', $pleskNewToken);
+[, $pleskWlCookie] = loginAs($pleskWlEnv->app, 'dl5neu', 'neu-passwort-1');
 $pleskWlCookies = [Auth::SESSION_COOKIE => $pleskWlCookie];
-wlSetPassword($pleskWlEnv->app, $pleskWlCookies, 'neu-passwort-1');
 $pleskWlCsrf = csrfFrom($pleskWlEnv->app->handle('GET', '/konto', [], [], [], null, $pleskWlCookies)->body);
 $pleskWlForeign = $pleskWlEnv->app->handle('POST', '/konto/token', [], ['csrf_token' => $pleskWlCsrf, 'wavelog_token' => $pleskAppToken], [], null, $pleskWlCookies);
 $pleskWlEnv->fake->tokenFailure = 401;
 $pleskWlEnv->fake->tokenFailureCode = 'unauthorized';
-$pleskWlLostLogin = loginAs($pleskWlEnv->app, 'DL5NEU', $pleskNewToken);
+$pleskWlLostLogin = wlSaveToken($pleskWlEnv->app, $pleskWlCookies, $pleskNewToken);
 $pleskWlEnv->fake->tokenFailure = null;
 $pleskWlEnv->fake->tokenFailureCode = null;
 $pleskLogs = json_encode($pleskStore->listAuthLog(200)) . json_encode($pleskWlEnv->app->store->listAuthLog(200));
 check(
     $pleskReason($pleskWlForeign, 'Der Token gehört zum Wavelog-Konto DO4XY, angemeldet ist DL5NEU.')
-    && $pleskWlLostLogin[1] === null
+    && $pleskWlLostLogin->status === 200
     && str_contains($pleskLogs, 'Wavelog hat keinen Token erhalten') && str_contains($pleskLogs, 'Der Token ist in Wavelog abgelaufen')
     && str_contains($pleskLogs, 'qso:write') && str_contains($pleskLogs, 'Der Token geh\u00f6rt zum Wavelog-Konto DO4XY')
     && !str_contains($pleskLogs, $pleskNewToken) && !str_contains($pleskLogs, $pleskAppToken) && !str_contains($pleskLogs, $pleskReadOnly),
@@ -6948,11 +6948,12 @@ $qthApp = $qthEnv->app;
 $qthApp->auth = new Auth($qthApp->store, Auth::MODE_WAVELOG, null, new WavelogUserDirectory($qthApp->store, $qthEnv->fake));
 $qthLogin = static function (string $call, int $id) use ($qthEnv, $qthApp): array {
     $token = 'wl2_' . bin2hex(random_bytes(20));
-    $qthEnv->fake->tokenOwners[$token] = ['owner' => $call, 'user_id' => $id];
+    $qthEnv->fake->tokenOwners[$token] = ['owner' => $call, 'user_id' => $id, 'scopes' => ['station:read', 'qso:read', 'qso:write', 'lookup:read', 'confirmation:read']];
+    $qthEnv->fake->logins[strtolower($call)] = ['password' => 'qth-passwort-123', 'user_id' => $id, 'callsign' => $call];
     $qthEnv->tokenFakes[$token] = new FakeWavelog(qsos: [sampleQso()]);
-    [, $cookie] = loginAs($qthApp, $call, $token);
+    [, $cookie] = loginAs($qthApp, $call, 'qth-passwort-123');
     $cookies = [Auth::SESSION_COOKIE => $cookie];
-    wlSetPassword($qthApp, $cookies, 'qth-passwort-123');
+    wlSaveToken($qthApp, $cookies, $token);
     return [$cookies, $qthEnv->tokenFakes[$token], (int) $qthApp->store->accountIdForIdentity('wavelog', (string) $id)];
 };
 [$qthA, $qthFakeA, $qthIdA] = $qthLogin('DL1QTH', 71);
@@ -7110,13 +7111,14 @@ $dcApp->auth = new Auth($dcStore, Auth::MODE_WAVELOG, null, new WavelogUserDirec
 $dcUsers = [];
 foreach (['admin' => ['DO4XY', 1], 'user' => ['DL2USR', 82], 'other' => ['DL3USR', 83]] as $dcName => [$dcCall, $dcRef]) {
     $dcToken = 'wl2_' . bin2hex(random_bytes(20));
-    $dcEnv->fake->tokenOwners[$dcToken] = ['owner' => $dcCall, 'user_id' => $dcRef];
+    $dcEnv->fake->tokenOwners[$dcToken] = ['owner' => $dcCall, 'user_id' => $dcRef, 'scopes' => ['station:read', 'qso:read', 'qso:write', 'lookup:read', 'confirmation:read']];
+    $dcEnv->fake->logins[strtolower($dcCall)] = ['password' => 'karten-passwort-123', 'user_id' => $dcRef, 'callsign' => $dcCall];
     $dcFake = $dcEnv->tokenFakes[$dcToken] = new FakeWavelog(qsos: [sampleQso()]);
     $dcFake->stations[] = ['id' => 2, 'name' => 'Portabel', 'active' => false] + $dcFake->stations[0];
     $dcFake->qsos[43] = ['id' => 43, 'station_id' => 2] + sampleQso();
-    [, $dcCookie] = loginAs($dcApp, $dcCall, $dcToken);
+    [, $dcCookie] = loginAs($dcApp, $dcCall, 'karten-passwort-123');
     $dcCookies = [Auth::SESSION_COOKIE => $dcCookie];
-    wlSetPassword($dcApp, $dcCookies, 'karten-passwort-123');
+    wlSaveToken($dcApp, $dcCookies, $dcToken);
     $dcUsers[$dcName] = [
         'cookies' => $dcCookies,
         'id' => (int) $dcStore->accountIdForIdentity('wavelog', (string) $dcRef),
@@ -7299,7 +7301,8 @@ $rqApp->auth = new Auth($rqStore, Auth::MODE_WAVELOG, null, new WavelogUserDirec
 $rqUsers = [];
 foreach (['admin' => ['DO4XY', 1, 'DO4XY'], 'user' => ['DL5NEU', 91, 'DL5NEU']] as $rqName => [$rqCall, $rqRef]) {
     $rqTok = 'wl2_' . bin2hex(random_bytes(20));
-    $rqEnv->fake->tokenOwners[$rqTok] = ['owner' => $rqCall, 'user_id' => $rqRef];
+    $rqEnv->fake->tokenOwners[$rqTok] = ['owner' => $rqCall, 'user_id' => $rqRef, 'scopes' => ['station:read', 'qso:read', 'qso:write', 'lookup:read', 'confirmation:read']];
+    $rqEnv->fake->logins[strtolower($rqCall)] = ['password' => 'anfrage-passwort-1', 'user_id' => $rqRef, 'callsign' => $rqCall];
     $rqFake = $rqEnv->tokenFakes[$rqTok] = new FakeWavelog(qsos: [sampleQso()]);
     $rqFake->stations[0]['callsign'] = $rqCall;
     $rqFake->stations[] = ['id' => 2, 'callsign' => 'DL0CLB', 'active' => false] + $rqFake->stations[0];
@@ -7309,9 +7312,9 @@ foreach (['admin' => ['DO4XY', 1, 'DO4XY'], 'user' => ['DL5NEU', 91, 'DL5NEU']] 
     foreach ([43 => [1, '2026-06-02 23:55:00'], 44 => [1, '2026-06-05 10:00:00'], 45 => [2, '2026-06-06 10:00:00'], 46 => [1, '2026-06-07 10:00:00'], 47 => [1, '2026-06-08 10:00:00']] as $rqId => [$rqSt, $rqAt]) {
         $rqFake->qsos[$rqId] = ['id' => $rqId, 'station_id' => $rqSt, 'qso_date' => $rqAt] + sampleQso();
     }
-    [, $rqCookie] = loginAs($rqApp, $rqCall, $rqTok);
+    [, $rqCookie] = loginAs($rqApp, $rqCall, 'anfrage-passwort-1');
     $rqCookies = [Auth::SESSION_COOKIE => $rqCookie];
-    wlSetPassword($rqApp, $rqCookies, 'anfrage-passwort-1');
+    wlSaveToken($rqApp, $rqCookies, $rqTok);
     $rqUsers[$rqName] = ['c' => $rqCookies, 'fake' => $rqFake, 'id' => (int) $rqStore->accountIdForIdentity('wavelog', (string) $rqRef),
         'csrf' => csrfFrom($rqApp->handle('GET', '/anfragen', [], [], [], null, $rqCookies)->body)];
 }

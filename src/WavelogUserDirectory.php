@@ -4,17 +4,12 @@ declare(strict_types=1);
 namespace QslMail;
 
 /**
- * Login with the callsign of a Wavelog account.
+ * Login with the Wavelog username and the Wavelog password.
  *
- * The first login (and any later "forgot password" or lockout) uses a personal Wavelog API v2 token,
- * checked via GET /api/v2/token. The token is then kept encrypted for that account and the user has to
- * set a qsl-mail password; afterwards callsign and password are enough.
- *
- * Wavelog 3.2.7 returns only owner (callsign) and user_id for a token, so the login name is
- * matched against the owner callsign. user_type is not exposed; instead the Wavelog account that
- * owns qsl-mail's own configured token becomes administrator, every other account operator.
- * Club tokens identify as their clubstation (owner and user_id of the club); Wavelog itself
- * rejects them with 403 once the member behind them left the club.
+ * qsl-mail posts those credentials to the Wavelog login and does not store the password.
+ * Wavelog 3.2.7 does not expose user_type on the API. The Wavelog account that owns
+ * qsl-mail's own configured token becomes administrator, every other account operator.
+ * The personal API token is entered later under Account, not as a condition of sign-in.
  */
 final class WavelogUserDirectory implements UserDirectory
 {
@@ -22,8 +17,6 @@ final class WavelogUserDirectory implements UserDirectory
     public const TIMEOUT_SECONDS = 8.0;
 
     private string $lastFailure = '';
-    /** @var array{token:string,owner:string,user_id:int}|null */
-    private ?array $verifiedToken = null;
 
     public function __construct(
         private Store $store,
@@ -39,7 +32,7 @@ final class WavelogUserDirectory implements UserDirectory
 
     public function managesPasswords(): bool
     {
-        return true;
+        return false;
     }
 
     public function lastFailure(): string
@@ -47,23 +40,42 @@ final class WavelogUserDirectory implements UserDirectory
         return $this->lastFailure;
     }
 
-    /** The token of the last successful token login, handed out once so the account can store it encrypted. */
-    public function takeVerifiedToken(): ?array
-    {
-        $token = $this->verifiedToken;
-        $this->verifiedToken = null;
-        return $token;
-    }
-
     public function authenticate(string $username, string $secret): ?AuthUser
     {
         $this->lastFailure = '';
-        $this->verifiedToken = null;
-        $callsign = strtoupper(trim($username));
-        if (preg_match('#^[A-Z0-9][A-Z0-9/._-]{1,31}$#', $callsign) !== 1) {
-            return $this->fail(I18n::t('auth.bad_callsign'));
+        $username = trim($username);
+        if ($username === '' || mb_strlen($username) > 64 || preg_match('/[\x00-\x1F\x7F]/', $username) === 1) {
+            return $this->fail(I18n::t('auth.bad_username'));
         }
-        return self::looksLikeToken($secret) ? $this->authenticateToken($callsign, $secret) : $this->authenticatePassword($callsign, $secret);
+        if (strlen($secret) > LocalUserDirectory::MAX_PASSWORD_LENGTH) {
+            return $this->fail(I18n::t('auth.password_long'));
+        }
+        if ($this->wavelog === null) {
+            return $this->fail(I18n::t('auth.wavelog_unconfigured'));
+        }
+        try {
+            $identity = $this->wavelog->verifyLogin($username, $secret, self::TIMEOUT_SECONDS);
+        } catch (WavelogError $exc) {
+            return $this->fail($exc->reason() !== '' ? $exc->reason() : I18n::t('auth.wavelog_unreachable'));
+        } catch (\Throwable) {
+            return $this->fail(I18n::t('auth.wavelog_unreachable'));
+        }
+        if ($identity === null) {
+            return $this->fail(I18n::t('auth.password_wrong'));
+        }
+        $userId = (int) $identity['user_id'];
+        $callsign = strtoupper(trim((string) $identity['callsign']));
+        if ($userId < 1 || $callsign === '') {
+            return $this->fail(I18n::t('auth.wavelog_identity'));
+        }
+        $appOwnerId = $this->appTokenOwnerId();
+        $known = $this->store->getWavelogUser($userId);
+        $role = match (true) {
+            $appOwnerId === $userId => AuthUser::ROLE_ADMIN,
+            $appOwnerId === null && $known !== null => $known['role'],
+            default => AuthUser::ROLE_OPERATOR,
+        };
+        return new AuthUser(self::SOURCE, (string) $userId, $callsign, $role, false);
     }
 
     public function refresh(string $ref): ?AuthUser
@@ -72,85 +84,12 @@ final class WavelogUserDirectory implements UserDirectory
         if ($row === null) {
             return null;
         }
-        $mustSetPassword = $row['must_set_password'] || !$row['has_password'];
-        return new AuthUser(self::SOURCE, (string) $row['user_id'], $row['callsign'], $row['role'], $mustSetPassword);
+        return new AuthUser(self::SOURCE, (string) $row['user_id'], $row['callsign'], $row['role'], false);
     }
 
     public static function looksLikeToken(string $secret): bool
     {
         return preg_match('/^wl2_[A-Za-z0-9_-]{16,200}$/', $secret) === 1;
-    }
-
-    /** @return array{owner:string,user_id:int} */
-    public function checkToken(string $token): array
-    {
-        if ($this->wavelog === null) {
-            throw new WavelogError(I18n::t('wavelog.not_configured'));
-        }
-        $info = $this->wavelog->tokenInfo($token, self::TIMEOUT_SECONDS);
-        return ['owner' => strtoupper(trim((string) ($info['owner'] ?? ''))), 'user_id' => (int) $info['user_id']];
-    }
-
-    private function authenticateToken(string $callsign, string $token): ?AuthUser
-    {
-        if ($this->wavelog === null) {
-            return $this->fail(I18n::t('auth.wavelog_unconfigured'));
-        }
-        try {
-            $info = $this->checkToken($token);
-        } catch (WavelogError $exc) {
-            return $this->fail($exc->reason());
-        } catch (\Throwable) {
-            return $this->fail(I18n::t('auth.wavelog_unreachable'));
-        }
-        if ($info['owner'] === '' || !hash_equals($info['owner'], $callsign)) {
-            return $this->fail(I18n::t('auth.callsign_mismatch'));
-        }
-        $userId = $info['user_id'];
-        $appOwnerId = $this->appTokenOwnerId();
-        $unlinked = $this->store->accountIdForIdentity(self::SOURCE, (string) $userId) === null;
-        if ($unlinked && $appOwnerId === null && $this->appTokenConfigured && !$this->store->legacyAccountClaimed(self::SOURCE)) {
-            // Without the owner of qsl-mail's token the existing data could end up with the wrong account.
-            return $this->fail(I18n::t('auth.owner_unknown'));
-        }
-        $known = $this->store->getWavelogUser($userId);
-        $role = match (true) {
-            $appOwnerId === $userId => AuthUser::ROLE_ADMIN,
-            $appOwnerId === null && $known !== null => $known['role'],
-            default => AuthUser::ROLE_OPERATOR,
-        };
-        $this->verifiedToken = ['token' => $token, 'owner' => $info['owner'], 'user_id' => $userId];
-        return new AuthUser(self::SOURCE, (string) $userId, $info['owner'], $role, true);
-    }
-
-    private function authenticatePassword(string $callsign, string $password): ?AuthUser
-    {
-        if (strlen($password) > LocalUserDirectory::MAX_PASSWORD_LENGTH) {
-            return $this->fail(I18n::t('auth.password_long'));
-        }
-        $match = null;
-        $checked = false;
-        foreach ($this->store->findWavelogUsersByCallsign($callsign) as $row) {
-            if ($row['password_hash'] === null) {
-                continue;
-            }
-            $checked = true;
-            if (password_verify($password, $row['password_hash'])) {
-                $match = $row;
-                break;
-            }
-        }
-        if (!$checked) {
-            // Same work as a real check, so the response time does not reveal which callsigns have a password.
-            password_verify($password, LocalUserDirectory::dummyHash());
-        }
-        if ($match === null) {
-            return $this->fail($checked ? I18n::t('auth.password_wrong') : I18n::t('auth.password_unset'));
-        }
-        if (password_needs_rehash((string) $match['password_hash'], LocalUserDirectory::algorithm())) {
-            $this->store->setWavelogPassword($match['user_id'], LocalUserDirectory::hashPassword($password));
-        }
-        return new AuthUser(self::SOURCE, (string) $match['user_id'], $match['callsign'], $match['role'], false);
     }
 
     private function appTokenOwnerId(): ?int

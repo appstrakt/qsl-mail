@@ -86,6 +86,11 @@ final class AccountWavelog implements WavelogApi
             : $this->inner->tokenInfo($token, $timeout);
     }
 
+    public function verifyLogin(string $username, string $password, ?float $timeout = null): ?array
+    {
+        return $this->inner->verifyLogin($username, $password, $timeout);
+    }
+
     /**
      * @template T
      * @param \Closure():T $call

@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+use QslMail\Application;
+use QslMail\Auth;
+use QslMail\Config;
 use QslMail\HttpClient;
 use QslMail\HttpResponse;
 use QslMail\Installer;
@@ -117,18 +120,31 @@ $installer->handle('POST', '/install', ['lang' => 'en'], [
     'inbox_ask' => 'no',
 ]);
 $adminForm = $installer->handle('GET', '/install', ['lang' => 'en'], []);
-check(str_contains($adminForm->body, 'must not stay admin') || str_contains($adminForm->body, 'password must be changed'), 'Installer verlangt die Änderung des Startpassworts');
+check(
+    (str_contains($adminForm->body, 'must not stay admin') || str_contains($adminForm->body, 'password must be changed'))
+    && str_contains($adminForm->body, 'start password is not asked')
+    && !str_contains($adminForm->body, 'name="current_password"')
+    && !str_contains($adminForm->body, 'Current password')
+    && str_contains($adminForm->body, 'class="block"')
+    && str_contains($adminForm->body, 'class="steps"'),
+    'Installer verlangt nur ein neues Passwort und zeigt den Schritt im Rahmen'
+);
 
 $rejectAdmin = $installer->handle('POST', '/install', ['lang' => 'en'], [
-    'current_password' => 'admin',
     'new_username' => 'chef',
     'new_password' => 'admin',
     'new_password2' => 'admin',
 ]);
 check(str_contains($rejectAdmin->body, 'must not stay admin'), 'Passwort admin wird bei der Installation abgelehnt');
 
+$rejectShort = $installer->handle('POST', '/install', ['lang' => 'en'], [
+    'new_username' => 'chef',
+    'new_password' => 'kurz',
+    'new_password2' => 'kurz',
+]);
+check(str_contains($rejectShort->body, 'too short'), 'Zu kurzes neues Passwort wird bei der Installation abgelehnt');
+
 $installer->handle('POST', '/install', ['lang' => 'en'], [
-    'current_password' => 'admin',
     'new_username' => 'chef',
     'new_password' => 'neues-passwort',
     'new_password2' => 'neues-passwort',
@@ -143,6 +159,14 @@ $designNames = array_map(static fn(array $design): string => (string) ($design['
 check(
     $installer->finished()
     && str_contains($done->body, 'Installation finished')
+    && str_contains($done->body, 'Sign in with the administrator name chef and the new password.')
+    && str_contains($done->body, 'every 15 minutes')
+    && str_contains($done->body, 'If mail reception is on')
+    && str_contains($done->body, 'same user as the website')
+    && str_contains($done->body, (realpath(QSLMAIL_ROOT) ?: QSLMAIL_ROOT) . '/bin/adressen.php')
+    && str_contains($done->body, (realpath(QSLMAIL_ROOT) ?: QSLMAIL_ROOT) . '/bin/posteingang.php')
+    && str_contains($done->body, '*/15 * * * *')
+    && str_contains($done->body, '*/10 * * * *')
     && str_contains($configText, 'https://log.example.org')
     && str_contains($configText, 'mode = "local"')
     && str_contains($configText, 'language = "en"')
@@ -452,12 +476,12 @@ if ($liveUsers->connect_errno === 0) {
     $takeAdmin = $takeInstaller->handle('GET', '/install', ['lang' => 'en'], []);
     check(
         str_contains($takeAdmin->body, 'must not stay admin')
+        && !str_contains($takeAdmin->body, 'name="current_password"')
         && str_contains($takeAdmin->body, 'DL1ABC')
         && str_contains($takeAdmin->body, 'DL2XYZ'),
         'Nach der Übernahme bleibt die Passwortänderung des Administrators Pflicht'
     );
     $takeInstaller->handle('POST', '/install', ['lang' => 'en'], [
-        'current_password' => 'admin',
         'new_username' => 'chef',
         'new_password' => 'neues-passwort',
         'new_password2' => 'neues-passwort',
@@ -508,4 +532,237 @@ check(
     && is_file($updateData . '/qslmail.db')
     && is_file($updateData . '/keep.txt'),
     'Update lässt vorhandene config.toml, Datenbank und Daten unverändert'
+);
+
+$_SESSION = [];
+$navRoot = tempDir();
+$navConfig = $navRoot . '/config.toml';
+$navData = $navRoot . '/data';
+mkdir($navData, 0775, true);
+$nav = new Installer($navConfig, $navData, $installHttp);
+$navWelcome = $nav->handle('GET', '/install', ['lang' => 'en'], []);
+check(
+    str_contains($navWelcome->body, 'class="block"')
+    && str_contains($navWelcome->body, 'class="steps"')
+    && str_contains($navWelcome->body, 'Welcome'),
+    'Willkommensschritt steht in einem Rahmen und in der Schrittnavigation'
+);
+$nav->handle('POST', '/install', ['lang' => 'en'], []);
+$nav->handle('POST', '/install', ['lang' => 'en'], []);
+$navSame = $nav->handle('POST', '/install', ['lang' => 'en'], ['same_server' => 'yes', 'wavelog_path' => '../kept-wavelog']);
+$navBackSame = $nav->handle('POST', '/install', ['lang' => 'en'], [
+    'back' => '1',
+    'wavelog_url' => 'https://kept.example.org',
+    'wavelog_token' => 'wl2_kept',
+]);
+check(
+    str_contains($navBackSame->body, 'Wavelog on this server')
+    && str_contains($navBackSame->body, 'name="same_server" value="yes" checked')
+    && str_contains($navBackSame->body, '../kept-wavelog')
+    && str_contains($navBackSame->body, 'step=wavelog'),
+    'Zurück speichert die aktuelle Seite und stellt die Wahl desselben Servers wieder her'
+);
+$navAgain = $nav->handle('GET', '/install', ['lang' => 'en', 'step' => 'wavelog'], []);
+check(
+    str_contains($navAgain->body, 'https://kept.example.org')
+    && str_contains($navAgain->body, 'wl2_kept'),
+    'Navigation zu einem früheren Schritt behält Adresse und Token'
+);
+$nav->handle('POST', '/install', ['lang' => 'en'], ['wavelog_url' => 'https://log.example.org', 'wavelog_token' => 'wl2_test']);
+$nav->handle('POST', '/install', ['lang' => 'en'], ['users_from' => 'local']);
+$nav->handle('POST', '/install', ['lang' => 'en'], [
+    'public_base_url' => 'https://qsl.example.org',
+    'language' => 'de',
+    'auth_mode' => 'wavelog',
+]);
+$navServices = $nav->handle('GET', '/install', ['lang' => 'en'], []);
+check(
+    substr_count($navServices->body, 'class="block"') >= 4
+    && str_contains($navServices->body, 'Use QRZ')
+    && str_contains($navServices->body, 'Receive reply cards'),
+    'Optionale Dienste stehen in einzelnen gerahmten Blöcken'
+);
+$navPublic = $nav->handle('GET', '/install', ['lang' => 'en', 'step' => 'public'], []);
+check(
+    str_contains($navPublic->body, 'https://qsl.example.org')
+    && str_contains($navPublic->body, 'value="de" selected')
+    && str_contains($navPublic->body, 'name="auth_mode" value="wavelog" checked'),
+    'Zurück zur öffentlichen Adresse behält URL, Sprache und Anmeldemodus'
+);
+$nav->handle('GET', '/install', ['lang' => 'en', 'step' => 'services'], []);
+$navFar = $nav->handle('GET', '/install', ['lang' => 'en', 'step' => 'finish'], []);
+check(str_contains($navFar->body, '<h2>Optional services</h2>') && !str_contains($navFar->body, '<h2>Write configuration</h2>'), 'Ein noch nicht erreichter Schritt bleibt gesperrt');
+
+$_SESSION = [];
+$deRoot = tempDir();
+$deConfig = $deRoot . '/config.toml';
+$deData = $deRoot . '/data';
+mkdir($deData, 0775, true);
+$de = new Installer($deConfig, $deData, $installHttp);
+$de->handle('GET', '/install', ['lang' => 'de'], []);
+$de->handle('POST', '/install', ['lang' => 'de'], []);
+$de->handle('POST', '/install', ['lang' => 'de'], []);
+$de->handle('POST', '/install', ['lang' => 'de'], ['same_server' => 'no']);
+$de->handle('POST', '/install', ['lang' => 'de'], ['wavelog_url' => 'https://log.example.org', 'wavelog_token' => 'wl2_test']);
+$de->handle('POST', '/install', ['lang' => 'de'], ['users_from' => 'local']);
+$de->handle('POST', '/install', ['lang' => 'de'], ['public_base_url' => 'https://qsl.example.org', 'language' => 'de', 'auth_mode' => 'local']);
+$de->handle('POST', '/install', ['lang' => 'de'], ['qrz_ask' => 'no', 'ham_ask' => 'no', 'smtp_ask' => 'no', 'inbox_ask' => 'no']);
+$deAdmin = $de->handle('GET', '/install', ['lang' => 'de'], []);
+check(
+    str_contains($deAdmin->body, 'Startpasswort wird nicht abgefragt')
+    && !str_contains($deAdmin->body, 'name="current_password"')
+    && str_contains($deAdmin->body, 'Installationsschritte'),
+    'Deutscher Installer fragt das Startpasswort nicht ab und zeigt die Schrittnavigation'
+);
+$de->handle('POST', '/install', ['lang' => 'de'], [
+    'new_username' => 'chef',
+    'new_password' => 'neues-passwort',
+    'new_password2' => 'neues-passwort',
+]);
+$deDone = $de->handle('POST', '/install', ['lang' => 'de'], []);
+check(
+    str_contains($deDone->body, 'etwa alle 15 Minuten')
+    && str_contains($deDone->body, 'Wenn der Mailempfang an ist')
+    && str_contains($deDone->body, 'denselben Benutzer')
+    && str_contains($deDone->body, (realpath(QSLMAIL_ROOT) ?: QSLMAIL_ROOT) . '/bin/adressen.php')
+    && str_contains($deDone->body, (realpath(QSLMAIL_ROOT) ?: QSLMAIL_ROOT) . '/bin/posteingang.php')
+    && str_contains($deDone->body, 'Bitte mit dem Administratornamen chef und dem neuen Passwort anmelden.'),
+    'Deutsche Abschlussseite zeigt die Cron-Vorlage mit den konkreten Pfaden'
+);
+
+$cookieFrom = static function (array $setCookies, string $name): string {
+    foreach ($setCookies as $line) {
+        if (preg_match('/^' . preg_quote($name, '/') . '=([^;]*)/', $line, $match) === 1) {
+            return $match[1];
+        }
+    }
+    return '';
+};
+$withInstallEnv = static function (string $config, string $data, callable $run) {
+    $prevConfig = getenv('QSLMAIL_CONFIG');
+    $prevData = getenv('QSLMAIL_DATA');
+    putenv('QSLMAIL_CONFIG=' . $config);
+    putenv('QSLMAIL_DATA=' . $data);
+    try {
+        return $run();
+    } finally {
+        if ($prevConfig === false) {
+            putenv('QSLMAIL_CONFIG');
+        } else {
+            putenv('QSLMAIL_CONFIG=' . $prevConfig);
+        }
+        if ($prevData === false) {
+            putenv('QSLMAIL_DATA');
+        } else {
+            putenv('QSLMAIL_DATA=' . $prevData);
+        }
+    }
+};
+$tryInstallLogin = static function (string $config, string $data, string $username, string $password) use ($cookieFrom, $withInstallEnv): array {
+    return $withInstallEnv($config, $data, static function () use ($config, $data, $username, $password, $cookieFrom): array {
+        $loaded = Config::load();
+        $app = new Application($loaded, store: new Store($data));
+        $page = $app->handle('GET', '/anmelden', ['lang' => 'en'], [], [], 'en', []);
+        $csrf = $cookieFrom($page->cookies, Auth::LOGIN_CSRF_COOKIE);
+        $login = $app->handle('POST', '/anmelden', [], [
+            'csrf_token' => $csrf,
+            'username' => $username,
+            'password' => $password,
+            'weiter' => '/',
+        ], [], 'en', [Auth::LOGIN_CSRF_COOKIE => $csrf]);
+        return [
+            'mode' => $loaded->authMode,
+            'status' => $login->status,
+            'location' => (string) ($login->headers['Location'] ?? ''),
+            'session' => $cookieFrom($login->cookies, Auth::SESSION_COOKIE) !== '',
+            'wrong_local' => str_contains($login->body, 'Username or password is wrong.'),
+            'wrong_wavelog' => str_contains($login->body, 'Username or password is wrong.'),
+            'form_username' => str_contains($page->body, 'Username') && str_contains($page->body, 'after sign-in'),
+        ];
+    });
+};
+
+$renamedLogin = $tryInstallLogin($installConfig, $installData, 'chef', 'neues-passwort');
+$renamedAdmin = $tryInstallLogin($installConfig, $installData, 'admin', 'neues-passwort');
+check(
+    $renamedLogin['mode'] === 'local'
+    && $renamedLogin['status'] === 303
+    && $renamedLogin['session']
+    && $renamedAdmin['status'] === 200
+    && $renamedAdmin['wrong_local'],
+    'Nach der Installation meldet der umbenannte Administrator mit dem neuen Passwort an, der alte Name admin nicht'
+);
+
+$_SESSION = [];
+$loginRoot = tempDir();
+$loginConfig = $loginRoot . '/config.toml';
+$loginData = $loginRoot . '/data';
+mkdir($loginData, 0775, true);
+$loginInstaller = new Installer($loginConfig, $loginData, $installHttp);
+$loginInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+$loginInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+$loginInstaller->handle('POST', '/install', ['lang' => 'en'], ['same_server' => 'no']);
+$loginInstaller->handle('POST', '/install', ['lang' => 'en'], ['wavelog_url' => 'https://log.example.org', 'wavelog_token' => 'wl2_test']);
+$loginInstaller->handle('POST', '/install', ['lang' => 'en'], ['users_from' => 'local']);
+$loginInstaller->handle('POST', '/install', ['lang' => 'en'], ['public_base_url' => 'https://qsl.example.org', 'language' => 'en', 'auth_mode' => 'local']);
+$loginInstaller->handle('POST', '/install', ['lang' => 'en'], ['qrz_ask' => 'no', 'ham_ask' => 'no', 'smtp_ask' => 'no', 'inbox_ask' => 'no']);
+$loginAdminForm = $loginInstaller->handle('GET', '/install', ['lang' => 'en'], []);
+$loginInstaller->handle('POST', '/install', ['lang' => 'en'], [
+    'new_username' => 'admin',
+    'new_password' => 'neues-passwort',
+    'new_password2' => 'neues-passwort',
+]);
+$loginDone = $loginInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+$loginStore = new Store($loginData);
+$keptAdmin = $loginStore->getUserByUsername('admin');
+$keptLogin = $tryInstallLogin($loginConfig, $loginData, 'admin', 'neues-passwort');
+$keptStart = $tryInstallLogin($loginConfig, $loginData, 'admin', 'admin');
+check(
+    str_contains($loginAdminForm->body, 'sign in afterwards with this administrator name')
+    && str_contains($loginDone->body, 'Sign in with the administrator name admin and the new password.')
+    && $keptAdmin !== null
+    && password_verify('neues-passwort', (string) $keptAdmin['password_hash'])
+    && !password_verify('admin', (string) $keptAdmin['password_hash'])
+    && $keptAdmin['must_change_password'] === false
+    && $keptLogin['mode'] === 'local'
+    && $keptLogin['status'] === 303
+    && $keptLogin['session']
+    && $keptStart['wrong_local'],
+    'Bleibt der Name admin, ist das neue Passwort gespeichert und die lokale Anmeldung gelingt'
+);
+
+$_SESSION = [];
+$wlLoginRoot = tempDir();
+$wlLoginConfig = $wlLoginRoot . '/config.toml';
+$wlLoginData = $wlLoginRoot . '/data';
+mkdir($wlLoginData, 0775, true);
+$wlLoginInstaller = new Installer($wlLoginConfig, $wlLoginData, $installHttp);
+$wlLoginInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+$wlLoginInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+$wlLoginInstaller->handle('POST', '/install', ['lang' => 'en'], ['same_server' => 'no']);
+$wlLoginInstaller->handle('POST', '/install', ['lang' => 'en'], ['wavelog_url' => 'https://log.example.org', 'wavelog_token' => 'wl2_test']);
+$wlLoginInstaller->handle('POST', '/install', ['lang' => 'en'], ['users_from' => 'local']);
+$wlLoginInstaller->handle('POST', '/install', ['lang' => 'en'], ['public_base_url' => 'https://qsl.example.org', 'language' => 'en', 'auth_mode' => 'wavelog']);
+$wlLoginInstaller->handle('POST', '/install', ['lang' => 'en'], ['qrz_ask' => 'no', 'ham_ask' => 'no', 'smtp_ask' => 'no', 'inbox_ask' => 'no']);
+$wlAdminForm = $wlLoginInstaller->handle('GET', '/install', ['lang' => 'en'], []);
+$wlLoginInstaller->handle('POST', '/install', ['lang' => 'en'], [
+    'new_username' => 'admin',
+    'new_password' => 'neues-passwort',
+    'new_password2' => 'neues-passwort',
+]);
+$wlDone = $wlLoginInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+$wlStore = new Store($wlLoginData);
+$wlAdmin = $wlStore->getUserByUsername('admin');
+$wlAttempt = $tryInstallLogin($wlLoginConfig, $wlLoginData, 'admin', 'neues-passwort');
+check(
+    str_contains($wlAdminForm->body, 'administrator signs in with this local name and password')
+    && str_contains($wlDone->body, 'administrator signs in with the local name admin')
+    && $wlAdmin !== null
+    && password_verify('neues-passwort', (string) $wlAdmin['password_hash'])
+    && $wlAttempt['mode'] === 'wavelog'
+    && $wlAttempt['form_username']
+    && $wlAttempt['status'] === 303
+    && $wlAttempt['session']
+    && !$wlAttempt['wrong_wavelog'],
+    'Im Modus Wavelog ist das neue lokale Passwort gespeichert und die Anmeldung als admin gelingt damit'
 );

@@ -32,6 +32,11 @@ final class FakeWavelog implements WavelogApi
     public ?int $stationFailure = null;
     public int $stationCalls = 0;
     public int $searchCalls = 0;
+    /** @var array<string, array{password:string,user_id:int,callsign:string}> lowercase Wavelog username */
+    public array $logins = [];
+    public int $loginCalls = 0;
+    /** 0 = unreachable; other values throw like an HTTP failure. Null = check the password map. */
+    public ?int $loginFailure = null;
 
     public function __construct(?array $stations = null, array $qsos = [], bool $supported = true, array $confirmations = [], array $callsignLookups = [])
     {
@@ -180,6 +185,23 @@ final class FakeWavelog implements WavelogApi
             throw new WavelogError('Invalid or revoked API token', 401, 'invalid_token');
         }
         return $info;
+    }
+
+    public function verifyLogin(string $username, string $password, ?float $timeout = null): ?array
+    {
+        $this->loginCalls++;
+        if ($this->loginFailure !== null) {
+            throw new WavelogError($this->loginFailure === 0 ? 'Wavelog nicht erreichbar' : 'Wavelog-Fehler', $this->loginFailure ?: null);
+        }
+        $row = $this->logins[strtolower($username)] ?? null;
+        if ($row === null || !hash_equals($row['password'], $password)) {
+            return null;
+        }
+        return [
+            'user_id' => $row['user_id'],
+            'callsign' => strtoupper($row['callsign']),
+            'username' => $username,
+        ];
     }
 
     public function patchQso(int $qsoId, array $fields): array

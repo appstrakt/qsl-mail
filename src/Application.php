@@ -84,7 +84,8 @@ final class Application
             $directory = $config->authMode === Auth::MODE_WAVELOG && $this->appWavelog !== null
                 ? new WavelogUserDirectory($this->store, $this->appWavelog, $this->appTokenConfigured)
                 : null;
-            $this->auth = new Auth($this->store, $config->authMode, null, $directory, $config->minPasswordLength);
+            $localAlso = $directory instanceof WavelogUserDirectory ? new LocalUserDirectory($this->store) : null;
+            $this->auth = new Auth($this->store, $config->authMode, null, $directory, $config->minPasswordLength, $localAlso);
         }
         if ($this->mailer === null) {
             $this->mailer = new SmtpMailer($config);
@@ -2609,7 +2610,9 @@ final class Application
         if ($existing !== null) {
             return $existing;
         }
-        $claimsLegacy = !$this->store->legacyAccountClaimed($user->source) && match ($user->source) {
+        $legacyTaken = $this->store->legacyAccountClaimed(LocalUserDirectory::SOURCE)
+            || $this->store->legacyAccountClaimed(WavelogUserDirectory::SOURCE);
+        $claimsLegacy = !$legacyTaken && match ($user->source) {
             LocalUserDirectory::SOURCE => $user->ref === (string) $this->store->firstUserId(),
             WavelogUserDirectory::SOURCE => $user->isAdmin(),
             default => false,
@@ -2809,30 +2812,24 @@ final class Application
         if ($auth === null || $directory === null) {
             return $this->loginPage($query, I18n::t('msg.login_unavailable'), 503);
         }
-        $wavelogDirectory = $directory instanceof WavelogUserDirectory ? $directory : null;
-        $wrongCredentials = $wavelogDirectory !== null
+        $wrongCredentials = $auth->mode === Auth::MODE_WAVELOG
             ? I18n::t('msg.bad_wavelog_login')
             : I18n::t('msg.bad_login');
-        // Password and token logins are throttled separately, so a locked-out password can be reset with the token.
-        $throttleKey = $wavelogDirectory !== null && WavelogUserDirectory::looksLikeToken($password) ? 'token:' . $logName : $logName;
+        $throttleKey = $logName;
         if ($auth->isThrottled($throttleKey)) {
             $auth->log('login_throttled', $logName);
             return $this->loginPage($query, I18n::t('msg.throttled'), 429, $username);
         }
-        $user = $username === '' ? null : $directory->authenticate($username, $password);
+        $user = $username === '' ? null : $auth->authenticate($username, $password);
         if ($user === null) {
             $auth->recordFailure($throttleKey);
-            $auth->log('login_failed', $logName, $username === '' ? '' : $directory->lastFailure());
+            $auth->log('login_failed', $logName, $username === '' ? '' : $auth->lastFailure());
             return $this->loginPage($query, $wrongCredentials, 200, $username);
         }
         $auth->clearFailures($throttleKey);
-        $accountId = $this->accountIdFor($user);
-        $verified = $wavelogDirectory?->takeVerifiedToken();
-        if ($verified !== null) {
-            $this->storeAccountToken($accountId, $verified['token'], $verified['owner'], $verified['user_id']);
-        }
+        $this->accountIdFor($user);
         [$cookieValue, $this->session] = $auth->startSession($user);
-        $auth->log('login', $user->username, $verified !== null ? 'mit Wavelog-Token' : '');
+        $auth->log('login', $user->username);
         $target = $user->mustChangePassword ? '/konto' : self::safeReturnPath((string) ($post['weiter'] ?? ''));
         return Response::redirect($this->basePath . $target)
             ->withCookie(Auth::cookieHeader(Auth::SESSION_COOKIE, $cookieValue, $this->cookiePath(), Auth::SESSION_LIFETIME))
@@ -2859,8 +2856,7 @@ final class Application
     {
         $user = $this->session?->user;
         $wavelogUser = $user?->source === WavelogUserDirectory::SOURCE;
-        $managesPassword = ($this->auth?->localDirectory() !== null && $user?->source === LocalUserDirectory::SOURCE)
-            || ($this->auth?->wavelogDirectory() !== null && $wavelogUser);
+        $managesPassword = $this->auth?->localDirectory() !== null && $user?->source === LocalUserDirectory::SOURCE;
         $account = $this->account;
         $tokenState = match (true) {
             $account === null => 'none',
@@ -2970,21 +2966,16 @@ final class Application
         $auth = $this->auth;
         $user = $session?->user;
         $local = $auth?->localDirectory() !== null && $user?->source === LocalUserDirectory::SOURCE;
-        $wavelog = $auth?->wavelogDirectory() !== null && $user?->source === WavelogUserDirectory::SOURCE;
-        if ($auth === null || $session === null || $user === null || (!$local && !$wavelog)) {
+        if ($auth === null || $session === null || $user === null || !$local) {
             return $back('fehler', 'nicht-verfuegbar');
         }
         $current = (string) ($post['current_password'] ?? '');
         $new = (string) ($post['new_password'] ?? '');
-        // After a token login (first login or forgotten password) the token was the proof; there is no current password.
-        $tokenProven = $wavelog && $user->mustChangePassword;
-        $currentHash = $local ? ($this->store->getUserById((int) $user->ref)['password_hash'] ?? null) : $this->store->wavelogPasswordHash((int) $user->ref);
-        if (!$tokenProven) {
-            $valid = is_string($currentHash) && strlen($current) <= LocalUserDirectory::MAX_PASSWORD_LENGTH && password_verify($current, $currentHash);
-            if (!$valid) {
-                $auth->log('password_change_failed', $user->username);
-                return $back('fehler', 'aktuelles-passwort');
-            }
+        $currentHash = $this->store->getUserById((int) $user->ref)['password_hash'] ?? null;
+        $valid = is_string($currentHash) && strlen($current) <= LocalUserDirectory::MAX_PASSWORD_LENGTH && password_verify($current, $currentHash);
+        if (!$valid) {
+            $auth->log('password_change_failed', $user->username);
+            return $back('fehler', 'aktuelles-passwort');
         }
         if (LocalUserDirectory::passwordProblem($new, $this->minPasswordLength()) !== null) {
             return $back('fehler', 'passwortregel');
@@ -2992,18 +2983,13 @@ final class Application
         if (!hash_equals($new, (string) ($post['new_password_repeat'] ?? ''))) {
             return $back('fehler', 'wiederholung');
         }
-        if (!$tokenProven && hash_equals($current, $new)) {
+        if (hash_equals($current, $new)) {
             return $back('fehler', 'gleich');
         }
-        $hash = LocalUserDirectory::hashPassword($new);
-        if ($local) {
-            $this->store->updateUserPassword((int) $user->ref, $hash, false);
-        } else {
-            $this->store->setWavelogPassword((int) $user->ref, $hash);
-        }
+        $this->store->updateUserPassword((int) $user->ref, LocalUserDirectory::hashPassword($new), false);
         $auth->endSessionsOf($user, $session);
-        $auth->log($tokenProven ? 'password_set' : 'password_changed', $user->username);
-        return $back('hinweis', $tokenProven ? 'passwort-festgelegt' : 'passwort-geaendert');
+        $auth->log('password_changed', $user->username);
+        return $back('hinweis', 'passwort-geaendert');
     }
 
     /**
@@ -3207,7 +3193,7 @@ final class Application
         $back = fn(string $param, string $code): Response => Response::redirect($this->basePath . '/benutzer?' . $param . '=' . $code);
         $auth = $this->auth;
         $me = $this->session?->user;
-        if ($auth === null || $me === null || $auth->localDirectory() === null) {
+        if ($auth === null || $me === null || $auth->mode !== Auth::MODE_LOCAL || $auth->localDirectory() === null) {
             return $back('fehler', 'nicht-verfuegbar');
         }
         $password = (string) ($post['password'] ?? '');

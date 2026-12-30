@@ -54,11 +54,11 @@ if (!empty($weiter) && $weiter !== '/') {
         <form class="auth-form" method="post" action="<?= $h($basePath) ?>/anmelden">
           <input type="hidden" name="csrf_token" value="<?= $h($login_csrf ?? '') ?>">
           <input type="hidden" name="weiter" value="<?= $h($weiter ?? '/') ?>">
-          <label><?= $h($wavelogLogin ? $tr('login.callsign') : $tr('login.username')) ?>
-            <input type="text" name="username" class="text-input username" value="<?= $h($username ?? '') ?>" autocomplete="username" autocapitalize="<?= $wavelogLogin ? 'characters' : 'none' ?>" spellcheck="false" maxlength="64" required autofocus>
+          <label><?= $h($tr('login.username')) ?>
+            <input type="text" name="username" class="text-input username" value="<?= $h($username ?? '') ?>" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required autofocus>
           </label>
-          <label><?= $h($wavelogLogin ? $tr('login.secret') : $tr('login.password')) ?><?php if ($wavelogLogin): ?> <?= qsl_help_tip('login_secret') ?><?php endif; ?>
-            <input type="password" name="password" class="text-input" autocomplete="current-password" maxlength="1024"<?= $wavelogLogin ? ' placeholder="' . $h($tr('login.secret_placeholder')) . '"' : '' ?> required>
+          <label><?= $h($tr('login.password')) ?>
+            <input type="password" name="password" class="text-input" autocomplete="current-password" maxlength="1024" required>
           </label>
           <div class="row actions">
             <button type="submit"><?= $h($tr('login.submit')) ?></button>

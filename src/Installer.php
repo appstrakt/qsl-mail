@@ -62,14 +62,42 @@ final class Installer
         $_SESSION['install_lang'] = $lang;
         $this->ensureAdmin();
         $step = isset($_SESSION['install_step']) && is_string($_SESSION['install_step']) ? $_SESSION['install_step'] : 'welcome';
+        if (!in_array($step, self::STEPS, true)) {
+            $step = 'welcome';
+        }
         $error = '';
         if (strtoupper($method) === 'POST') {
             $result = $this->advance($step, $post, $lang);
             $step = $result['step'];
             $error = $result['error'];
-            $_SESSION['install_step'] = $step;
+            $this->rememberStep($step);
+        } elseif (isset($query['step']) && is_string($query['step']) && $this->canVisit($query['step'])) {
+            $step = $query['step'];
+            $this->rememberStep($step);
         }
         return Response::html($this->render($lang, $step, $error, $base));
+    }
+
+    private function rememberStep(string $step): void
+    {
+        $_SESSION['install_step'] = $step;
+        $index = array_search($step, self::STEPS, true);
+        if ($index === false) {
+            return;
+        }
+        $reached = (int) ($_SESSION['install_reached'] ?? 0);
+        if ($index > $reached) {
+            $_SESSION['install_reached'] = $index;
+        }
+    }
+
+    private function canVisit(string $step): bool
+    {
+        $index = array_search($step, self::STEPS, true);
+        if ($index === false) {
+            return false;
+        }
+        return $index <= (int) ($_SESSION['install_reached'] ?? 0);
     }
 
     private function ensureAdmin(): void
@@ -87,7 +115,12 @@ final class Installer
     private function advance(string $step, array $post, string $lang): array
     {
         $draft = is_array($_SESSION['install_draft'] ?? null) ? $_SESSION['install_draft'] : [];
-        if (($post['back'] ?? '') === '1') {
+        $goto = isset($post['goto']) && is_string($post['goto']) ? $post['goto'] : '';
+        if (($post['back'] ?? '') === '1' || $goto !== '') {
+            $this->persistDraft($step, $post);
+            if ($goto !== '') {
+                return $this->canVisit($goto) ? ['step' => $goto, 'error' => ''] : ['step' => $step, 'error' => ''];
+            }
             $index = array_search($step, self::STEPS, true);
             return ['step' => self::STEPS[max(0, (int) $index - 1)], 'error' => ''];
         }
@@ -200,7 +233,8 @@ final class Installer
             }
             $draft['new_username'] = trim((string) ($post['new_username'] ?? ''));
             $_SESSION['install_draft'] = $draft;
-            $problem = $this->changeAdmin($post, $lang);
+            $problem = $this->changeAdmin($post, $lang, $draft);
+            $_SESSION['install_draft'] = $draft;
             return $problem === null ? ['step' => 'finish', 'error' => ''] : ['step' => 'admin', 'error' => $problem];
         }
         if ($step === 'finish') {
@@ -376,17 +410,19 @@ final class Installer
         return null;
     }
 
-    /** @param array<string,mixed> $post */
-    private function changeAdmin(array $post, string $lang): ?string
+    /**
+     * @param array<string,mixed> $post
+     * @param array<string,string> $draft
+     */
+    private function changeAdmin(array $post, string $lang, array &$draft): ?string
     {
-        $current = (string) ($post['current_password'] ?? '');
         $username = trim((string) ($post['new_username'] ?? ''));
         $password = (string) ($post['new_password'] ?? '');
         $repeat = (string) ($post['new_password2'] ?? '');
         $store = new Store($this->dataDir);
-        $admin = $store->getUserByUsername('admin') ?? ($store->listUsers()[0] ?? null);
-        if ($admin === null || !password_verify($current, (string) $admin['password_hash'])) {
-            return InstallI18n::t($lang, 'current_bad');
+        $admin = $this->currentAdmin($store, $draft);
+        if ($admin === null) {
+            return InstallI18n::t($lang, 'user_bad');
         }
         if (LocalUserDirectory::usernameProblem($username) !== null) {
             return InstallI18n::t($lang, 'user_bad');
@@ -408,7 +444,80 @@ final class Installer
             $store->renameUser((int) $admin['id'], $username);
         }
         $store->updateUserPassword((int) $admin['id'], LocalUserDirectory::hashPassword($password), false);
+        $draft['admin_user_id'] = (string) $admin['id'];
+        $draft['new_username'] = $username;
         return null;
+    }
+
+    /** @param array<string,string> $draft */
+    private function currentAdmin(Store $store, array $draft): ?array
+    {
+        $id = (int) ($draft['admin_user_id'] ?? 0);
+        if ($id > 0) {
+            $row = $store->getUserById($id);
+            if ($row !== null) {
+                return $row;
+            }
+        }
+        $named = trim((string) ($draft['new_username'] ?? ''));
+        if ($named !== '') {
+            $row = $store->getUserByUsername($named);
+            if ($row !== null) {
+                return $row;
+            }
+        }
+        return $store->getUserByUsername('admin') ?? ($store->listUsers()[0] ?? null);
+    }
+
+    /** @param array<string,mixed> $post */
+    private function persistDraft(string $step, array $post): void
+    {
+        $draft = is_array($_SESSION['install_draft'] ?? null) ? $_SESSION['install_draft'] : [];
+        if ($step === 'same') {
+            if (isset($post['same_server'])) {
+                $draft['same_server'] = ($post['same_server'] ?? '') === 'yes' ? 'yes' : 'no';
+            }
+            if (array_key_exists('wavelog_path', $post)) {
+                $draft['wavelog_path'] = trim((string) $post['wavelog_path']);
+            }
+        } elseif ($step === 'wavelog') {
+            if (array_key_exists('wavelog_url', $post)) {
+                $draft['wavelog_url'] = rtrim(trim((string) $post['wavelog_url']), '/');
+            }
+            if (array_key_exists('wavelog_token', $post)) {
+                $draft['wavelog_token'] = trim((string) $post['wavelog_token']);
+            }
+        } elseif ($step === 'users') {
+            $choice = (string) ($post['users_from'] ?? '');
+            if ($choice === 'wavelog' || $choice === 'local') {
+                $draft['users_from'] = $choice;
+            }
+        } elseif ($step === 'public') {
+            if (array_key_exists('public_base_url', $post)) {
+                $draft['public_base_url'] = rtrim(trim((string) $post['public_base_url']), '/');
+            }
+            if (array_key_exists('language', $post)) {
+                $draft['language'] = InstallI18n::normalize((string) $post['language']);
+            }
+            if (isset($post['auth_mode'])) {
+                $draft['auth_mode'] = ($post['auth_mode'] ?? '') === Auth::MODE_WAVELOG ? Auth::MODE_WAVELOG : Auth::MODE_LOCAL;
+            }
+        } elseif ($step === 'services') {
+            $posted = false;
+            foreach (['qrz_ask', 'ham_ask', 'smtp_ask', 'inbox_ask', 'qrz_username', 'qrz_password', 'hamqth_username', 'hamqth_password', 'smtp_host', 'smtp_port', 'smtp_username', 'smtp_password', 'smtp_from', 'inbox_reply', 'inbox_host', 'inbox_port', 'inbox_username', 'inbox_password'] as $key) {
+                if (array_key_exists($key, $post)) {
+                    $draft[$key] = trim((string) $post[$key]);
+                    $posted = true;
+                }
+            }
+            if ($posted) {
+                $draft['smtp_starttls'] = isset($post['smtp_starttls']) ? '1' : '0';
+                $draft['smtp_ssl'] = isset($post['smtp_ssl']) ? '1' : '0';
+            }
+        } elseif ($step === 'admin' && array_key_exists('new_username', $post)) {
+            $draft['new_username'] = trim((string) $post['new_username']);
+        }
+        $_SESSION['install_draft'] = $draft;
     }
 
     /** @param array<string,string> $draft */
@@ -487,11 +596,17 @@ final class Installer
             $html .= '<p class="error">' . $this->h($error) . '</p>';
         }
         if ($step === 'done' || $this->finished()) {
-            return $this->page($lang, $html . '<p>' . $this->h($t('done')) . '</p><p>' . $this->h($t('cron')) . '</p><p><a href="' . $this->h($base . '/') . '">QSL-Mail</a></p>');
+            $adminName = (string) (($draft['new_username'] ?? '') !== '' ? $draft['new_username'] : 'admin');
+            $signIn = (($draft['auth_mode'] ?? '') === Auth::MODE_WAVELOG)
+                ? $t('done_wavelog', $adminName)
+                : $t('done_local', $adminName);
+            return $this->page($lang, $html . '<section class="block"><p>' . $this->h($t('done')) . '</p><p>' . $this->h($signIn) . '</p><p><a href="' . $this->h($base . '/') . '">QSL-Mail</a></p></section>' . $this->cronHtml($lang));
         }
+        $html .= $this->stepNav($lang, $step, $base);
         $html .= '<form method="post">';
+        $html .= '<section class="block">';
         if ($step === 'welcome') {
-            $html .= '<p>' . $this->h($t('welcome')) . '</p>';
+            $html .= '<h2>' . $this->h($t('welcome_step')) . '</h2><p>' . $this->h($t('welcome')) . '</p>';
         } elseif ($step === 'requirements') {
             $html .= '<h2>' . $this->h($t('requirements')) . '</h2><p>' . $this->h($t('requirements_intro')) . '</p><ul>';
             foreach ($this->requirementRows($lang, $draft) as $row) {
@@ -499,9 +614,10 @@ final class Installer
             }
             $html .= '</ul>';
         } elseif ($step === 'same') {
+            $same = (string) ($draft['same_server'] ?? 'no');
             $html .= '<h2>' . $this->h($t('same')) . '</h2><p>' . $this->h($t('same_intro')) . '</p>';
-            $html .= '<p><label class="choice"><input type="radio" name="same_server" value="yes"> ' . $this->h($t('same_yes')) . '</label>';
-            $html .= '<label class="choice"><input type="radio" name="same_server" value="no" checked> ' . $this->h($t('same_no')) . '</label></p>';
+            $html .= '<p><label class="choice"><input type="radio" name="same_server" value="yes"' . ($same === 'yes' ? ' checked' : '') . '> ' . $this->h($t('same_yes')) . '</label>';
+            $html .= '<label class="choice"><input type="radio" name="same_server" value="no"' . ($same !== 'yes' ? ' checked' : '') . '> ' . $this->h($t('same_no')) . '</label></p>';
             $html .= '<p><label>' . $this->h($t('path')) . '<input name="wavelog_path" value="' . $this->h((string) ($draft['wavelog_path'] ?? '../Wavelog')) . '"></label></p>';
             $html .= '<p class="help">' . $this->h($t('path_help')) . '</p>';
         } elseif ($step === 'wavelog') {
@@ -545,12 +661,15 @@ final class Installer
             } elseif (($draft['smtp_imported'] ?? '') === '1') {
                 $html .= '<p class="help">' . $this->h($t('smtp_imported')) . '</p>';
             }
+            $html .= '</section><section class="block">';
             $html .= $this->ask('qrz_ask', $t('qrz_ask'), $t('qrz_help'), (string) ($draft['qrz_ask'] ?? 'no'));
             $html .= $this->field('qrz_username', 'QRZ ' . $t('username'), (string) ($draft['qrz_username'] ?? ''), '');
             $html .= $this->field('qrz_password', 'QRZ ' . $t('password'), (string) ($draft['qrz_password'] ?? ''), '', 'password');
+            $html .= '</section><section class="block">';
             $html .= $this->ask('ham_ask', $t('ham_ask'), $t('ham_help'), (string) ($draft['ham_ask'] ?? 'no'));
             $html .= $this->field('hamqth_username', 'HamQTH ' . $t('username'), (string) ($draft['hamqth_username'] ?? ''), '');
             $html .= $this->field('hamqth_password', 'HamQTH ' . $t('password'), (string) ($draft['hamqth_password'] ?? ''), '', 'password');
+            $html .= '</section><section class="block">';
             $html .= $this->ask('smtp_ask', $t('smtp_ask'), $t('smtp_help'), (string) ($draft['smtp_ask'] ?? 'no'));
             $html .= $this->field('smtp_host', 'SMTP ' . $t('host'), (string) ($draft['smtp_host'] ?? ''), '');
             $html .= $this->field('smtp_port', 'SMTP ' . $t('port'), (string) ($draft['smtp_port'] ?? '587'), '');
@@ -559,6 +678,7 @@ final class Installer
             $html .= $this->field('smtp_from', $t('from'), (string) ($draft['smtp_from'] ?? ''), '');
             $html .= '<p><label class="choice"><input type="checkbox" name="smtp_starttls" value="1"' . (($draft['smtp_starttls'] ?? '1') === '1' ? ' checked' : '') . '> ' . $this->h($t('starttls')) . '</label>';
             $html .= '<label class="choice"><input type="checkbox" name="smtp_ssl" value="1"' . (($draft['smtp_ssl'] ?? '') === '1' ? ' checked' : '') . '> ' . $this->h($t('ssl')) . '</label></p>';
+            $html .= '</section><section class="block">';
             $html .= $this->ask('inbox_ask', $t('inbox_ask'), $t('inbox_help'), (string) ($draft['inbox_ask'] ?? 'no'));
             $html .= $this->field('inbox_reply', $t('from'), (string) ($draft['inbox_reply'] ?? ''), '');
             $html .= $this->field('inbox_host', 'IMAP ' . $t('host'), (string) ($draft['inbox_host'] ?? ''), '');
@@ -575,9 +695,9 @@ final class Installer
                 }
                 $html .= '</ul>';
             }
-            $html .= $this->field('current_password', $t('current_password'), '', '', 'password');
             $html .= $this->field('new_username', $t('new_username'), (string) ($draft['new_username'] ?? 'admin'), '');
-            $html .= $this->field('new_password', $t('new_password'), '', $t('password_help', Config::DEFAULT_MIN_PASSWORD_LENGTH), 'password');
+            $passwordHelp = (($draft['auth_mode'] ?? '') === Auth::MODE_WAVELOG) ? 'password_help_wavelog' : 'password_help';
+            $html .= $this->field('new_password', $t('new_password'), '', $t($passwordHelp, Config::DEFAULT_MIN_PASSWORD_LENGTH), 'password');
             $html .= $this->field('new_password2', $t('new_password2'), '', '', 'password');
         } elseif ($step === 'finish') {
             $html .= '<h2>' . $this->h($t('finish')) . '</h2><p>' . $this->h($t('finish_intro')) . '</p><ul>';
@@ -586,6 +706,7 @@ final class Installer
             }
             $html .= '</ul><p class="help">' . $this->h($t('readonly')) . '</p>';
         }
+        $html .= '</section>';
         if ($step !== 'welcome') {
             $html .= '<p><button type="submit" name="back" value="1">' . $this->h($t('back')) . '</button> ';
         } else {
@@ -593,6 +714,60 @@ final class Installer
         }
         $html .= '<button type="submit">' . $this->h($step === 'finish' ? $t('finish') : $t('continue')) . '</button></p></form>';
         return $this->page($lang, $html);
+    }
+
+    private function stepNav(string $lang, string $step, string $base): string
+    {
+        $html = '<nav class="steps" aria-label="' . $this->h(InstallI18n::t($lang, 'steps')) . '">';
+        foreach (self::STEPS as $name) {
+            $label = $this->stepLabel($lang, $name);
+            $current = $name === $step;
+            if ($this->canVisit($name) && !$current) {
+                $href = $base . '/install?lang=' . rawurlencode($lang) . '&step=' . rawurlencode($name);
+                $html .= '<a class="step" href="' . $this->h($href) . '">' . $this->h($label) . '</a>';
+            } else {
+                $html .= '<span class="step' . ($current ? ' current' : '') . '">' . $this->h($label) . '</span>';
+            }
+        }
+        return $html . '</nav>';
+    }
+
+    private function stepLabel(string $lang, string $step): string
+    {
+        $key = match ($step) {
+            'welcome' => 'welcome_step',
+            'requirements' => 'requirements',
+            'same' => 'same',
+            'wavelog' => 'wavelog',
+            'users' => 'users',
+            'public' => 'public',
+            'services' => 'services',
+            'admin' => 'admin',
+            default => 'finish',
+        };
+        return InstallI18n::t($lang, $key);
+    }
+
+    private function cronHtml(string $lang): string
+    {
+        $root = realpath(QSLMAIL_ROOT) ?: QSLMAIL_ROOT;
+        $addr = 'php ' . $this->shellPath($root . '/bin/adressen.php');
+        $inbox = 'php ' . $this->shellPath($root . '/bin/posteingang.php');
+        $t = fn(string $key, mixed ...$args): string => InstallI18n::t($lang, $key, ...$args);
+        return '<section class="block"><h2>' . $this->h($t('cron')) . '</h2>'
+            . '<p>' . $this->h($t('cron_intro')) . '</p>'
+            . '<p>' . $this->h($t('cron_addr')) . '</p>'
+            . '<pre class="cron">*/15 * * * * ' . $this->h($addr) . '</pre>'
+            . '<p>' . $this->h($t('cron_inbox')) . '</p>'
+            . '<pre class="cron">*/10 * * * * ' . $this->h($inbox) . '</pre></section>';
+    }
+
+    private function shellPath(string $path): string
+    {
+        if (preg_match('/^[A-Za-z0-9_\\/.+-]+$/', $path) === 1) {
+            return $path;
+        }
+        return "'" . str_replace("'", "'\\''", $path) . "'";
     }
 
     /** @param array<string,string> $draft */
@@ -672,6 +847,12 @@ label.choice{display:inline-block;margin:0 1rem .4rem 0}
 .help{color:#444;font-size:.95rem} .error,.bad{color:#8a1f1f} .ok{color:#1d5c32} .warn{color:#7a5b00}
 button{padding:.4rem .8rem;margin-right:.4rem}
 ul{padding-left:1.2rem}
+.block{border:1px solid #c8c8c4;border-radius:8px;padding:1rem 1.1rem;margin:0 0 1rem;background:#fff}
+.block h2{margin-top:0}
+nav.steps{display:flex;flex-wrap:wrap;gap:.35rem;margin:0 0 1rem}
+nav.steps .step{display:inline-block;border:1px solid #c8c8c4;border-radius:4px;padding:.2rem .45rem;font-size:.85rem;background:#fff;color:inherit;text-decoration:none}
+nav.steps .step.current{border-color:#1b1b1b;font-weight:600}
+pre.cron{margin:.2rem 0 .8rem;padding:.7rem .8rem;border:1px solid #c8c8c4;border-radius:6px;background:#fff;overflow:auto;user-select:all;white-space:pre-wrap}
 </style></head><body>' . $body . '</body></html>';
     }
 

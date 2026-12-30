@@ -26,12 +26,33 @@ final class Auth
         ?callable $clock = null,
         private ?UserDirectory $directory = null,
         public int $minPasswordLength = Config::DEFAULT_MIN_PASSWORD_LENGTH,
+        private ?LocalUserDirectory $localAlso = null,
     ) {
         $this->minPasswordLength = Config::normalizeMinPasswordLength($minPasswordLength);
         $this->clock = $clock !== null ? \Closure::fromCallable($clock) : static fn(): int => time();
         if ($this->directory === null && $mode === self::MODE_LOCAL) {
             $this->directory = new LocalUserDirectory($store);
         }
+    }
+
+    /**
+     * Local administrator first, then the configured directory.
+     * In Wavelog mode the installer password stays a local login; other users are checked by Wavelog.
+     */
+    public function authenticate(string $username, string $secret): ?AuthUser
+    {
+        if ($this->localAlso !== null) {
+            $local = $this->localAlso->authenticate($username, $secret);
+            if ($local !== null) {
+                return $local;
+            }
+        }
+        return $this->directory?->authenticate($username, $secret);
+    }
+
+    public function lastFailure(): string
+    {
+        return $this->directory?->lastFailure() ?? '';
     }
 
     public function now(): int
@@ -47,7 +68,10 @@ final class Auth
 
     public function localDirectory(): ?LocalUserDirectory
     {
-        return $this->directory instanceof LocalUserDirectory ? $this->directory : null;
+        if ($this->directory instanceof LocalUserDirectory) {
+            return $this->directory;
+        }
+        return $this->localAlso;
     }
 
     public function wavelogDirectory(): ?WavelogUserDirectory
@@ -62,10 +86,17 @@ final class Auth
         }
         $idHash = self::hashToken($cookieValue);
         $row = $this->store->findSession($idHash, $this->now());
-        if ($row === null || $row['auth_source'] !== $this->directory->source()) {
+        if ($row === null) {
             return null;
         }
-        $user = $this->directory->refresh($row['user_ref']);
+        $refresher = match ($row['auth_source']) {
+            LocalUserDirectory::SOURCE => $this->localDirectory(),
+            default => $row['auth_source'] === $this->directory->source() ? $this->directory : null,
+        };
+        if ($refresher === null) {
+            return null;
+        }
+        $user = $refresher->refresh($row['user_ref']);
         if ($user === null) {
             $this->store->deleteSession($idHash);
             return null;

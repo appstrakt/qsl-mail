@@ -77,7 +77,7 @@ Choose the default language of the operator pages: English or German.
 Choose the later sign-in mode, separate from the users question:
 
 - **Local users:** sign in with a username and password stored in this app.
-- **Wavelog accounts:** sign in with the Wavelog callsign. On first sign-in, and after a forgotten password, the personal API v2 token is required. The owner of the token entered above becomes the QSL-Mail administrator.
+- **Wavelog accounts:** the administrator signs in with the local name and the password set below. Other users sign in with their Wavelog username and Wavelog password. The personal API v2 token can be entered after sign-in. The owner of the token entered above is also a QSL-Mail administrator.
 
 Both modes close the operator pages without a sign-in.
 
@@ -94,7 +94,9 @@ If a same-server read found SMTP, QRZ, or HamQTH values, they appear as editable
 
 ### Administrator
 
-The package starts with the administrator `admin` and the password `admin`. You may rename the account. Enter the current password, the new username, and a new password of at least 8 characters. The password must not stay `admin`. After installation this password is required to sign in when the mode is local users.
+The package starts with the administrator `admin`. You may rename the account. Enter the new username and a new password of at least 8 characters. The start password is not asked. The password must not stay `admin`. After installation this local password signs the administrator in, in both local and Wavelog mode.
+
+Use the steps at the top to go back and correct an earlier page. Values already entered stay filled in.
 
 If users were taken over from Wavelog, the list is shown again. Those Wavelog passwords were not copied. The start administrator password must still be changed.
 
@@ -102,7 +104,7 @@ If users were taken over from Wavelog, the list is shown again. Those Wavelog pa
 
 Review the summary and write the configuration. The installer writes `config.toml`, creates the data directory and `data/secret.key`, stores the changed administrator, writes `data/install.lock`, and locks itself.
 
-Open the application and sign in.
+Open the application and sign in. The administrator uses the name from the installer and the new password, in local mode and in Wavelog mode. Other users in Wavelog mode use their Wavelog username and Wavelog password. The API token can be entered under Account after sign-in.
 
 ## 4. After installation
 
@@ -120,7 +122,7 @@ A later update with an existing `config.toml` does not open the installer and le
 
 ## 5. Scheduled jobs
 
-Run these as the same user as the website, from the QSL-Mail folder.
+Schedule `php bin/adressen.php` about every 15 minutes, and `php bin/posteingang.php` if mail reception is on. Run them as the same user as the website. After installation the installer shows a copy-paste template with the paths of this installation. Replace `/path/to/qsl-mail` with that folder if you set the jobs up by hand.
 
 Look up missing e-mail addresses about every 15 minutes:
 

@@ -14,7 +14,7 @@ Der Anmeldemodus steht in der Konfiguration unter `[auth]` `mode`.
 
 - `off`: Die Betreiberseiten sind ohne Anmeldung erreichbar. Der Abruf läuft mit dem in der Konfiguration hinterlegten Wavelog-Token.
 - `local`: Eigene Benutzer melden sich mit Benutzername und Passwort an.
-- `wavelog`: Wavelog-Konten melden sich mit dem Rufzeichen an.
+- `wavelog`: Der lokale Administrator meldet sich mit dem Passwort aus dem Installer an. Andere Benutzer nehmen ihren Wavelog-Benutzernamen und ihr Wavelog-Passwort. Das Wavelog-Passwort wird bei Wavelog geprüft und nicht gespeichert.
 
 In den Modi `local` und `wavelog` sind die Betreiberseiten geschützt. Bestätigungslinks der Gegenstationen, das Kartenbild und hochgeladene Karten bleiben ohne Anmeldung erreichbar. Auch die Anfrageseite /request ist ohne Anmeldung erreichbar.
 
@@ -34,7 +34,7 @@ Das Passwort wird verdeckt abgefragt. Danach `mode = "local"` setzen.
 
 Dieser erste Administrator übernimmt die bisherigen Daten und kann ohne eigenen Token mit dem Konfigurationstoken weiterarbeiten, bis unter **Konto** ein eigener Token hinterlegt ist. Weitere Benutzer legt ein Administrator unter **Benutzer** an. Wird ein Benutzer dort gelöscht, verschwinden auch seine Karten, Designs, Vorlagen, Anfragen und Einstellungen endgültig.
 
-Im Modus `wavelog` ist Administrator das Wavelog-Konto, dem der in der Konfiguration eingetragene Token gehört. Alle anderen angemeldeten Wavelog-Konten sind Betreiber. Konten werden in Wavelog verwaltet. Die Seite **Benutzer** zeigt nur, wer sich angemeldet hat.
+Im Modus `wavelog` bleibt der im Installer angelegte lokale Administrator Administrator und meldet sich mit seinem lokalen Passwort an. Außerdem ist das Wavelog-Konto Administrator, dem der in der Konfiguration eingetragene Token gehört. Alle anderen angemeldeten Wavelog-Konten sind Betreiber. Konten werden in Wavelog verwaltet. Die Seite **Benutzer** zeigt nur, wer sich angemeldet hat.
 
 Ausgesperrt im Modus `local`: `php bin/benutzer.php passwort-setzen <name>` setzt ein neues Passwort und beendet die Sitzungen dieses Benutzers.
 
@@ -48,7 +48,7 @@ Ohne die Rechte `station:read`, `qso:read` und `qso:write` wird der Token nicht 
 
 Im Modus `wavelog` muss der Token zum angemeldeten Wavelog-Konto gehören. Ohne Token zeigt qsl-mail dem Konto keine QSOs. Mit **Verbindung prüfen** lässt sich ein hinterlegter Token testen.
 
-Im Modus `wavelog` dient der persönliche Token bei der ersten Anmeldung, bei vergessenem Passwort oder bei einer Sperre statt des Passworts. Danach legt man unter **Konto** ein eigenes Passwort fest.
+Im Modus `wavelog` ist der persönliche Token für die Anmeldung nicht nötig. Man trägt ihn nach der Anmeldung unter **Konto** ein.
 
 Unter **Konto** lässt sich außerdem für jede Stations-ID ein eigenes QTH eintragen. Vorrang hat das QTH aus dem Wavelog-Stationsprofil. Das eigene QTH gilt nur für diese Station und nur, wenn in Wavelog keines steht oder **QTH aus Wavelog ersetzen** angehakt ist. Es erscheint auf der Standardkarte der Station, in der Fußzeile von Karten ohne eigenes Layout, im Designerfeld „Eigenes QTH“ und im Platzhalter `{{station_ort}}`. Freie Texte im Designer und bereits verschickte Karten bleiben unverändert. Erlaubt sind bis zu 80 Zeichen, ein leeres Feld stellt das QTH aus Wavelog wieder her.
 

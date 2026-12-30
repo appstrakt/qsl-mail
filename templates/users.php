@@ -80,7 +80,7 @@ $eventLabel = static function (string $event) use ($tr): string {
                 <td class="nowrap"><?= $h($wlUser['first_login_utc']) ?></td>
                 <td class="nowrap"><?= $h($wlUser['last_login_utc']) ?></td>
                 <td class="nowrap"><?= $h($wlUser['login_count']) ?></td>
-                <td class="nowrap"><?= $h(!empty($wlUser['has_password']) && empty($wlUser['must_set_password']) ? $tr('users.password_set') : $tr('users.password_open')) ?></td>
+                <td class="nowrap"><?= $h($tr('users.password_wavelog')) ?></td>
               </tr>
 <?php endforeach; ?>
             </tbody>

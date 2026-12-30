@@ -73,6 +73,16 @@ interface WavelogApi
      * @throws WavelogError on any rejection or when Wavelog cannot be reached
      */
     public function tokenInfo(?string $token = null, ?float $timeout = null): array;
+
+    /**
+     * Checks a Wavelog username and password against the Wavelog login form.
+     * The password is sent to Wavelog for this check only and is not stored.
+     * Null means Wavelog rejected the credentials.
+     *
+     * @return array{user_id:int,callsign:string,username:string}|null
+     * @throws WavelogError when Wavelog cannot be reached or the signed-in account cannot be read
+     */
+    public function verifyLogin(string $username, string $password, ?float $timeout = null): ?array;
 }
 
 final class WavelogClient implements WavelogApi
@@ -613,5 +623,177 @@ final class WavelogClient implements WavelogApi
             return [(string) ($error['message'] ?? I18n::t('wavelog.api_error', (string) ($code ?? ''))), $code];
         }
         return [I18n::t('wavelog.http_status', $response->status), null];
+    }
+
+    public function verifyLogin(string $username, string $password, ?float $timeout = null): ?array
+    {
+        $seconds = $timeout ?? 8.0;
+        if ($seconds <= 0) {
+            $seconds = 1.0;
+        }
+        $jar = tempnam(sys_get_temp_dir(), 'qslwl');
+        if ($jar === false) {
+            throw new WavelogError(I18n::t('wavelog.unreachable'));
+        }
+        try {
+            $lastError = null;
+            foreach (['/index.php', ''] as $prefix) {
+                $loginUrl = $this->baseUrl . $prefix . '/user/login';
+                try {
+                    $page = $this->loginHop('GET', $loginUrl, null, $jar, $seconds);
+                } catch (\Throwable $exc) {
+                    $lastError = $exc;
+                    continue;
+                }
+                if ($page['status'] === 404) {
+                    continue;
+                }
+                if ($page['status'] < 200 || $page['status'] >= 400 || !str_contains($page['body'], 'user_password')) {
+                    $lastError = new WavelogError(I18n::t('wavelog.http_status', $page['status']), $page['status']);
+                    continue;
+                }
+                $fields = ['user_name' => $username, 'user_password' => $password] + $this->csrfFields($page['body']);
+                $posted = $this->loginHop('POST', $loginUrl, $fields, $jar, $seconds);
+                if ($this->loginRejected($posted)) {
+                    return null;
+                }
+                if (!$this->loginAccepted($posted)) {
+                    throw new WavelogError(I18n::t('auth.wavelog_identity'), $posted['status']);
+                }
+                $dashboard = $posted['location'] !== ''
+                    ? $this->sameHostUrl($loginUrl, $posted['location'])
+                    : $this->baseUrl . $prefix . '/dashboard';
+                if ($dashboard === null) {
+                    throw new WavelogError(I18n::t('wavelog.redirect', $posted['status']), $posted['status']);
+                }
+                $home = $this->loginHop('GET', $dashboard, null, $jar, $seconds);
+                if ($home['status'] >= 300 && $home['status'] < 400 && $home['location'] !== '') {
+                    $next = $this->sameHostUrl($dashboard, $home['location']);
+                    if ($next === null) {
+                        throw new WavelogError(I18n::t('wavelog.redirect', $home['status']), $home['status']);
+                    }
+                    $home = $this->loginHop('GET', $next, null, $jar, $seconds);
+                }
+                $identity = $this->identityFromDashboard($home['body'], $username);
+                if ($identity === null) {
+                    throw new WavelogError(I18n::t('auth.wavelog_identity'));
+                }
+                return $identity;
+            }
+            if ($lastError instanceof WavelogError) {
+                throw $lastError;
+            }
+            throw new WavelogError(I18n::t('wavelog.unreachable_detail', $lastError?->getMessage() ?? ''));
+        } finally {
+            @unlink($jar);
+        }
+    }
+
+    /** @return array{status:int,body:string,location:string} */
+    private function loginHop(string $method, string $url, ?array $fields, string $jar, float $timeout): array
+    {
+        $ch = curl_init($url);
+        if ($ch === false) {
+            throw new \RuntimeException(I18n::t('http.start_failed'));
+        }
+        curl_setopt_array($ch, [
+            CURLOPT_CUSTOMREQUEST => $method,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => false,
+            CURLOPT_TIMEOUT => $timeout,
+            CURLOPT_COOKIEJAR => $jar,
+            CURLOPT_COOKIEFILE => $jar,
+            CURLOPT_HTTPHEADER => ['Accept: text/html'],
+        ]);
+        if ($fields !== null) {
+            curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($fields));
+        }
+        $body = curl_exec($ch);
+        $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $location = (string) (curl_getinfo($ch, CURLINFO_REDIRECT_URL) ?: '');
+        $error = curl_error($ch);
+        if ($body === false) {
+            throw new \RuntimeException($error !== '' ? $error : I18n::t('http.request_failed'));
+        }
+        return ['status' => $status, 'body' => (string) $body, 'location' => $location];
+    }
+
+    /** @return array<string, string> */
+    private function csrfFields(string $html): array
+    {
+        $fields = [];
+        if (preg_match_all('/<input\b[^>]*>/i', $html, $inputs) !== false) {
+            foreach ($inputs[0] as $input) {
+                if (preg_match('/\bname="([^"]*csrf[^"]*)"/i', $input, $name) !== 1) {
+                    continue;
+                }
+                if (preg_match('/\bvalue="([^"]*)"/', $input, $value) === 1) {
+                    $fields[html_entity_decode($name[1], ENT_QUOTES)] = html_entity_decode($value[1], ENT_QUOTES);
+                }
+            }
+        }
+        return $fields;
+    }
+
+    /** @param array{status:int,body:string,location:string} $posted */
+    private function loginAccepted(array $posted): bool
+    {
+        if ($posted['status'] < 300 || $posted['status'] >= 400 || $posted['location'] === '') {
+            return false;
+        }
+        $path = (string) (parse_url($posted['location'], PHP_URL_PATH) ?? '');
+        return str_contains($path, '/dashboard');
+    }
+
+    /** @param array{status:int,body:string,location:string} $posted */
+    private function loginRejected(array $posted): bool
+    {
+        $path = (string) (parse_url($posted['location'], PHP_URL_PATH) ?? '');
+        if ($posted['status'] >= 300 && $posted['status'] < 400 && str_contains($path, '/user/login')) {
+            return true;
+        }
+        return $posted['status'] === 200 && str_contains($posted['body'], 'user_password');
+    }
+
+    private function sameHostUrl(string $from, string $location): ?string
+    {
+        if (!preg_match('#^https?://#i', $location)) {
+            $parts = parse_url($from);
+            if (!is_array($parts) || !isset($parts['scheme'], $parts['host'])) {
+                return null;
+            }
+            $origin = $parts['scheme'] . '://' . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '');
+            $location = str_starts_with($location, '/') ? $origin . $location : $origin . '/' . $location;
+        }
+        return CurlHttpClient::mayFollowRedirect($from, $location) || $this->sameLoginHost($from, $location) ? $location : null;
+    }
+
+    private function sameLoginHost(string $from, string $to): bool
+    {
+        $a = parse_url($from);
+        $b = parse_url($to);
+        return is_array($a) && is_array($b) && isset($a['host'], $b['host'], $a['scheme'], $b['scheme'])
+            && strcasecmp((string) $a['host'], (string) $b['host']) === 0
+            && in_array(strtolower((string) $b['scheme']), ['http', 'https'], true);
+    }
+
+    /** @return array{user_id:int,callsign:string,username:string}|null */
+    private function identityFromDashboard(string $html, string $username): ?array
+    {
+        if (preg_match('#/user/edit/(\d+)#', $html, $id) !== 1) {
+            return null;
+        }
+        $callsign = '';
+        if (preg_match('#class="callsign">\s*([A-Za-z0-9/._-]+)\s*<#', $html, $call) === 1) {
+            $callsign = strtoupper($call[1]);
+        }
+        if ($callsign === '') {
+            return null;
+        }
+        $name = $username;
+        if (preg_match("/var userName = '([^']*)'/", $html, $user) === 1 && $user[1] !== '') {
+            $name = html_entity_decode($user[1], ENT_QUOTES);
+        }
+        return ['user_id' => (int) $id[1], 'callsign' => $callsign, 'username' => $name];
     }
 }

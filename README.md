@@ -12,7 +12,9 @@ Das Beta-Paket 0.8 enthält `tests/` und `docs/`.
 
 Die englische Installationsanleitung steht in [`docs/installation-en.md`](docs/installation-en.md).
 
-Neue Installationen öffnen den Installer im Browser. Er prüft die Voraussetzungen, übernimmt auf demselben Server Werte aus Wavelog nur lesend, schreibt `config.toml` und sperrt sich danach. Ein eigener Schritt fragt, ob die Benutzer aus Wavelog übernommen oder lokale Benutzer angelegt werden. Bei der Übernahme wird die Benutzertabelle nur gelesen und die gefundenen Benutzer werden angezeigt. Der Anmeldemodus `local` oder `wavelog` bleibt eine getrennte Wahl. Ohne `config.toml` zeigt die App den Installer. Eine bestehende `config.toml` bleibt beim Update erhalten.
+Neue Installationen öffnen den Installer im Browser. Er prüft die Voraussetzungen, übernimmt auf demselben Server Werte aus Wavelog nur lesend, schreibt `config.toml` und sperrt sich danach. Ein eigener Schritt fragt, ob die Benutzer aus Wavelog übernommen oder lokale Benutzer angelegt werden. Bei der Übernahme wird die Benutzertabelle nur gelesen und die gefundenen Benutzer werden angezeigt. Der Anmeldemodus `local` oder `wavelog` bleibt eine getrennte Wahl. Ohne `config.toml` zeigt die App den Installer. Eine bestehende `config.toml` bleibt beim Update erhalten. Der Administrator bekommt ein neues Passwort mit mindestens 8 Zeichen; das Startpasswort wird dabei nicht abgefragt und darf nicht `admin` bleiben. Über die Schritte lässt sich eine frühere Seite korrigieren, eingegebene Werte bleiben stehen.
+
+Nach der Installation `php bin/adressen.php` etwa alle 15 Minuten einplanen, und `php bin/posteingang.php` wenn der Mailempfang an ist. Als denselben Benutzer ausführen, unter dem die Website läuft. Der Installer zeigt dafür eine Copy-Paste-Vorlage mit den Pfaden dieser Installation.
 
 ```bash
 cp config.example.toml config.toml
@@ -147,7 +149,7 @@ Für beide Modi gilt:
 - Eine Sitzung gilt 12 Stunden. Nach 5 Fehlversuchen für einen Namen (oder 50 insgesamt) innerhalb von 15 Minuten wird die Anmeldung vorübergehend gesperrt.
 - Das Anmeldeprotokoll unter **Benutzer** speichert Ereignis, Name, Grund und Zeit, keine IP-Adressen, Passwörter oder Token.
 - Das Sitzungs-Cookie ist `Secure`. Lokal mit dem PHP-Built-in-Server funktioniert die Anmeldung daher nur über `http://localhost`.
-- Beim Umschalten des Modus gelten bestehende Sitzungen des anderen Modus nicht mehr.
+- Beim Umschalten auf `local` gelten bestehende Wavelog-Sitzungen nicht mehr. Im Modus `wavelog` bleibt die Sitzung des lokalen Administrators gültig.
 
 ### Eigene Benutzer (`mode = "local"`)
 
@@ -168,17 +170,13 @@ Den Befehl als derselbe Systembenutzer ausführen, unter dem PHP für die Domain
 
 ### Wavelog-Konten (`mode = "wavelog"`)
 
-Jeder Benutzer der Wavelog-Instanz aus `wavelog_url` kann sich mit dem **Rufzeichen seines Wavelog-Kontos** anmelden. Es braucht weder MySQL-Zugang noch ein weiteres Secret; nur in `config.toml` unter `[auth]` `mode = "wavelog"` setzen.
+Im Modus `wavelog` meldet sich der lokale Administrator mit dem Namen und dem Passwort an, die der Installer gesetzt hat. Jeder andere Benutzer der Wavelog-Instanz aus `wavelog_url` meldet sich mit seinem **Wavelog-Benutzernamen und Wavelog-Passwort** an. qsl-mail prüft diese Angaben bei der Wavelog-Anmeldung und speichert das Wavelog-Passwort nicht. Es braucht keinen MySQL-Zugang; nur in `config.toml` unter `[auth]` `mode = "wavelog"` setzen.
 
-- **Erste Anmeldung:** Rufzeichen und persönlicher API-v2-Token (`wl2_…`, Scopes siehe [Wavelog-Token](#wavelog-token)). qsl-mail prüft den Token über `GET /api/v2/token`, speichert ihn verschlüsselt für dieses Konto und verlangt danach ein eigenes Passwort (mindestens `min_password_length` Zeichen).
-- **Danach:** Rufzeichen und Passwort. Wavelog wird dabei nicht gefragt; QSOs, Stationsprofile und Wavelog-Updates laufen mit dem gespeicherten Token.
-- **Passwort vergessen oder nach Fehlversuchen gesperrt:** wieder mit dem Token anmelden und unter **Konto** ein neues Passwort festlegen. Token- und Passwort-Anmeldungen werden getrennt gedrosselt, damit das auch während einer Passwort-Sperre geht. Das alte Passwort gilt danach nicht mehr.
-- **Token widerrufen:** Lehnt Wavelog den gespeicherten Token ab, ruft qsl-mail für dieses Konto nichts mehr ab und verlangt unter **Konto** einen neuen Token (oder eine neue Anmeldung mit dem neuen Token).
-- Wavelog liefert zum Token nur das Rufzeichen und die Benutzer-ID des Kontos, nicht den Benutzernamen. Angemeldet wird deshalb mit dem Rufzeichen; es muss zum Token passen (Groß- und Kleinschreibung egal).
-- Rollen: Wavelog gibt über die API nicht preis, wer Wavelog-Administrator ist. **Administrator** in qsl-mail ist deshalb das Wavelog-Konto, dem der in qsl-mail eingetragene `wavelog_token` gehört; alle anderen sind **Betreiber**. Dieses Konto übernimmt auch die bisherigen Daten. Solange qsl-mail den Besitzer von `wavelog_token` nicht ermitteln kann (Wavelog nicht erreichbar, Token ungültig) und die bisherigen Daten noch niemandem gehören, wird niemand zum ersten Mal eingelassen, damit sie nicht beim falschen Konto landen.
-- Club-Token: Wie in der Wavelog-API meldet ein Club-Token die Clubstation an (Rufzeichen der Clubstation), nicht das Mitglied. Ist die Mitgliedschaft in Wavelog beendet, lehnt Wavelog den Token ab und niemand wird eingelassen.
-- Ist Wavelog bei einer Token-Anmeldung nicht erreichbar, lehnt qsl-mail sie mit derselben Meldung ab wie bei falschen Angaben. Laufende Sitzungen bleiben bis zum Ablauf gültig.
-- **Benutzer** zeigt in diesem Modus, wer sich angemeldet hat und ob ein Passwort festgelegt ist. Anlegen, Rollen und Passwort-Reset gibt es hier nicht; Konten werden in Wavelog verwaltet. Lokale Benutzer aus `mode = "local"` bleiben in der Datenbank, gelten aber nicht.
+- **Nach der Anmeldung:** Den persönlichen API-v2-Token (`wl2_…`, Scopes siehe [Wavelog-Token](#wavelog-token)) trägt man unter **Konto** ein. Er ist keine Voraussetzung der Anmeldung. qsl-mail prüft ihn über `GET /api/v2/token` und speichert ihn verschlüsselt für dieses Konto.
+- **Token widerrufen:** Lehnt Wavelog den gespeicherten Token ab, ruft qsl-mail für dieses Konto nichts mehr ab und verlangt unter **Konto** einen neuen Token.
+- Rollen: Der lokale Administrator bleibt Administrator. Außerdem ist das Wavelog-Konto **Administrator**, dem der in qsl-mail eingetragene `wavelog_token` gehört; alle anderen Wavelog-Konten sind **Betreiber**. Der erste dieser Administratoren, der sich anmeldet, übernimmt die bisherigen Daten, sofern sie noch niemandem gehören.
+- Ist Wavelog bei der Anmeldung nicht erreichbar, lehnt qsl-mail sie mit derselben Meldung ab wie bei falschen Angaben. Laufende Sitzungen bleiben bis zum Ablauf gültig.
+- **Benutzer** zeigt in diesem Modus, wer sich angemeldet hat. Anlegen, Rollen und Passwort-Reset für Wavelog-Konten gibt es hier nicht; diese Konten werden in Wavelog verwaltet. Das Passwort des lokalen Administrators ändert er unter **Konto**.
 
 ## Getrennte Konten
 
@@ -201,7 +199,7 @@ Die Umstellung läuft beim ersten Aufruf nach dem Update automatisch und nur ein
 1. qsl-mail schreibt eine Sicherungskopie `data/qslmail.vor-benutzertrennung-<Datum>-<Zeit>.db`.
 2. Alle vorhandenen Versände, Protokolleinträge, Vorlagen, Kartenfelder, Callbook-Ergebnisse, Namen und Einstellungen bekommen das Konto „Bisheriger Betrieb“. Der Wavelog-Theme-Cache bleibt gemeinsam.
 3. Kartendesigns wandern von `data/designs/<station>.png` nach `data/designs/1/<station>.png`.
-4. Bei der nächsten Anmeldung übernimmt der erste lokale Benutzer (bzw. im Modus `wavelog` der Besitzer von `wavelog_token`) dieses Konto. Alle anderen Benutzer bekommen ein leeres Konto und hinterlegen unter **Konto** ihren eigenen Token.
+4. Bei der nächsten Anmeldung übernimmt der erste lokale Administrator (im Modus `wavelog` auch der Besitzer von `wavelog_token`, falls die Daten noch niemandem gehören) dieses Konto. Alle anderen Benutzer bekommen ein leeres Konto und hinterlegen unter **Konto** ihren eigenen Token.
 
 Vor dem Update `data/` sichern. Zurück auf die alte Version: Sicherungskopie wieder als `data/qslmail.db` einsetzen und die Designs aus `data/designs/1/` zurück nach `data/designs/` legen.
 
@@ -239,7 +237,7 @@ Die Flaggen liegen lokal unter `public/static/flags/`. Es gibt keine Abrufe bei 
 
 Die Übersicht zeigt nur Adressen aus dem Wavelog-QSO oder aus dem gespeicherten Ergebnis. Fehlt die Adresse, holt `php bin/adressen.php` sie bei QRZ und danach bei HamQTH und speichert sie je Konto. Solange die Adresse fehlt, steht auf der Übersicht „Adresse wird gesucht“ und das QSO lässt sich nicht zum Versand auswählen.
 
-Auf dem Server den Befehl etwa alle 15 Minuten starten, als geplante Aufgabe in Plesk oder in der crontab, zum Beispiel:
+`php bin/adressen.php` etwa alle 15 Minuten einplanen, als geplante Aufgabe in Plesk oder in der crontab. Als denselben Benutzer ausführen, unter dem die Website läuft. Zum Beispiel:
 
 ```bash
 */15 * * * * php /pfad/zu/qsl-mail/bin/adressen.php
@@ -256,7 +254,7 @@ Administratoren schalten den Empfang auf der Seite **E-Mail-Empfang** (`/postein
 1. Ein eigenes Postfach für Antworten anlegen, zum Beispiel `qsl-antwort@example.org`, und IMAP-Zugang dafür erlauben. Unterstützt wird die Anmeldung mit Benutzername und Passwort, kein OAuth.
 2. In `config.toml` den Abschnitt `[inbox]` ausfüllen (alle Schlüssel stehen in `config.example.toml`) und `enabled = true` setzen. Jeder Schlüssel geht auch als Umgebungsvariable `INBOX_<SCHLÜSSEL>`. Fehlende Zielordner legt qsl-mail selbst an. Verlangt der Server Ordner unterhalb von `INBOX`, wird daraus automatisch etwa `INBOX.QSL-Verarbeitet`, und ein `/` im Namen wird durch das Trennzeichen des Servers ersetzt. Vorhandene Ordner werden weiterverwendet. Lehnt der Server das Anlegen ab, nennt die Fehlermeldung den Ordner und die Antwort des Servers.
 3. `plus_addressing = true` nur setzen, wenn der Mailserver `name+kennung@example.org` zustellt. Sonst gehen Antworten verloren.
-4. `php bin/posteingang.php` einmal von Hand starten und danach als geplante Aufgabe einrichten, unter dem Benutzer der Website:
+4. Wenn der Mailempfang an ist, `php bin/posteingang.php` einmal von Hand starten und danach als geplante Aufgabe einrichten. Als denselben Benutzer ausführen, unter dem die Website läuft:
 
 ```bash
 */10 * * * * php /pfad/zu/qsl-mail/bin/posteingang.php
