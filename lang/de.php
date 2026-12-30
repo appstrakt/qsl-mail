@@ -62,6 +62,7 @@ return array (
     'nav.menu' => 'Menü, aktuelle Seite: ',
     'nav.aria' => 'Hauptnavigation',
     'nav.logout' => 'Abmelden',
+    'nav.signed_in' => 'Angemeldet als %s',
     'help.page' => 'Hilfe zu dieser Seite',
     'help.tip' => 'Hinweis',
     'help.handbook' => 'Handbuch mit allen Abläufen',

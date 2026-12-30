@@ -62,6 +62,7 @@ return array (
     'nav.menu' => 'Menu, current page: ',
     'nav.aria' => 'Main navigation',
     'nav.logout' => 'Sign out',
+    'nav.signed_in' => 'Signed in as %s',
     'help.page' => 'Help for this page',
     'help.tip' => 'Hint',
     'help.handbook' => 'Manual with all procedures',

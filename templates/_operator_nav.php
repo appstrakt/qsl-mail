@@ -71,7 +71,18 @@ $navCurrent = (string) ($navCurrent ?? '');
 $navCurrent = isset($navItems[$navCurrent]) ? $navCurrent : 'overview';
 $navQuery = (string) ($navStationQuery ?? '');
 $navLast = array_key_last($navItems);
+$navTheme = is_array($wavelogTheme ?? null) ? $wavelogTheme : [];
+$navIconUrl = $navUser !== null ? trim((string) ($navTheme['header_icon_url'] ?? '')) : '';
 ?>
+      <div class="header-tools">
+<?php if ($navUser !== null): ?>
+        <p class="header-user" aria-label="<?= $h($tr('nav.signed_in', $navUser->username)) ?>">
+<?php if ($navIconUrl !== ''): ?>
+          <img class="wavelog-user-icon" src="<?= $h($navIconUrl) ?>" alt="" width="28" height="28" onerror="this.hidden=true">
+<?php endif; ?>
+          <span class="callsign"><?= $h($navUser->username) ?></span>
+        </p>
+<?php endif; ?>
       <nav class="top-nav" aria-label="<?= $h($tr('nav.aria')) ?>">
         <ul class="navbar-nav">
           <li class="nav-item">
@@ -228,3 +239,4 @@ $navLast = array_key_last($navItems);
         });
       })();
       </script>
+      </div>

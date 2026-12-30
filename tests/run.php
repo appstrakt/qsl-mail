@@ -3051,6 +3051,16 @@ check(
     && WavelogTheme::normalizeBaseUrl('') === WavelogTheme::DEFAULT_WAVELOG_URL,
     'WavelogTheme::normalizeBaseUrl bereinigt Wavelog-Basis-URLs'
 );
+$iconTheme = (new WavelogTheme(new Store(tempDir()), 'https://wavelog.test', new class implements HttpClient {
+    public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
+    {
+        return new HttpResponse(200, '<link rel="stylesheet" href="https://wavelog.test/assets/css/cosmo_wide/bootstrap.min.css">');
+    }
+}))->resolve();
+check(
+    ($iconTheme['header_icon_url'] ?? '') === 'https://wavelog.test/assets/logo/wavelog_icon_only_cosmo_wide.png',
+    'WavelogTheme liefert das Header-Icon wavelog_icon_only des aktiven Themes'
+);
 
 $themeClockNow = 1000;
 $themeClock = static function () use (&$themeClockNow): int {
@@ -3426,8 +3436,9 @@ check(
 );
 check(
     (new Config())->authMode === Auth::MODE_OFF && $app->auth === null
-    && $page->status === 200 && !str_contains($page->body, '/abmelden'),
-    'Standard ist auth mode off: Betreiberseiten bleiben ohne Anmeldung erreichbar, ohne Abmelden-Eintrag'
+    && $page->status === 200 && !str_contains($page->body, '/abmelden')
+    && !str_contains($page->body, 'class="header-user"') && !str_contains($page->body, 'wavelog-user-icon'),
+    'Standard ist auth mode off: Betreiberseiten bleiben ohne Anmeldung erreichbar, ohne Abmelden-Eintrag und ohne Rufzeichen im Header'
 );
 $exampleToml = (string) file_get_contents(QSLMAIL_ROOT . '/config.example.toml');
 check(
@@ -3588,6 +3599,23 @@ check(
     && str_contains($adminHome->body, '/konto') && $adminCsrf === ($sessionRow['csrf_token'] ?? null)
     && ($adminHome->headers['Cache-Control'] ?? '') === 'no-store' && ($adminHome->headers['X-Frame-Options'] ?? '') === 'DENY',
     'Angemeldet: Übersicht mit Abmelden, Benutzer und Konto im Menü, nicht cachebar'
+);
+$headerUser = static function (string $html): string {
+    return preg_match('/<p class="header-user"[^>]*>.*?<\/p>/s', $html, $match) === 1 ? $match[0] : '';
+};
+$adminHeader = $headerUser($adminHome->body);
+$adminHandbook = $authApp->handle('GET', '/handbuch', [], [], [], null, $adminCookies);
+$adminAccount = $authApp->handle('GET', '/konto', [], [], [], null, $adminCookies);
+check(
+    str_contains($adminHeader, 'class="wavelog-user-icon"')
+    && str_contains($adminHeader, 'src="https://wavelog.test/assets/logo/wavelog_icon_only_darkly_wide.png"')
+    && str_contains($adminHeader, '<span class="callsign">Admin</span>')
+    && !str_contains($adminHeader, 'DO4XY')
+    && str_contains($adminHandbook->body, $adminHeader)
+    && str_contains($adminAccount->body, $adminHeader)
+    && !str_contains($loginPage->body, 'class="header-user"')
+    && !str_contains($pubConfirm->body, 'class="header-user"'),
+    'Angemeldet zeigt der Header das Wavelog-Theme-Icon und den Anmeldenamen, nicht die gewählte Stations-ID'
 );
 
 $formPages = [
@@ -3958,6 +3986,9 @@ check(
     && ($wlOpSetPw->headers['Location'] ?? '') === '/konto?hinweis=passwort-festgelegt'
     && $wlApp->store->getWavelogUser(12)['has_password'] === true && $wlApp->store->getWavelogUser(12)['must_set_password'] === false
     && $wlOpHome->status === 200 && str_contains($wlOpHome->body, 'Abmelden (<span class="username">DL1ABC</span>)') && !str_contains($wlOpHome->body, 'href="/benutzer')
+    && str_contains($headerUser($wlOpHome->body), '<span class="callsign">DL1ABC</span>')
+    && str_contains($headerUser($wlOpHome->body), 'wavelog_icon_only_darkly_wide.png')
+    && !str_contains($headerUser($wlOpHome->body), 'DO4XY')
     && $wlOpUsers->status === 403
     && $wlOpAccount->status === 200 && str_contains($wlOpAccount->body, 'name="current_password"')
     && str_contains($wlOpAccount->body, 'hinterlegt') && str_contains($wlOpAccount->body, '…' . substr($opToken, -4))
@@ -7308,6 +7339,10 @@ foreach (array_keys(QslMail\ConfirmI18n::LANGUAGES) as $rqL) {
         && str_contains($rqM['sent'], '%s') && str_contains($rqM['queued'], '%s') && str_contains($rqM['invalid'], '%s');
 }
 check($rqLangOk && str_contains($rqApp->handle('GET', '/request', [], [], [], 'fr-FR')->body, 'Vérifier le QSO'), '/request ist ohne Anmeldung in allen Sprachen von /bestaetigen erreichbar');
+check(
+    !str_contains($rqGet('/request')->body, 'class="header-user"') && !str_contains($rqGet('/request')->body, 'wavelog-user-icon'),
+    'Öffentliche Anfrageseite zeigt weder Wavelog-Icon noch Rufzeichen im Header'
+);
 
 $rqCallsBefore = $rqU->stationCalls;
 $rqIncomplete = true;
