@@ -61,7 +61,7 @@ final class WavelogTheme
     }
 
     /**
-     * @return array{name:?string,online:bool,stylesheets:list<string>,fonts:list<array{family:string,url:string,weight:int}>,wavelog_base_url:string,header_icon_url:string}
+     * @return array{name:?string,online:bool,stylesheets:list<string>,fonts:list<array{family:string,url:string,weight:int}>,wavelog_base_url:string}
      */
     public function resolve(): array
     {
@@ -143,7 +143,7 @@ final class WavelogTheme
     }
 
     /**
-     * @return array{name:?string,online:bool,stylesheets:list<string>,fonts:list<array{family:string,url:string,weight:int}>,wavelog_base_url:string,header_icon_url:string}
+     * @return array{name:?string,online:bool,stylesheets:list<string>,fonts:list<array{family:string,url:string,weight:int}>,wavelog_base_url:string}
      */
     private function buildPayload(?string $theme, bool $online, bool $hasOverrides, bool $usesGeneralCss): array
     {
@@ -154,7 +154,6 @@ final class WavelogTheme
                 'stylesheets' => [],
                 'fonts' => [],
                 'wavelog_base_url' => $this->baseUrl,
-                'header_icon_url' => '',
             ];
         }
 
@@ -184,8 +183,6 @@ final class WavelogTheme
             'stylesheets' => $stylesheets,
             'fonts' => $fonts,
             'wavelog_base_url' => $this->baseUrl,
-            // Wavelog header logo for this theme: assets/logo/wavelog_icon_only_<theme>.png
-            'header_icon_url' => $this->baseUrl . '/assets/logo/wavelog_icon_only_' . rawurlencode($theme) . '.png',
         ];
     }
 

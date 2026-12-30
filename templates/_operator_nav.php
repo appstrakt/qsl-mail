@@ -71,15 +71,12 @@ $navCurrent = (string) ($navCurrent ?? '');
 $navCurrent = isset($navItems[$navCurrent]) ? $navCurrent : 'overview';
 $navQuery = (string) ($navStationQuery ?? '');
 $navLast = array_key_last($navItems);
-$navTheme = is_array($wavelogTheme ?? null) ? $wavelogTheme : [];
-$navIconUrl = $navUser !== null ? trim((string) ($navTheme['header_icon_url'] ?? '')) : '';
 ?>
       <div class="header-tools">
 <?php if ($navUser !== null): ?>
         <p class="header-user" aria-label="<?= $h($tr('nav.signed_in', $navUser->username)) ?>">
-<?php if ($navIconUrl !== ''): ?>
-          <img class="wavelog-user-icon" src="<?= $h($navIconUrl) ?>" alt="" width="28" height="28" onerror="this.hidden=true">
-<?php endif; ?>
+          <?php /* Font Awesome Free 6.7.2 solid user (fa-user), CC BY 4.0. Wavelog shows the same icon next to the callsign. */ ?>
+          <svg class="header-user-icon fa-user" viewBox="0 0 448 512" aria-hidden="true" focusable="false"><path d="M224 256A128 128 0 1 0 224 0a128 128 0 1 0 0 256zm-45.7 48C79.8 304 0 383.8 0 482.3C0 498.7 13.3 512 29.7 512l388.6 0c16.4 0 29.7-13.3 29.7-29.7C448 383.8 368.2 304 269.7 304l-91.4 0z"/></svg>
           <span class="callsign"><?= $h($navUser->username) ?></span>
         </p>
 <?php endif; ?>

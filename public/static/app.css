@@ -161,12 +161,12 @@ header.qsl-header p {
   color: var(--qsl-text);
 }
 
-.wavelog-user-icon {
+.header-user-icon {
   display: block;
-  width: 28px;
-  height: 28px;
-  object-fit: contain;
+  width: 0.95rem;
+  height: 0.95rem;
   flex-shrink: 0;
+  fill: currentColor;
 }
 
 .header-user .callsign {
@@ -331,7 +331,7 @@ header.qsl-header p {
   .header-brand { gap: 0.65rem; }
   .header-brand > div { min-width: 0; flex: 1 1 180px; }
   .header-tools { flex: 1 1 100%; margin-left: 0; justify-content: space-between; }
-  .wavelog-user-icon { width: 24px; height: 24px; }
+  .header-user-icon { width: 0.9rem; height: 0.9rem; }
   .header-user .callsign { max-width: 9rem; }
   .top-nav { flex: 0 1 auto; margin-left: 0; }
   .top-nav .dropdown-toggle { padding-left: 0; padding-right: 0; }
