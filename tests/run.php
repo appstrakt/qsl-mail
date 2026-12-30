@@ -3014,7 +3014,9 @@ check(
     && preg_match('/\.footer-logo-chip \{[^}]*background-color: #f8f9fa;[^}]*border-radius: 8px;/', $appCss) === 1
     && preg_match('/\[data-qsl-surface="light"\] \.brand-logo \{[^}]*background-color: transparent;/', $appCss) === 1
     && preg_match('/\[data-qsl-surface="light"\] \.footer-logo-chip \{[^}]*background-color: transparent;/', $appCss) === 1
-    && preg_match('/\.auth-brand-logo \{[^}]*height: 120px;[^}]*background-color: transparent;[^}]*border-radius: 0;/', $appCss) === 1,
+    && preg_match('/\.auth-brand-logo \{[^}]*height: 168px;[^}]*max-width: min\(360px, 100%\);[^}]*background-color: transparent;[^}]*border-radius: 0;/', $appCss) === 1
+    && preg_match('/\.auth-brand-name \{[^}]*font-size: 1\.75rem;/', $appCss) === 1
+    && preg_match('/@media \(max-width: 600px\) \{[^}]*\.auth-brand-logo \{ height: 128px; max-width: min\(280px, 100%\); \}[^}]*\.auth-brand-name \{ font-size: 1\.45rem; \}/s', $appCss) === 1,
     'Logos stehen auf dunklen Theme-Flächen auf hellem Feld, auf hellen Flächen frei; das Logo über Anmeldung und Bestätigung ist größer und ohne Feld'
 );
 
