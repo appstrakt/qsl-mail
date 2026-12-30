@@ -4882,12 +4882,16 @@ $pleskWlEnv->fake->tokenFailure = null;
 $pleskWlEnv->fake->tokenFailureCode = null;
 $pleskLogs = json_encode($pleskStore->listAuthLog(200)) . json_encode($pleskWlEnv->app->store->listAuthLog(200));
 check(
-    $pleskReason($pleskWlForeign, 'Der Token gehört zum Wavelog-Konto DO4XY, angemeldet ist DL5NEU.')
+    $pleskReason($pleskWlForeign, 'Der Token ist nicht korrekt.')
+    && !str_contains($pleskWlForeign->body, 'DO4XY')
+    && !str_contains($pleskWlForeign->body, 'angemeldet ist')
+    && !str_contains($pleskWlForeign->body, 'gehört zum Wavelog-Konto')
     && $pleskWlLostLogin->status === 200
     && str_contains($pleskLogs, 'Wavelog hat keinen Token erhalten') && str_contains($pleskLogs, 'Der Token ist in Wavelog abgelaufen')
-    && str_contains($pleskLogs, 'qso:write') && str_contains($pleskLogs, 'Der Token geh\u00f6rt zum Wavelog-Konto DO4XY')
+    && str_contains($pleskLogs, 'qso:write') && str_contains($pleskLogs, 'Der Token ist nicht korrekt')
+    && !str_contains($pleskLogs, 'Der Token geh\u00f6rt zum Wavelog-Konto')
     && !str_contains($pleskLogs, $pleskNewToken) && !str_contains($pleskLogs, $pleskAppToken) && !str_contains($pleskLogs, $pleskReadOnly),
-    'Modus wavelog: fremder Token nennt beide Konten; Anmeldeprotokoll hält den echten Grund fest, nie den Token'
+    'Modus wavelog: fremder Token gilt als nicht korrekt, ohne fremdes oder angemeldetes Rufzeichen; Anmeldeprotokoll hält den Grund fest, nie den Token'
 );
 
 check(
@@ -7641,6 +7645,143 @@ check(isset($txByDay['thanks'], $txByDay['usual']) && str_contains($txByDay['tha
 check(str_contains(\QslMail\MailTemplates::thanksTemplate(['body' => '{{qsl_karte}}'])['body'], '{{qsl_karte}}')
     && str_contains($txApp->handle('GET', '/vorlagen')->body, 'QSL-Anfragen mit hochgeladener Karte')
     && str_contains($txApp->handle('GET', '/vorlagen', ['lang' => 'en'])->body, 'QSL requests with an uploaded card'), 'Vorlagenseite zeigt den festen Dankestext');
+
+$syncOffData = tempDir();
+$syncOffConfig = new Config(
+    wavelogUrl: '',
+    wavelogToken: '',
+    publicBaseUrl: 'http://testserver',
+    dataDir: $syncOffData,
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    authMode: 'local',
+    cardsDir: $syncOffData . '/karten',
+);
+$syncOffStore = new Store($syncOffConfig->dataDir, $syncOffConfig->cardsDir);
+$syncOffApp = new Application(
+    $syncOffConfig,
+    null,
+    new SmtpMailer($syncOffConfig, static function (array $message): void {
+    }),
+    static fn(): ?string => null,
+    static fn(): ?string => null,
+    $syncOffStore,
+);
+$syncOffStore->createUser('chef', LocalUserDirectory::hashPassword('chef-passwort-1'), AuthUser::ROLE_ADMIN, false);
+$syncOffStore->createUser('funk', LocalUserDirectory::hashPassword('funk-passwort-1'), AuthUser::ROLE_OPERATOR, false);
+[, $syncChefCookie] = loginAs($syncOffApp, 'chef', 'chef-passwort-1');
+[, $syncFunkCookie] = loginAs($syncOffApp, 'funk', 'funk-passwort-1');
+$syncChefCookies = [Auth::SESSION_COOKIE => (string) $syncChefCookie];
+$syncFunkCookies = [Auth::SESSION_COOKIE => (string) $syncFunkCookie];
+$syncChefHome = $syncOffApp->handle('GET', '/', [], [], [], null, $syncChefCookies);
+$syncFunkHome = $syncOffApp->handle('GET', '/', [], [], [], null, $syncFunkCookies);
+$syncChefAccount = $syncOffApp->handle('GET', '/konto', [], [], [], null, $syncChefCookies);
+$syncFunkAccount = $syncOffApp->handle('GET', '/konto', [], [], [], null, $syncFunkCookies);
+$syncChefCsrf = csrfFrom($syncChefAccount->body);
+$syncFunkCsrf = csrfFrom($syncFunkAccount->body);
+check(
+    $syncChefHome->status === 200
+    && str_contains($syncChefHome->body, 'Für dieses Konto ist noch kein Wavelog-API-Token hinterlegt. Bitte unter „Konto“ den persönlichen Token eintragen oder Synchronisation ausschalten.')
+    && !str_contains($syncChefHome->body, 'class="sync-off-logo"')
+    && $syncFunkHome->status === 200
+    && str_contains($syncFunkHome->body, 'Für dieses Konto ist noch kein Wavelog-API-Token hinterlegt. Bitte unter „Konto“ den persönlichen Token eintragen.')
+    && !str_contains($syncFunkHome->body, 'oder Synchronisation ausschalten')
+    && str_contains($syncChefAccount->body, '>Sync deaktivieren</button>')
+    && str_contains($syncChefAccount->body, 'action="/konto/sync"')
+    && !str_contains($syncFunkAccount->body, '>Sync deaktivieren</button>')
+    && !str_contains($syncChefHome->body, 'wl2_'),
+    'Ohne Token sieht der Administrator den Hinweis mit Synchronisation ausschalten; normale Benutzer behalten den bisherigen Hinweis'
+);
+$syncFunkToggle = $syncOffApp->handle('POST', '/konto/sync', [], ['csrf_token' => $syncFunkCsrf, 'sync' => 'aus'], [], null, $syncFunkCookies);
+$syncChefOff = $syncOffApp->handle('POST', '/konto/sync', [], ['csrf_token' => $syncChefCsrf, 'sync' => 'aus'], [], null, $syncChefCookies);
+$syncChefAccountOff = $syncOffApp->handle('GET', '/konto', ['hinweis' => 'sync-aus'], [], [], null, $syncChefCookies);
+$syncFunkAccountId = (int) $syncOffStore->accountIdForIdentity('local', (string) $syncOffStore->getUserByUsername('funk')['id']);
+$syncOffStore->useAccount($syncFunkAccountId);
+$syncSend = $syncOffStore->createSend(91, 1, 'DL9AAA', 'dl9aaa@example.org', 'qso', pngBytes(), sampleQso());
+$syncOffStore->saveUpload((string) $syncSend['token'], 'karte.png', pngBytes(40, 30));
+$syncTicket = $syncOffStore->createQslRequest(1, sampleQso() + ['id' => 92], ['email' => 'dl9bbb@example.org']);
+$syncReq = $syncOffStore->qslRequestByToken($syncTicket);
+if (is_array($syncReq)) {
+    $syncOffStore->moveQslRequest((int) $syncReq['id'], QslMail\QslRequest::STATUS_MATCHED, QslMail\QslRequest::STATUS_PENDING, ['submitted_at' => time()]);
+}
+$syncChefStats = $syncOffApp->handle('GET', '/', ['zeitraum' => 'gesamt'], [], [], null, $syncChefCookies);
+$syncChefDay = $syncOffApp->handle('GET', '/', ['zeitraum' => 'tag'], [], [], null, $syncChefCookies);
+$syncChefMonth = $syncOffApp->handle('GET', '/', ['zeitraum' => 'monat'], [], [], null, $syncChefCookies);
+$syncChefYear = $syncOffApp->handle('GET', '/', ['zeitraum' => 'jahr'], [], [], null, $syncChefCookies);
+$syncStored = $syncOffStore->adminOverviewStats();
+check(
+    $syncFunkToggle->status === 403
+    && ($syncChefOff->headers['Location'] ?? '') === '/konto?hinweis=sync-aus'
+    && str_contains($syncChefAccountOff->body, '>Sync aktivieren</button>')
+    && !str_contains($syncChefAccountOff->body, '>Sync deaktivieren</button>')
+    && str_contains($syncChefAccountOff->body, 'Die Synchronisation für dieses Administratorkonto ist ausgeschaltet.')
+    && $syncChefStats->status === 200
+    && str_contains($syncChefStats->body, 'class="sync-off-logo"')
+    && str_contains($syncChefStats->body, 'src="/app-logo"')
+    && str_contains($syncChefStats->body, 'Synchronisation deaktiviert')
+    && str_contains($syncChefStats->body, 'id="admin-statistik"')
+    && str_contains($syncChefStats->body, 'Benutzer')
+    && str_contains($syncChefStats->body, 'QSLs verschickt')
+    && str_contains($syncChefStats->body, 'QSLs erhalten')
+    && str_contains($syncChefStats->body, 'Requests')
+    && str_contains($syncChefStats->body, 'Top User')
+    && str_contains($syncChefStats->body, 'zeitraum=tag')
+    && str_contains($syncChefStats->body, 'zeitraum=monat')
+    && str_contains($syncChefStats->body, 'zeitraum=jahr')
+    && str_contains($syncChefStats->body, 'zeitraum=gesamt')
+    && str_contains($syncChefStats->body, 'class="page-help"')
+    && !str_contains($syncChefStats->body, 'id="qso-form"')
+    && !str_contains($syncChefStats->body, 'noch kein Wavelog-API-Token')
+    && !str_contains($syncChefStats->body, 'wl2_')
+    && str_contains($syncChefDay->body, 'stats-periods')
+    && str_contains($syncChefDay->body, 'class="active"')
+    && $syncStored['gesamt']['users'] === 2
+    && $syncStored['gesamt']['sent'] === 1
+    && $syncStored['gesamt']['received'] === 1
+    && $syncStored['gesamt']['requests'] === 1
+    && $syncStored['tag']['requests'] === 1
+    && $syncStored['monat']['requests'] === 1
+    && $syncStored['jahr']['requests'] === 1
+    && $syncStored['tag']['users'] === 2
+    && $syncStored['tag']['sent'] === 1
+    && $syncStored['tag']['received'] === 1
+    && ($syncStored['gesamt']['top_user']['name'] ?? '') === 'funk'
+    && str_contains($syncChefStats->body, '>2<')
+    && str_contains($syncChefStats->body, 'funk')
+    && str_contains($syncChefDay->body, '<h3>Requests</h3>')
+    && str_contains($syncChefDay->body, '<p class="stats-value">1</p>')
+    && str_contains($syncChefMonth->body, 'Monat')
+    && str_contains($syncChefYear->body, 'Jahr'),
+    'Sync deaktivieren zeigt Logo, Hinweis und lokale Statistik; normale Benutzer dürfen den Schalter nicht nutzen'
+);
+$syncChefOn = $syncOffApp->handle('POST', '/konto/sync', [], ['csrf_token' => $syncChefCsrf, 'sync' => 'an'], [], null, $syncChefCookies);
+$syncChefHomeOn = $syncOffApp->handle('GET', '/', [], [], [], null, $syncChefCookies);
+check(
+    ($syncChefOn->headers['Location'] ?? '') === '/konto?hinweis=sync-an'
+    && str_contains($syncChefHomeOn->body, 'oder Synchronisation ausschalten')
+    && !str_contains($syncChefHomeOn->body, 'class="sync-off-logo"')
+    && !str_contains($syncChefHomeOn->body, 'id="admin-statistik"'),
+    'Sync aktivieren holt ohne Token wieder den Administrationshinweis statt der Statistik'
+);
+
+$syncOn = new Harness(sampleQso());
+$syncOn->app->auth = new Auth($syncOn->app->store, Auth::MODE_LOCAL);
+$syncOn->app->store->createUser('chef', LocalUserDirectory::hashPassword('chef-passwort-1'), AuthUser::ROLE_ADMIN, false);
+[, $syncOnCookie] = loginAs($syncOn->app, 'chef', 'chef-passwort-1');
+$syncOnCookies = [Auth::SESSION_COOKIE => (string) $syncOnCookie];
+$syncOnHome = $syncOn->app->handle('GET', '/', ['station_id' => '1'], [], [], null, $syncOnCookies);
+$syncOnCsrf = csrfFrom($syncOn->app->handle('GET', '/konto', [], [], [], null, $syncOnCookies)->body);
+$syncOn->app->handle('POST', '/konto/sync', [], ['csrf_token' => $syncOnCsrf, 'sync' => 'aus'], [], null, $syncOnCookies);
+$syncOnOff = $syncOn->app->handle('GET', '/', ['station_id' => '1'], [], [], null, $syncOnCookies);
+$syncOn->app->handle('POST', '/konto/sync', [], ['csrf_token' => $syncOnCsrf, 'sync' => 'an'], [], null, $syncOnCookies);
+$syncOnBack = $syncOn->app->handle('GET', '/', ['station_id' => '1'], [], [], null, $syncOnCookies);
+check(
+    str_contains($syncOnHome->body, 'DL1ABC') && str_contains($syncOnHome->body, 'id="qso-form"')
+    && str_contains($syncOnOff->body, 'class="sync-off-text">Synchronisation deaktiviert') && !str_contains($syncOnOff->body, 'DL1ABC')
+    && str_contains($syncOnBack->body, 'DL1ABC') && str_contains($syncOnBack->body, 'id="qso-form"')
+    && !str_contains($syncOnBack->body, 'class="sync-off-logo"')
+    && !str_contains($syncOnOff->body, 'wl2_test'),
+    'Mit nutzbarem Token stellt Sync aktivieren die QSO-Tabelle wieder her'
+);
 
 require __DIR__ . '/installer_tests.php';
 require __DIR__ . '/backup_tests.php';

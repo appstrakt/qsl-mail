@@ -143,6 +143,16 @@ $scopeCodes = static fn(array $scopes): string => implode(', ', array_map(static
           </div>
         </form>
 <?php endif; ?>
+<?php if (!empty($sync_toggle)): ?>
+        <p class="muted"><?= $h(!empty($sync_disabled) ? $tr('account.sync_off_help') : $tr('account.sync_on_help')) ?></p>
+        <form method="post" action="<?= $h($basePath) ?>/konto/sync<?= $h($stationQuery) ?>">
+          <?= $csrfField ?? '' ?>
+          <input type="hidden" name="sync" value="<?= !empty($sync_disabled) ? 'an' : 'aus' ?>">
+          <div class="row actions">
+            <button type="submit" class="<?= !empty($sync_disabled) ? '' : 'secondary' ?>"><?= $h($tr(!empty($sync_disabled) ? 'account.sync_enable' : 'account.sync_disable')) ?></button>
+          </div>
+        </form>
+<?php endif; ?>
       </section>
 <?php endif; ?>
 <?php if (empty($manages_passwords)): ?>

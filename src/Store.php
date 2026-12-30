@@ -2667,4 +2667,147 @@ final class Store
             $now,
         ]);
     }
+
+    public const STATS_PERIODS = ['tag', 'monat', 'jahr', 'gesamt'];
+
+    /**
+     * Local installation totals for the administrator overview. No Wavelog call and no token values.
+     *
+     * @return array<string, array{users:int,sent:int,received:int,requests:int,top_user:?array{name:string,count:int}}>
+     */
+    public function adminOverviewStats(?\DateTimeImmutable $now = null): array
+    {
+        $out = [];
+        foreach (self::STATS_PERIODS as $period) {
+            $out[$period] = $this->adminOverviewStatsFor($period, $now);
+        }
+        return $out;
+    }
+
+    /**
+     * @return array{users:int,sent:int,received:int,requests:int,top_user:?array{name:string,count:int}}
+     */
+    public function adminOverviewStatsFor(string $period, ?\DateTimeImmutable $now = null): array
+    {
+        [$fromIso, $untilIso, $fromUnix, $untilUnix] = $this->statsBounds($period, $now);
+        $users = $this->countUsersInPeriod($fromIso, $untilIso);
+        $sent = $this->countSendsInPeriod("status IN ('" . self::STATUS_SENT . "', '" . self::STATUS_CONFIRMED . "')", 'sent_at', $fromIso, $untilIso);
+        $received = $this->countSendsInPeriod("upload_name IS NOT NULL AND upload_name != ''", 'uploaded_at', $fromIso, $untilIso);
+        $requests = $this->countRequestsInPeriod($fromUnix, $untilUnix);
+        return [
+            'users' => $users,
+            'sent' => $sent,
+            'received' => $received,
+            'requests' => $requests,
+            'top_user' => $this->topUserInPeriod($fromIso, $untilIso),
+        ];
+    }
+
+    /** @return array{0:?string,1:?string,2:?int,3:?int} */
+    private function statsBounds(string $period, ?\DateTimeImmutable $now): array
+    {
+        if ($period === 'gesamt' || !in_array($period, self::STATS_PERIODS, true)) {
+            return [null, null, null, null];
+        }
+        $tz = new \DateTimeZone('Europe/Berlin');
+        $now = ($now ?? new \DateTimeImmutable('now', $tz))->setTimezone($tz);
+        $start = match ($period) {
+            'tag' => $now->setTime(0, 0, 0),
+            'monat' => $now->modify('first day of this month')->setTime(0, 0, 0),
+            default => $now->setDate((int) $now->format('Y'), 1, 1)->setTime(0, 0, 0),
+        };
+        $end = match ($period) {
+            'tag' => $start->modify('+1 day'),
+            'monat' => $start->modify('+1 month'),
+            default => $start->modify('+1 year'),
+        };
+        $utc = new \DateTimeZone('UTC');
+        return [
+            $start->setTimezone($utc)->format('c'),
+            $end->setTimezone($utc)->format('c'),
+            $start->getTimestamp(),
+            $end->getTimestamp(),
+        ];
+    }
+
+    private function countUsersInPeriod(?string $fromIso, ?string $untilIso): int
+    {
+        $local = $this->countIsoRows('users', 'created_at', $fromIso, $untilIso);
+        $wavelog = $this->countIsoRows('wavelog_users', 'first_login_at', $fromIso, $untilIso);
+        return $local + $wavelog;
+    }
+
+    private function countIsoRows(string $table, string $column, ?string $fromIso, ?string $untilIso): int
+    {
+        if ($fromIso === null || $untilIso === null) {
+            return (int) $this->pdo->query('SELECT COUNT(*) FROM ' . $table)->fetchColumn();
+        }
+        $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM ' . $table . ' WHERE ' . $column . ' >= ? AND ' . $column . ' < ?');
+        $stmt->execute([$fromIso, $untilIso]);
+        return (int) $stmt->fetchColumn();
+    }
+
+    private function countSendsInPeriod(string $where, string $column, ?string $fromIso, ?string $untilIso): int
+    {
+        if ($fromIso === null || $untilIso === null) {
+            return (int) $this->pdo->query('SELECT COUNT(*) FROM sends WHERE ' . $where)->fetchColumn();
+        }
+        $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM sends WHERE ' . $where . ' AND ' . $column . ' >= ? AND ' . $column . ' < ?');
+        $stmt->execute([$fromIso, $untilIso]);
+        return (int) $stmt->fetchColumn();
+    }
+
+    private function countRequestsInPeriod(?int $fromUnix, ?int $untilUnix): int
+    {
+        $sql = "SELECT COUNT(*) FROM qsl_requests WHERE status != ?";
+        if ($fromUnix !== null && $untilUnix !== null) {
+            $sql .= ' AND (CASE WHEN submitted_at > 0 THEN submitted_at ELSE created_at END) >= ? AND (CASE WHEN submitted_at > 0 THEN submitted_at ELSE created_at END) < ?';
+        }
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->bindValue(1, QslRequest::STATUS_MATCHED);
+        if ($fromUnix !== null && $untilUnix !== null) {
+            $stmt->bindValue(2, $fromUnix, \PDO::PARAM_INT);
+            $stmt->bindValue(3, $untilUnix, \PDO::PARAM_INT);
+        }
+        $stmt->execute();
+        return (int) $stmt->fetchColumn();
+    }
+
+    /** @return array{name:string,count:int}|null */
+    private function topUserInPeriod(?string $fromIso, ?string $untilIso): ?array
+    {
+        $sql = "SELECT account_id, COUNT(*) AS n FROM sends WHERE status IN (?, ?)";
+        $params = [self::STATUS_SENT, self::STATUS_CONFIRMED];
+        if ($fromIso !== null && $untilIso !== null) {
+            $sql .= ' AND sent_at >= ? AND sent_at < ?';
+            $params[] = $fromIso;
+            $params[] = $untilIso;
+        }
+        $sql .= ' GROUP BY account_id ORDER BY n DESC, account_id ASC LIMIT 1';
+        $stmt = $this->pdo->prepare($sql);
+        $stmt->execute($params);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ($row === false || (int) $row['n'] <= 0) {
+            return null;
+        }
+        $accountId = (int) $row['account_id'];
+        return ['name' => $this->accountDisplayName($accountId), 'count' => (int) $row['n']];
+    }
+
+    private function accountDisplayName(int $accountId): string
+    {
+        $stmt = $this->pdo->prepare(
+            "SELECT COALESCE(NULLIF(u.username, ''), NULLIF(w.callsign, ''), NULLIF(a.label, ''), '') AS name
+             FROM accounts a
+             LEFT JOIN account_identities i ON i.account_id = a.id
+             LEFT JOIN users u ON i.auth_source = 'local' AND CAST(u.id AS TEXT) = i.user_ref
+             LEFT JOIN wavelog_users w ON i.auth_source = 'wavelog' AND CAST(w.user_id AS TEXT) = i.user_ref
+             WHERE a.id = ?
+             ORDER BY i.linked_at ASC
+             LIMIT 1"
+        );
+        $stmt->execute([$accountId]);
+        $name = trim((string) $stmt->fetchColumn());
+        return $name !== '' ? $name : ('Konto ' . $accountId);
+    }
 }

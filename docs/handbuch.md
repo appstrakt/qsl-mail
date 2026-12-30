@@ -52,6 +52,8 @@ Ohne die Rechte `station:read`, `qso:read` und `qso:write` wird der Token nicht 
 
 Im Modus `wavelog` muss der Token zum angemeldeten Wavelog-Konto gehören. Ohne Token zeigt qsl-mail dem Konto keine QSOs. Mit **Verbindung prüfen** lässt sich ein hinterlegter Token testen.
 
+Administratoren brauchen die QSO-Übertragung nicht zwingend. Fehlt der Token, nennt die Übersicht den Token und das Ausschalten der Synchronisation. Unter **Konto** schaltet **Sync deaktivieren** die Synchronisation für dieses Administratorkonto aus. **Sync aktivieren** schaltet sie wieder ein. Ist die Synchronisation aus, zeigt die Übersicht das QSL-Mail-Logo, „Synchronisation deaktiviert“ und die lokale Statistik für Tag, Monat, Jahr und Insgesamt. Normale Benutzer sehen weiter nur den Hinweis auf den Token.
+
 Im Modus `wavelog` ist der persönliche Token für die Anmeldung nicht nötig. Man trägt ihn nach der Anmeldung unter **Konto** ein.
 
 Unter **Konto** lässt sich außerdem für jede Stations-ID ein eigenes QTH eintragen. Vorrang hat das QTH aus dem Wavelog-Stationsprofil. Das eigene QTH gilt nur für diese Station und nur, wenn in Wavelog keines steht oder **QTH aus Wavelog ersetzen** angehakt ist. Es erscheint auf der Standardkarte der Station, in der Fußzeile von Karten ohne eigenes Layout, im Designerfeld „Eigenes QTH“ und im Platzhalter `{{station_ort}}`. Freie Texte im Designer und bereits verschickte Karten bleiben unverändert. Erlaubt sind bis zu 80 Zeichen, ein leeres Feld stellt das QTH aus Wavelog wieder her.

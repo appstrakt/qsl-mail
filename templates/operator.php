@@ -39,7 +39,87 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
     <?php if (!empty($pending_requests)): ?><div class="banner notice" id="pending-requests"><a href="<?= $h($basePath) ?>/anfragen<?= $h($navStationQuery) ?>"><?= $h($tr('requests.banner', (int) $pending_requests)) ?></a></div><?php endif; ?>
 <?php $defaultDismissToOverview = true; require __DIR__ . '/_default_design_missing.php'; ?>
 
-    <?php if (!empty($stations)): ?>
+    <?php if (!empty($sync_disabled)): ?>
+    <section class="panel card sync-off-panel">
+      <img class="sync-off-logo" src="<?= $h($basePath) ?>/app-logo" alt="QSL-Mail">
+      <p class="sync-off-text"><?= $h($tr('overview.sync_off')) ?></p>
+    </section>
+    <?php
+      $stats = is_array($stats ?? null) ? $stats : [];
+      $period = in_array((string) ($stats_period ?? ''), \QslMail\Store::STATS_PERIODS, true) ? (string) $stats_period : 'gesamt';
+      $current = is_array($stats[$period] ?? null) ? $stats[$period] : ['users' => 0, 'sent' => 0, 'received' => 0, 'requests' => 0, 'top_user' => null];
+      $periodLabels = [
+          'tag' => $tr('overview.stats_day'),
+          'monat' => $tr('overview.stats_month'),
+          'jahr' => $tr('overview.stats_year'),
+          'gesamt' => $tr('overview.stats_all'),
+      ];
+      $metrics = [
+          'users' => $tr('overview.stats_users'),
+          'sent' => $tr('overview.stats_sent'),
+          'received' => $tr('overview.stats_received'),
+          'requests' => $tr('overview.stats_requests'),
+      ];
+      $metricMax = 1;
+      foreach ($metrics as $metricKey => $_metricLabel) {
+          $metricMax = max($metricMax, (int) ($current[$metricKey] ?? 0));
+      }
+      $periodMax = 1;
+      foreach (\QslMail\Store::STATS_PERIODS as $periodKey) {
+          $row = is_array($stats[$periodKey] ?? null) ? $stats[$periodKey] : [];
+          foreach (array_keys($metrics) as $metricKey) {
+              $periodMax = max($periodMax, (int) ($row[$metricKey] ?? 0));
+          }
+      }
+      $top = is_array($current['top_user'] ?? null) ? $current['top_user'] : null;
+    ?>
+    <section class="panel card admin-stats" id="admin-statistik">
+      <h2><?= $h($tr('overview.stats_heading')) ?></h2>
+      <p class="muted"><?= $h($tr('overview.stats_help')) ?></p>
+      <nav class="stats-periods" aria-label="<?= $h($tr('overview.stats_period')) ?>">
+        <?php foreach ($periodLabels as $periodKey => $periodLabel): ?>
+        <a class="<?= $periodKey === $period ? 'active' : '' ?>" href="<?= $h($basePath) ?>/?zeitraum=<?= $h($periodKey) ?>"><?= $h($periodLabel) ?></a>
+        <?php endforeach; ?>
+      </nav>
+      <div class="stats-grid">
+        <?php foreach ($metrics as $metricKey => $metricLabel): $value = (int) ($current[$metricKey] ?? 0); ?>
+        <article class="stats-card">
+          <h3><?= $h($metricLabel) ?></h3>
+          <p class="stats-value"><?= $value ?></p>
+          <div class="stats-bar" role="img" aria-label="<?= $h($metricLabel . ': ' . $value) ?>">
+            <span style="width: <?= $metricMax > 0 ? (int) round(100 * $value / $metricMax) : 0 ?>%"></span>
+          </div>
+        </article>
+        <?php endforeach; ?>
+        <article class="stats-card stats-top">
+          <h3><?= $h($tr('overview.stats_top')) ?></h3>
+          <?php if ($top !== null): ?>
+          <p class="stats-value"><span class="username"><?= $h($top['name']) ?></span></p>
+          <p class="muted"><?= $h($tr('overview.stats_top_count', (int) $top['count'])) ?></p>
+          <?php else: ?>
+          <p class="stats-value muted"><?= $h($tr('overview.stats_top_none')) ?></p>
+          <?php endif; ?>
+        </article>
+      </div>
+      <div class="stats-chart" aria-hidden="false">
+        <h3><?= $h($tr('overview.stats_chart')) ?></h3>
+        <?php foreach ($metrics as $metricKey => $metricLabel): ?>
+        <div class="stats-chart-row">
+          <span class="stats-chart-label"><?= $h($metricLabel) ?></span>
+          <div class="stats-chart-bars">
+            <?php foreach ($periodLabels as $periodKey => $periodLabel): $bar = (int) (($stats[$periodKey][$metricKey] ?? 0)); ?>
+            <div class="stats-chart-item<?= $periodKey === $period ? ' is-current' : '' ?>">
+              <span class="stats-chart-bar"><span style="height: <?= $bar > 0 && $periodMax > 0 ? max(4, (int) round(100 * $bar / $periodMax)) : 0 ?>%"></span></span>
+              <span class="stats-chart-num"><?= $bar ?></span>
+              <span class="stats-chart-period"><?= $h($periodLabel) ?></span>
+            </div>
+            <?php endforeach; ?>
+          </div>
+        </div>
+        <?php endforeach; ?>
+      </div>
+    </section>
+    <?php elseif (!empty($stations)): ?>
     <section class="panel card">
       <form method="get" action="<?= $h($basePath) ?>/" class="row">
         <label><?= $h($tr('overview.station')) ?> <?= qsl_help_tip('station') ?>

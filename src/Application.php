@@ -16,6 +16,8 @@ final class Application
     private const SETTING_PROTOCOL_PER_PAGE = 'protocol_per_page';
     private const SETTING_SELECTED_TEMPLATE = 'selected_mail_template_id';
     public const SETTING_INBOX_ENABLED = 'inbox_enabled';
+    /** Administrator account: "0" stops QSO sync for this account. Missing or any other value keeps sync on. */
+    public const SETTING_WAVELOG_SYNC = 'wavelog_sync';
     /** Public self-registration. Missing means off: the previous code had no public registration. */
     public const SETTING_REGISTRATION_ENABLED = 'registration_enabled';
     /** Choice key of the standard card generated from the Wavelog station profile. */
@@ -614,6 +616,9 @@ final class Application
 
     private function operator(array $query): Response
     {
+        if ($this->adminSyncDisabled()) {
+            return $this->adminStatsOverview($query);
+        }
         $notice = isset($query['notice']) ? (string) $query['notice'] : null;
         $error = isset($query['error']) ? (string) $query['error'] : null;
         $stationId = isset($query['station_id']) ? (int) $query['station_id'] : null;
@@ -2546,7 +2551,7 @@ final class Application
     {
         if ($this->wavelog === null) {
             throw new WavelogError(match ($this->tokenProblem) {
-                'missing' => I18n::t('msg.token_missing'),
+                'missing' => I18n::t($this->adminCanToggleSync() ? 'msg.token_missing_admin' : 'msg.token_missing'),
                 'invalid' => I18n::t('wavelog.revoked'),
                 'undecryptable' => I18n::t('msg.token_unreadable'),
                 default => I18n::t('msg.wavelog_unconfigured'),
@@ -2640,6 +2645,8 @@ final class Application
         'qth-gespeichert' => 'Das QTH für diese Station wurde gespeichert.',
         'qth-entfernt' => 'Das eigene QTH für diese Station wurde entfernt. Es gilt wieder das QTH aus Wavelog.',
         'token-gespeichert' => 'Der Wavelog-API-Token wurde geprüft und verschlüsselt gespeichert.',
+        'sync-aus' => 'Die Synchronisation für dieses Administratorkonto ist ausgeschaltet.',
+        'sync-an' => 'Die Synchronisation für dieses Administratorkonto ist wieder eingeschaltet.',
     ];
     public const MAX_QTH_LENGTH = 80;
     private const ACCOUNT_ERRORS = [
@@ -2742,6 +2749,9 @@ final class Application
         }
         if ($path === '/konto/token/pruefen' && $method === 'POST') {
             return $this->checkOwnToken($query);
+        }
+        if ($path === '/konto/sync' && $method === 'POST') {
+            return $this->saveOwnSync($post);
         }
         if ($path === '/konto/export' && $method === 'GET') {
             return $this->exportOwnCards();
@@ -2999,7 +3009,68 @@ final class Application
             'token_saved_utc' => self::formatUtcTimestamp((string) ($account['token_saved_at'] ?? '')),
             'zip_available' => class_exists(\ZipArchive::class),
             'last_admin' => $this->isLastLocalAdmin($user),
+            'sync_toggle' => $this->adminCanToggleSync(),
+            'sync_disabled' => $this->adminSyncDisabled(),
         ]), $status);
+    }
+
+    private function adminCanToggleSync(): bool
+    {
+        return $this->auth !== null && ($this->session?->user->isAdmin() ?? false);
+    }
+
+    private function adminSyncDisabled(): bool
+    {
+        return $this->adminCanToggleSync() && $this->store->getSetting(self::SETTING_WAVELOG_SYNC, '1') === '0';
+    }
+
+    private function saveOwnSync(array $post): Response
+    {
+        if (!$this->adminCanToggleSync()) {
+            return $this->accessDenied(I18n::t('msg.admin_only'), 403);
+        }
+        $wantOff = (string) ($post['sync'] ?? '') === 'aus';
+        $this->store->setSetting(self::SETTING_WAVELOG_SYNC, $wantOff ? '0' : '1');
+        $stationId = (int) ($post['station_id'] ?? 0);
+        $params = ['hinweis' => $wantOff ? 'sync-aus' : 'sync-an'];
+        if ($stationId > 0) {
+            $params['station_id'] = (string) $stationId;
+        }
+        return Response::redirect($this->basePath . '/konto?' . http_build_query($params));
+    }
+
+    private function adminStatsOverview(array $query): Response
+    {
+        $period = (string) ($query['zeitraum'] ?? 'gesamt');
+        if (!in_array($period, Store::STATS_PERIODS, true)) {
+            $period = 'gesamt';
+        }
+        $notice = isset($query['notice']) ? (string) $query['notice'] : null;
+        $error = isset($query['error']) ? (string) $query['error'] : null;
+        return Response::html($this->render('operator', [
+            'sync_disabled' => true,
+            'stats_period' => $period,
+            'stats' => $this->store->adminOverviewStats(),
+            'stations' => [],
+            'station' => null,
+            'rows' => [],
+            'error' => $error,
+            'notice' => $notice,
+            'hide_paper_sent' => false,
+            'hidden_paper_sent_count' => 0,
+            'hide_electronic' => false,
+            'hidden_electronic_count' => 0,
+            'page' => 1,
+            'per_page' => self::DEFAULT_PAGE_SIZE,
+            'total_items' => 0,
+            'total_pages' => 1,
+            'page_start' => 0,
+            'page_end' => 0,
+            'allowed_page_sizes' => self::ALLOWED_PAGE_SIZES,
+            'mail_templates' => [],
+            'selected_template_id' => 0,
+            'pending_requests' => $this->store->countPendingQslRequests(),
+        ]));
     }
 
     private function isLastLocalAdmin(?AuthUser $user): bool
@@ -3185,11 +3256,7 @@ final class Application
         $owner = strtoupper(trim((string) ($info['owner'] ?? '')));
         $wavelogUserId = (int) $info['user_id'];
         if ($user->source === WavelogUserDirectory::SOURCE && (string) $wavelogUserId !== $user->ref) {
-            return $reject(I18n::t(
-                'msg.token_other_account',
-                $owner !== '' ? $owner : I18n::t('msg.account_number', $wavelogUserId),
-                $user->username,
-            ));
+            return $reject(I18n::t('msg.token_other_account'));
         }
         $scopes = $info['scopes'] ?? null;
         $missing = is_array($scopes) ? array_values(array_diff(self::REQUIRED_TOKEN_SCOPES, $scopes)) : [];
