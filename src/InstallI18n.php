@@ -89,8 +89,11 @@ final class InstallI18n
             'done' => 'Installation finished. The installer is locked. Open the application and sign in.',
             'locked' => 'QSL-Mail is already installed. The installer cannot be opened without access to the file system.',
             'cron' => 'Schedule php bin/adressen.php about every 15 minutes, and php bin/posteingang.php if mail reception is on. Run them as the same user as the website.',
-            'fail_dns' => 'The host name could not be resolved. Check the spelling and DNS.',
-            'fail_connect' => 'The server did not accept a connection. Check host, port, firewall, and whether the service is running.',
+            'fail_dns' => 'The host name %s could not be resolved. Check the spelling and DNS.',
+            'fail_connect' => 'The server did not accept a connection. Check host, port %s, firewall, and whether the service is running.',
+            'fail_refused' => 'The connection was refused. Check port %s and whether the service is running.',
+            'fail_timeout' => 'No answer before the timeout. Check port %s and whether the service is running.',
+            'fail_greeting' => 'The server accepted the connection, but it did not send an SMTP greeting. Check port %s and whether this is an SMTP service.',
             'fail_tls' => 'TLS failed. The certificate must match the host name, and the service must offer TLS.',
             'fail_auth' => 'The server was reached, but the login was refused. Check username, password, and token permissions.',
             'fail_http' => 'The address answered, but not as expected. Check that the URL is the Wavelog base address and that API v2 is available. Wavelog 3.2.6 or newer is required.',
@@ -181,8 +184,11 @@ final class InstallI18n
             'done' => 'Installation abgeschlossen. Der Installer ist gesperrt. Bitte die Anwendung öffnen und anmelden.',
             'locked' => 'QSL-Mail ist bereits installiert. Ohne Zugriff auf das Dateisystem lässt sich der Installer nicht öffnen.',
             'cron' => 'php bin/adressen.php etwa alle 15 Minuten einplanen, und php bin/posteingang.php wenn der Mailempfang an ist. Als denselben Benutzer ausführen, unter dem die Website läuft.',
-            'fail_dns' => 'Der Hostname ließ sich nicht auflösen. Schreibweise und DNS prüfen.',
-            'fail_connect' => 'Der Server hat keine Verbindung angenommen. Host, Port, Firewall und Dienst prüfen.',
+            'fail_dns' => 'Der Hostname %s ließ sich nicht auflösen. Schreibweise und DNS prüfen.',
+            'fail_connect' => 'Der Server hat keine Verbindung angenommen. Host, Port %s, Firewall und Dienst prüfen.',
+            'fail_refused' => 'Die Verbindung wurde abgelehnt. Port %s und Dienst prüfen.',
+            'fail_timeout' => 'Vor dem Zeitlimit kam keine Antwort. Port %s und Dienst prüfen.',
+            'fail_greeting' => 'Der Server hat die Verbindung angenommen, aber keine SMTP-Begrüßung gesendet. Port %s prüfen und ob dort ein SMTP-Dienst läuft.',
             'fail_tls' => 'TLS ist fehlgeschlagen. Das Zertifikat muss zum Hostnamen passen, und der Dienst muss TLS anbieten.',
             'fail_auth' => 'Der Server war erreichbar, die Anmeldung wurde aber abgelehnt. Benutzername, Passwort und Token-Rechte prüfen.',
             'fail_http' => 'Die Adresse hat geantwortet, aber nicht wie erwartet. Prüfen, ob die URL die Basisadresse von Wavelog ist und API v2 bereitsteht. Nötig ist Wavelog 3.2.6 oder neuer.',
@@ -206,6 +212,12 @@ final class InstallI18n
     {
         $lang = self::normalize($lang);
         $text = self::$texts[$lang][$key] ?? self::$texts[self::DEFAULT][$key] ?? $key;
-        return $args === [] ? $text : sprintf($text, ...$args);
+        if ($args === []) {
+            return $text;
+        }
+        if (substr_count($text, '%') === 0) {
+            return $text;
+        }
+        return sprintf($text, ...$args);
     }
 }

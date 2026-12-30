@@ -214,8 +214,12 @@ $failInstaller->handle('POST', '/install', ['lang' => 'en'], []);
 $failInstaller->handle('POST', '/install', ['lang' => 'en'], ['same_server' => 'no']);
 $wavelogFail = $failInstaller->handle('POST', '/install', ['lang' => 'en'], ['wavelog_url' => 'https://127.0.0.1:1', 'wavelog_token' => 'wl2_missing']);
 check(
-    str_contains($wavelogFail->body, 'did not accept a connection') || str_contains($wavelogFail->body, 'could not be resolved') || str_contains($wavelogFail->body, 'refused the token'),
-    'Unerreichbares Wavelog kommt mit einem Hinweis zurück'
+    str_contains($wavelogFail->body, 'Wavelog 127.0.0.1:1')
+    && str_contains($wavelogFail->body, 'connection was refused')
+    && str_contains($wavelogFail->body, 'port 1')
+    && !str_contains($wavelogFail->body, 'could not be resolved')
+    && !str_contains($wavelogFail->body, 'DNS'),
+    'Unerreichbares Wavelog nennt die abgelehnte Verbindung und den Port, nicht DNS'
 );
 
 $_SESSION = [];
@@ -240,7 +244,162 @@ $smtpFail = $smtpFailInstaller->handle('POST', '/install', ['lang' => 'en'], [
     'smtp_from' => 'qsl@example.org',
     'inbox_ask' => 'no',
 ]);
-check(str_contains($smtpFail->body, 'SMTP 127.0.0.1:1') && str_contains($smtpFail->body, 'did not accept a connection'), 'Unerreichbares SMTP kommt mit Host, Port und Hinweis zurück');
+check(
+    str_contains($smtpFail->body, 'SMTP 127.0.0.1:1')
+    && str_contains($smtpFail->body, 'connection was refused')
+    && str_contains($smtpFail->body, 'port 1')
+    && str_contains($smtpFail->body, 'service is running')
+    && !str_contains($smtpFail->body, 'could not be resolved')
+    && !str_contains($smtpFail->body, 'DNS'),
+    'Abgelehntes SMTP auf einer IP nennt Verbindung, Port und Dienst, nicht DNS'
+);
+
+$_SESSION['install_step'] = 'services';
+$dnsFail = $smtpFailInstaller->handle('POST', '/install', ['lang' => 'en'], [
+    'qrz_ask' => 'no',
+    'ham_ask' => 'no',
+    'smtp_ask' => 'yes',
+    'smtp_host' => 'no-such-host.invalid',
+    'smtp_port' => '25',
+    'smtp_from' => 'qsl@example.org',
+    'inbox_ask' => 'no',
+]);
+check(
+    str_contains($dnsFail->body, 'no-such-host.invalid')
+    && str_contains($dnsFail->body, 'could not be resolved')
+    && str_contains($dnsFail->body, 'DNS'),
+    'SMTP nennt DNS nur, wenn der Hostname wirklich nicht auflösbar ist'
+);
+
+$_SESSION['install_step'] = 'services';
+$imapFail = $smtpFailInstaller->handle('POST', '/install', ['lang' => 'en'], [
+    'qrz_ask' => 'no',
+    'ham_ask' => 'no',
+    'smtp_ask' => 'no',
+    'inbox_ask' => 'yes',
+    'inbox_reply' => 'qsl@example.org',
+    'inbox_host' => '127.0.0.1',
+    'inbox_port' => '1',
+    'inbox_username' => 'qsl',
+    'inbox_password' => 'secret',
+]);
+check(
+    str_contains($imapFail->body, 'IMAP 127.0.0.1:1')
+    && str_contains($imapFail->body, 'connection was refused')
+    && !str_contains($imapFail->body, 'could not be resolved')
+    && !str_contains($imapFail->body, 'DNS'),
+    'Abgelehntes IMAP auf einer IP nennt die Verbindung, nicht DNS'
+);
+
+$bookHttp = new class implements HttpClient {
+    public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
+    {
+        if (str_contains($url, '/api/v2/token')) {
+            return new HttpResponse(200, json_encode(['data' => ['user_id' => 7, 'owner' => 'DL1ABC', 'scopes' => ['qso:read']]]));
+        }
+        throw new RuntimeException('Could not resolve host: xmldata.qrz.com');
+    }
+};
+$_SESSION = [];
+$bookInstaller = new Installer($installRoot . '/book-config.toml', $failData, $bookHttp);
+$bookInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+$bookInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+$bookInstaller->handle('POST', '/install', ['lang' => 'en'], ['same_server' => 'no']);
+$bookInstaller->handle('POST', '/install', ['lang' => 'en'], ['wavelog_url' => 'https://log.example.org', 'wavelog_token' => 'wl2_test']);
+$bookInstaller->handle('POST', '/install', ['lang' => 'en'], ['public_base_url' => 'https://qsl.example.org', 'language' => 'en', 'auth_mode' => 'local']);
+$qrzFail = $bookInstaller->handle('POST', '/install', ['lang' => 'en'], [
+    'qrz_ask' => 'yes',
+    'qrz_username' => 'DL1ABC',
+    'qrz_password' => 'secret',
+    'ham_ask' => 'no',
+    'smtp_ask' => 'no',
+    'inbox_ask' => 'no',
+]);
+check(
+    str_contains($qrzFail->body, 'QRZ xmldata.qrz.com:443')
+    && str_contains($qrzFail->body, 'could not be resolved')
+    && str_contains($qrzFail->body, 'DNS'),
+    'QRZ nennt DNS, wenn der Hostname nicht auflösbar ist'
+);
+
+$hamHttp = new class implements HttpClient {
+    public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
+    {
+        if (str_contains($url, '/api/v2/token')) {
+            return new HttpResponse(200, json_encode(['data' => ['user_id' => 7, 'owner' => 'DL1ABC', 'scopes' => ['qso:read']]]));
+        }
+        throw new RuntimeException('Failed to connect to www.hamqth.com port 443: Could not connect to server');
+    }
+};
+$_SESSION = [];
+$hamInstaller = new Installer($installRoot . '/ham-config.toml', $failData, $hamHttp);
+$hamInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+$hamInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+$hamInstaller->handle('POST', '/install', ['lang' => 'en'], ['same_server' => 'no']);
+$hamInstaller->handle('POST', '/install', ['lang' => 'en'], ['wavelog_url' => 'https://log.example.org', 'wavelog_token' => 'wl2_test']);
+$hamInstaller->handle('POST', '/install', ['lang' => 'en'], ['public_base_url' => 'https://qsl.example.org', 'language' => 'en', 'auth_mode' => 'local']);
+$hamFail = $hamInstaller->handle('POST', '/install', ['lang' => 'en'], [
+    'qrz_ask' => 'no',
+    'ham_ask' => 'yes',
+    'hamqth_username' => 'dl1abc',
+    'hamqth_password' => 'secret',
+    'smtp_ask' => 'no',
+    'inbox_ask' => 'no',
+]);
+check(
+    str_contains($hamFail->body, 'HamQTH www.hamqth.com:443')
+    && str_contains($hamFail->body, 'connection was refused')
+    && str_contains($hamFail->body, 'port 443')
+    && !str_contains($hamFail->body, 'could not be resolved')
+    && !str_contains($hamFail->body, 'DNS'),
+    'HamQTH nennt die fehlgeschlagene Verbindung und den Port, nicht DNS'
+);
+
+$kindOf = new ReflectionMethod(Installer::class, 'failureKind');
+check(
+    $kindOf->invoke($hamInstaller, '127.0.0.1', 'Unable to connect to ssl://127.0.0.1:993 (Connection refused)') === 'fail_refused'
+    && $kindOf->invoke($hamInstaller, '[::1]', 'Connection refused') === 'fail_refused'
+    && $kindOf->invoke($hamInstaller, '127.0.0.1', 'Could not resolve host: 127.0.0.1') === 'fail_connect'
+    && $kindOf->invoke($hamInstaller, 'mail.example.org', 'SSL certificate problem: unable to get local issuer certificate') === 'fail_tls'
+    && $kindOf->invoke($hamInstaller, 'xmldata.qrz.com', 'Could not resolve host: xmldata.qrz.com') === 'fail_dns',
+    'IP-Adressen gelten nicht als DNS-Fehler, und ssl:// im Transportnamen ist kein TLS-Fehler'
+);
+
+$greetServer = stream_socket_server('tcp://127.0.0.1:0', $greetErrno, $greetErrstr);
+$greetName = $greetServer !== false ? stream_socket_get_name($greetServer, false) : '';
+$greetPort = is_string($greetName) && str_contains($greetName, ':') ? (int) substr(strrchr($greetName, ':'), 1) : 0;
+$greetProc = null;
+if ($greetPort > 0) {
+    fclose($greetServer);
+    $greetProc = proc_open(
+        [PHP_BINARY, '-r', '$s = stream_socket_server("tcp://127.0.0.1:' . $greetPort . '"); $c = $s ? stream_socket_accept($s, 8) : false; if ($c) { fwrite($c, "HELLO\r\n"); fclose($c); }'],
+        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $greetPipes
+    );
+    usleep(150000);
+}
+$_SESSION['install_step'] = 'services';
+$greetFail = $smtpFailInstaller->handle('POST', '/install', ['lang' => 'en'], [
+    'qrz_ask' => 'no',
+    'ham_ask' => 'no',
+    'smtp_ask' => 'yes',
+    'smtp_host' => '127.0.0.1',
+    'smtp_port' => (string) $greetPort,
+    'smtp_from' => 'qsl@example.org',
+    'inbox_ask' => 'no',
+]);
+if (is_resource($greetProc)) {
+    proc_close($greetProc);
+}
+check(
+    $greetPort > 0
+    && str_contains($greetFail->body, 'SMTP 127.0.0.1:' . $greetPort)
+    && str_contains($greetFail->body, 'did not send an SMTP greeting')
+    && str_contains($greetFail->body, 'port ' . $greetPort)
+    && !str_contains($greetFail->body, 'could not be resolved')
+    && !str_contains($greetFail->body, 'DNS'),
+    'SMTP ohne Begrüßung nennt den fehlenden SMTP-Dienst und den Port, nicht DNS'
+);
 
 $updateRoot = tempDir();
 $updateConfig = $updateRoot . '/config.toml';

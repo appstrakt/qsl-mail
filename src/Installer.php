@@ -252,17 +252,15 @@ final class Installer
                 return InstallI18n::t($lang, 'fail_token');
             }
         } catch (\Throwable $exc) {
-            $message = strtolower($exc->getMessage());
-            if (str_contains($message, 'resolve') || str_contains($message, 'dns') || str_contains($message, 'could not resolve')) {
-                return InstallI18n::t($lang, 'fail_dns') . ' ' . InstallI18n::t($lang, 'wavelog_url_help');
+            $parts = parse_url($url);
+            $host = is_array($parts) ? (string) ($parts['host'] ?? '') : '';
+            $scheme = is_array($parts) ? strtolower((string) ($parts['scheme'] ?? 'https')) : 'https';
+            $port = is_array($parts) && isset($parts['port']) ? (int) $parts['port'] : ($scheme === 'http' ? 80 : 443);
+            $kind = $this->failureKind($host, $exc->getMessage());
+            if ($kind === 'fail_token') {
+                return InstallI18n::t($lang, 'fail_token') . ' ' . InstallI18n::t($lang, 'fail_http');
             }
-            if (str_contains($message, 'timed') || str_contains($message, 'connect') || str_contains($message, 'refused')) {
-                return InstallI18n::t($lang, 'fail_connect') . ' ' . InstallI18n::t($lang, 'wavelog_url_help');
-            }
-            if (str_contains($message, 'ssl') || str_contains($message, 'certificate') || str_contains($message, 'tls')) {
-                return InstallI18n::t($lang, 'fail_tls');
-            }
-            return InstallI18n::t($lang, 'fail_token') . ' ' . InstallI18n::t($lang, 'fail_http');
+            return $this->targetFailure($lang, 'Wavelog', $host, $port, $exc->getMessage()) . ' ' . InstallI18n::t($lang, 'wavelog_url_help');
         }
         return null;
     }
@@ -274,9 +272,13 @@ final class Installer
             if (($draft['qrz_username'] ?? '') === '' || ($draft['qrz_password'] ?? '') === '') {
                 return InstallI18n::t($lang, 'bad_input') . ' ' . InstallI18n::t($lang, 'qrz_help');
             }
-            $response = $this->http->request('GET', 'https://xmldata.qrz.com/xml/current/?username=' . rawurlencode($draft['qrz_username']) . '&password=' . rawurlencode($draft['qrz_password']) . '&agent=qsl-mail', timeout: 8.0);
+            try {
+                $response = $this->http->request('GET', 'https://xmldata.qrz.com/xml/current/?username=' . rawurlencode($draft['qrz_username']) . '&password=' . rawurlencode($draft['qrz_password']) . '&agent=qsl-mail', timeout: 8.0);
+            } catch (\Throwable $exc) {
+                return $this->targetFailure($lang, 'QRZ', 'xmldata.qrz.com', 443, $exc->getMessage());
+            }
             if ($response->status === 0) {
-                return InstallI18n::t($lang, 'fail_connect') . ' QRZ.';
+                return $this->targetFailure($lang, 'QRZ', 'xmldata.qrz.com', 443, '');
             }
             if (Callbook::findXmlText($response->body, 'Key') === null) {
                 return InstallI18n::t($lang, 'fail_auth') . ' QRZ: ' . (Callbook::findXmlText($response->body, 'Error') ?: '');
@@ -286,9 +288,13 @@ final class Installer
             if (($draft['hamqth_username'] ?? '') === '' || ($draft['hamqth_password'] ?? '') === '') {
                 return InstallI18n::t($lang, 'bad_input') . ' ' . InstallI18n::t($lang, 'ham_help');
             }
-            $response = $this->http->request('GET', 'https://www.hamqth.com/xml.php?u=' . rawurlencode($draft['hamqth_username']) . '&p=' . rawurlencode($draft['hamqth_password']), timeout: 8.0);
+            try {
+                $response = $this->http->request('GET', 'https://www.hamqth.com/xml.php?u=' . rawurlencode($draft['hamqth_username']) . '&p=' . rawurlencode($draft['hamqth_password']), timeout: 8.0);
+            } catch (\Throwable $exc) {
+                return $this->targetFailure($lang, 'HamQTH', 'www.hamqth.com', 443, $exc->getMessage());
+            }
             if ($response->status === 0) {
-                return InstallI18n::t($lang, 'fail_connect') . ' HamQTH.';
+                return $this->targetFailure($lang, 'HamQTH', 'www.hamqth.com', 443, '');
             }
             if (Callbook::findXmlText($response->body, 'session_id') === null) {
                 return InstallI18n::t($lang, 'fail_auth') . ' HamQTH.';
@@ -308,8 +314,7 @@ final class Installer
             }
             $fp = @stream_socket_client('ssl://' . $host . ':' . $port, $errno, $errstr, 8);
             if ($fp === false) {
-                $hint = str_contains(strtolower($errstr), 'certificate') || str_contains(strtolower($errstr), 'ssl') ? 'fail_tls' : 'fail_connect';
-                return InstallI18n::t($lang, $hint) . ' IMAP ' . $host . ':' . $port . '. ' . $errstr;
+                return $this->targetFailure($lang, 'IMAP', $host, $port, (string) $errstr);
             }
             fclose($fp);
         }
@@ -327,14 +332,13 @@ final class Installer
         $remote = (($draft['smtp_ssl'] ?? '') === '1' ? 'ssl://' : '') . $host . ':' . $port;
         $fp = @stream_socket_client($remote, $errno, $errstr, 8);
         if ($fp === false) {
-            $hint = str_contains(strtolower($errstr), 'certificate') || str_contains(strtolower($errstr), 'ssl') ? 'fail_tls' : 'fail_connect';
-            return InstallI18n::t($lang, $hint) . ' SMTP ' . $host . ':' . $port . '. ' . InstallI18n::t($lang, 'fail_dns');
+            return $this->targetFailure($lang, 'SMTP', $host, $port, (string) $errstr);
         }
         stream_set_timeout($fp, 8);
         $banner = (string) fgets($fp, 512);
         fclose($fp);
         if (!str_starts_with($banner, '220')) {
-            return InstallI18n::t($lang, 'fail_connect') . ' SMTP.';
+            return $this->targetFailure($lang, 'SMTP', $host, $port, 'no SMTP greeting');
         }
         return null;
     }
@@ -552,6 +556,58 @@ label.choice{display:inline-block;margin:0 1rem .4rem 0}
 .help{color:#444;font-size:.95rem} .error,.bad{color:#8a1f1f} .ok{color:#1d5c32} .warn{color:#7a5b00}
 button{padding:.4rem .8rem;margin-right:.4rem}
 </style></head><body>' . $body . '</body></html>';
+    }
+
+    private function targetFailure(string $lang, string $service, string $host, int $port, string $detail): string
+    {
+        $kind = $this->failureKind($host, $detail);
+        $hint = match ($kind) {
+            'fail_dns' => InstallI18n::t($lang, $kind, $host),
+            'fail_connect', 'fail_refused', 'fail_timeout', 'fail_greeting' => InstallI18n::t($lang, $kind, (string) $port),
+            default => InstallI18n::t($lang, $kind),
+        };
+        $text = $service . ' ' . $host . ':' . $port . '. ' . $hint;
+        $detail = trim($detail);
+        return $detail === '' ? $text : $text . ' ' . $detail;
+    }
+
+    private function failureKind(string $host, string $detail): string
+    {
+        $text = strtolower($detail);
+        $bareHost = trim($host, '[]');
+        $namedHost = $bareHost !== '' && filter_var($bareHost, FILTER_VALIDATE_IP) === false;
+        if ($namedHost && (
+            str_contains($text, 'could not resolve')
+            || str_contains($text, 'getaddrinfo')
+            || str_contains($text, 'name or service not known')
+            || str_contains($text, 'nodename nor servname')
+            || str_contains($text, 'temporary failure in name resolution')
+            || str_contains($text, 'no address associated')
+        )) {
+            return 'fail_dns';
+        }
+        if (str_contains($text, 'no smtp greeting')) {
+            return 'fail_greeting';
+        }
+        if (
+            str_contains($text, 'certificate')
+            || str_contains($text, 'handshake')
+            || str_contains($text, 'ssl operation failed')
+            || str_contains($text, 'unable to enable crypto')
+            || preg_match('/\b(?:ssl|tls)\b.{0,48}\b(?:fail|failed|error|wrong)\b/', $text) === 1
+        ) {
+            return 'fail_tls';
+        }
+        if (str_contains($text, 'timed out') || str_contains($text, 'timeout')) {
+            return 'fail_timeout';
+        }
+        if (str_contains($text, 'refused') || str_contains($text, 'could not connect') || str_contains($text, 'failed to connect')) {
+            return 'fail_refused';
+        }
+        if (str_contains($text, 'token') || str_contains($text, 'unauthorized') || str_contains($text, '401') || str_contains($text, '403')) {
+            return 'fail_token';
+        }
+        return 'fail_connect';
     }
 
     private function toml(string $value): string
