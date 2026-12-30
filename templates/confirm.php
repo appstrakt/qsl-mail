@@ -96,6 +96,10 @@ $cardForHtml = !empty($record)
     </div>
   </header>
   <main class="confirm-card">
+    <div class="auth-brand">
+      <img class="brand-logo auth-brand-logo" src="<?= $h($basePath) ?>/app-logo" alt="">
+      <p class="auth-brand-name">QSL-Mail</p>
+    </div>
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
 

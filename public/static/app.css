@@ -1250,7 +1250,12 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
   margin: 0 0 1rem;
   text-align: center;
 }
-.auth-brand-logo { height: 64px; max-width: 220px; }
+.auth-brand-logo {
+  height: 120px;
+  max-width: 280px;
+  background-color: transparent;
+  border-radius: 0;
+}
 .auth-brand-name {
   margin: 0;
   font-size: 1.35rem;
@@ -1273,7 +1278,7 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
 }
 .auth-field .text-input { padding-left: 2.15rem; }
 @media (max-width: 600px) {
-  .auth-brand-logo { height: 52px; }
+  .auth-brand-logo { height: 96px; max-width: 220px; }
   .auth-brand-name { font-size: 1.2rem; }
 }
 .qth-station { gap: 0.6rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--qsl-border); overflow-wrap: anywhere; }

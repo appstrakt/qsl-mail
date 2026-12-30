@@ -683,7 +683,14 @@ $token = $tokenMatch[1] ?? '';
 check($fake->patches[0][0] === 42 && $fake->patches[0][1] === ['qsl_sent' => 'R'], 'PATCH setzt nur qsl_sent=R nach Versand bei gesetztem PSE QSL');
 
 $confirm = $app->handle('GET', '/bestaetigen/' . $token);
-check($confirm->status === 200 && str_contains($confirm->body, 'Empfang bestätigen'), 'Bestätigungsseite');
+check(
+    $confirm->status === 200 && str_contains($confirm->body, 'Empfang bestätigen')
+    && str_contains($confirm->body, 'class="auth-brand"')
+    && str_contains($confirm->body, 'class="brand-logo auth-brand-logo" src="/app-logo"')
+    && str_contains($confirm->body, 'class="auth-brand-name">QSL-Mail</p>')
+    && strpos($confirm->body, 'class="auth-brand"') < strpos($confirm->body, 'class="panel card"'),
+    'Bestätigungsseite'
+);
 check(str_contains($confirm->body, 'card-a6'), 'Bestätigungsseite begrenzt Karte auf DIN A6');
 $confirmPickDe = $app->handle('GET', '/bestaetigen/' . $token, ['lang' => 'de'], [], [], 'en-US')->body;
 $confirmPickEn = $app->handle('GET', '/bestaetigen/' . $token, ['lang' => 'en'], [], [], 'de-DE')->body;
@@ -3006,8 +3013,9 @@ check(
     && preg_match('/\.brand-logo \{[^}]*background-color: #f8f9fa;[^}]*border-radius: 10px;/', $appCss) === 1
     && preg_match('/\.footer-logo-chip \{[^}]*background-color: #f8f9fa;[^}]*border-radius: 8px;/', $appCss) === 1
     && preg_match('/\[data-qsl-surface="light"\] \.brand-logo \{[^}]*background-color: transparent;/', $appCss) === 1
-    && preg_match('/\[data-qsl-surface="light"\] \.footer-logo-chip \{[^}]*background-color: transparent;/', $appCss) === 1,
-    'Logos stehen auf dunklen Theme-Flächen auf hellem Feld, auf hellen Flächen frei (Helligkeit von Header und Footer gemessen)'
+    && preg_match('/\[data-qsl-surface="light"\] \.footer-logo-chip \{[^}]*background-color: transparent;/', $appCss) === 1
+    && preg_match('/\.auth-brand-logo \{[^}]*height: 120px;[^}]*background-color: transparent;[^}]*border-radius: 0;/', $appCss) === 1,
+    'Logos stehen auf dunklen Theme-Flächen auf hellem Feld, auf hellen Flächen frei; das Logo über Anmeldung und Bestätigung ist größer und ohne Feld'
 );
 
 $subRootNavPages = [
@@ -7423,8 +7431,12 @@ foreach (array_keys(QslMail\ConfirmI18n::LANGUAGES) as $rqL) {
 }
 check($rqLangOk && str_contains($rqApp->handle('GET', '/request', [], [], [], 'fr-FR')->body, 'Vérifier le QSO'), '/request ist ohne Anmeldung in allen Sprachen von /bestaetigen erreichbar');
 check(
-    !str_contains($rqGet('/request')->body, 'class="header-user"') && !str_contains($rqGet('/request')->body, 'fa-user'),
-    'Öffentliche Anfrageseite zeigt weder fa-user noch Rufzeichen im Header'
+    !str_contains($rqGet('/request')->body, 'class="header-user"') && !str_contains($rqGet('/request')->body, 'fa-user')
+    && str_contains($rqGet('/request')->body, 'class="auth-brand"')
+    && str_contains($rqGet('/request')->body, 'class="brand-logo auth-brand-logo" src="/app-logo"')
+    && str_contains($rqGet('/request')->body, 'class="auth-brand-name">QSL-Mail</p>')
+    && strpos($rqGet('/request')->body, 'class="auth-brand"') < strpos($rqGet('/request')->body, 'id="request-form"'),
+    'Öffentliche Anfrageseite zeigt weder fa-user noch Rufzeichen im Header, Logo und Name stehen über dem Formular'
 );
 
 $rqCallsBefore = $rqU->stationCalls;

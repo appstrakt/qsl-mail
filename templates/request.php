@@ -88,6 +88,10 @@ $fields = [
     </div>
   </header>
   <main class="confirm-card" data-request-state="<?= $h($state) ?>">
+    <div class="auth-brand">
+      <img class="brand-logo auth-brand-logo" src="<?= $h($basePath) ?>/app-logo" alt="">
+      <p class="auth-brand-name">QSL-Mail</p>
+    </div>
     <?php if (!empty($error)): ?><div class="banner error" role="alert"<?= !empty($miss) ? ' id="request-miss"' : '' ?>><?= $h($error) ?></div><?php endif; ?>
     <?php if ($state === 'form'): ?>
     <section class="panel card">
