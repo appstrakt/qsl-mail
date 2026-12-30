@@ -1,6 +1,6 @@
 # Handbuch QSL-Mail
 
-Dieses Handbuch beschreibt die Abläufe. Die Hilfe auf jeder Seite erklärt die Bedienelemente genau dieser Seite. Fragezeichen an einzelnen Feldern zeigen einen kurzen Hinweis.
+Dieses Handbuch beschreibt die Abläufe. Die Hilfe auf den Betreiberseiten, der Registrierung, der Vorschau und der Bestätigung erklärt die Bedienelemente genau dieser Seite. Die Anmeldeseite zeigt diese Hilfe nicht. Fragezeichen an einzelnen Feldern zeigen einen kurzen Hinweis.
 
 Es enthält keine Zugangsdaten, Token oder Passwörter.
 

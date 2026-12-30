@@ -312,7 +312,7 @@ Nicht enthalten sind `config.toml` samt Zugangsdaten, `data/secret.key`, die Log
 
 ## Hilfe
 
-Auf jeder Betreiberseite, der Anmeldung, der Vorschau und der Bestätigungsseite gibt es auf Deutsch und Englisch **Hilfe zu dieser Seite**. Fragezeichen an Filtern, Häkchen, Designwahl, Token, Layoutfeldern und Rollen zeigen einen kurzen Hinweis. Das **Handbuch** steht im Menü unter `/handbuch` und als Text in `docs/handbuch.md`. `docs/handbuch.md` ist deutsch. Die Anfrageseite `/request` hat keine eigene Hilfe.
+Auf jeder Betreiberseite, der Registrierung, der Vorschau und der Bestätigungsseite gibt es auf Deutsch und Englisch **Hilfe zu dieser Seite**. Die Anmeldeseite zeigt diese Hilfe nicht. Fragezeichen an Filtern, Häkchen, Designwahl, Token, Layoutfeldern und Rollen zeigen einen kurzen Hinweis. Das **Handbuch** steht im Menü unter `/handbuch` und als Text in `docs/handbuch.md`. `docs/handbuch.md` ist deutsch. Die Anfrageseite `/request` hat keine eigene Hilfe.
 
 ## Tests
 

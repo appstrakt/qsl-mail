@@ -4,7 +4,6 @@ $h = static fn(mixed $value): string => htmlspecialchars((string) $value, ENT_QU
 $basePath = (string) ($basePath ?? '');
 $assetBase = (string) ($assetBase ?? '');
 require __DIR__ . '/_i18n.php';
-require __DIR__ . '/_help.php';
 $langSwitchPath = '/anmelden';
 $langSwitchQuery = [];
 if (!empty($weiter) && $weiter !== '/') {
@@ -35,6 +34,10 @@ if (!empty($weiter) && $weiter !== '/') {
   </header>
   <main>
     <div class="auth-page">
+      <div class="auth-brand">
+        <img class="brand-logo auth-brand-logo" src="<?= $h($basePath) ?>/app-logo" alt="">
+        <p class="auth-brand-name">QSL-Mail</p>
+      </div>
       <?php if (!empty($error)): ?><div class="banner error" role="alert"><?= $h($error) ?></div><?php endif; ?>
       <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
       <section class="panel card">
@@ -49,10 +52,18 @@ if (!empty($weiter) && $weiter !== '/') {
           <input type="hidden" name="csrf_token" value="<?= $h($login_csrf ?? '') ?>">
           <input type="hidden" name="weiter" value="<?= $h($weiter ?? '/') ?>">
           <label><?= $h($tr('login.username')) ?>
-            <input type="text" name="username" class="text-input username" value="<?= $h($username ?? '') ?>" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required autofocus>
+            <span class="auth-field">
+              <?php /* Font Awesome Free 6.7.2 solid user, CC BY 4.0. */ ?>
+              <svg class="auth-field-icon" viewBox="0 0 448 512" aria-hidden="true" focusable="false"><path d="M224 256A128 128 0 1 0 224 0a128 128 0 1 0 0 256zm-45.7 48C79.8 304 0 383.8 0 482.3C0 498.7 13.3 512 29.7 512l388.6 0c16.4 0 29.7-13.3 29.7-29.7C448 383.8 368.2 304 269.7 304l-91.4 0z"/></svg>
+              <input type="text" name="username" class="text-input username" value="<?= $h($username ?? '') ?>" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required autofocus>
+            </span>
           </label>
           <label><?= $h($tr('login.password')) ?>
-            <input type="password" name="password" class="text-input" autocomplete="current-password" maxlength="1024" required>
+            <span class="auth-field">
+              <?php /* Font Awesome Free 6.7.2 solid lock, CC BY 4.0. */ ?>
+              <svg class="auth-field-icon" viewBox="0 0 448 512" aria-hidden="true" focusable="false"><path d="M144 144v48H304V144c0-44.2-35.8-80-80-80s-80 35.8-80 80zM80 192V144C80 64.5 144.5 0 224 0s144 64.5 144 144v48h16c35.3 0 64 28.7 64 64V448c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V256c0-35.3 28.7-64 64-64H80z"/></svg>
+              <input type="password" name="password" class="text-input" autocomplete="current-password" maxlength="1024" required>
+            </span>
           </label>
           <div class="row actions">
             <button type="submit"><?= $h($tr('login.submit')) ?></button>
@@ -63,7 +74,6 @@ if (!empty($weiter) && $weiter !== '/') {
         </form>
 <?php endif; ?>
       </section>
-      <?php qsl_page_help('login', false); ?>
     </div>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>

@@ -3541,8 +3541,18 @@ check(
     && csrfFrom($loginPage->body) === setCookieValue($loginPage, Auth::LOGIN_CSRF_COOKIE)
     && str_contains($loginCsrfHeader, 'HttpOnly') && str_contains($loginCsrfHeader, 'Secure') && str_contains($loginCsrfHeader, 'SameSite=Lax')
     && !str_contains($loginPage->body, '>Registrieren<')
-    && strpos($loginPage->body, 'id="seitenhilfe"') > strpos($loginPage->body, 'auth-form'),
-    'Anmeldeseite im Wavelog-Theme mit CSRF-Token, Hinweis auf den ersten Administrator per CLI, Hilfe unter dem Formular'
+    && !str_contains($loginPage->body, 'id="seitenhilfe"')
+    && !str_contains($loginPage->body, 'Hilfe zu dieser Seite')
+    && str_contains($loginPage->body, 'class="auth-brand"')
+    && str_contains($loginPage->body, 'class="brand-logo auth-brand-logo" src="/app-logo"')
+    && str_contains($loginPage->body, 'class="auth-brand-name">QSL-Mail</p>')
+    && strpos($loginPage->body, 'class="auth-brand"') < strpos($loginPage->body, 'class="panel card"')
+    && str_contains($loginPage->body, 'Benutzername')
+    && str_contains($loginPage->body, 'Passwort')
+    && substr_count($loginPage->body, 'class="auth-field-icon"') === 2
+    && str_contains($loginPage->body, 'name="username"')
+    && str_contains($loginPage->body, 'name="password"'),
+    'Anmeldeseite zeigt Logo und Namen über der Karte, beschriftete Felder mit Icons, ohne Seitenhilfe'
 );
 
 $adminId = $authApp->store->createUser('Admin', LocalUserDirectory::hashPassword('admin-passwort-123'), AuthUser::ROLE_ADMIN, false);
@@ -3792,6 +3802,7 @@ $registerClosedPost = $authApp->handle('POST', '/registrieren', [], ['username' 
 check(
     $loginAfterAdmin->status === 200
     && !str_contains($loginAfterAdmin->body, '>Registrieren<')
+    && !str_contains($loginAfterAdmin->body, 'id="seitenhilfe"')
     && !str_contains($loginAfterAdmin->body, 'Der Administrator meldet sich mit dem lokalen Namen')
     && $registerClosed->status === 303 && str_starts_with((string) ($registerClosed->headers['Location'] ?? ''), '/anmelden')
     && $registerClosedPost->status === 303
@@ -3816,6 +3827,7 @@ check(
     ($enableReg->headers['Location'] ?? '') === '/benutzer?hinweis=registrierung'
     && str_contains($loginRegOpen->body, '>Registrieren<')
     && $registerForm->status === 200 && str_contains($registerForm->body, 'Registrieren')
+    && strpos($registerForm->body, 'id="seitenhilfe"') > strpos($registerForm->body, 'auth-form')
     && $registerOk->status === 303 && ($registerOk->headers['Location'] ?? '') === '/anmelden?registriert=1'
     && $newUser !== null && $newUser['role'] === AuthUser::ROLE_OPERATOR && $newUser['must_change_password'] === false
     && $newLogin->status === 303 && is_string($newCookie)
@@ -4045,12 +4057,16 @@ check(
 $wlLoginPage = $wlApp->handle('GET', '/anmelden');
 check(
     $wlLoginPage->status === 200 && str_contains($wlLoginPage->body, 'Benutzername')
-    && str_contains($wlLoginPage->body, 'Wavelog-Benutzername') && str_contains($wlLoginPage->body, 'nach der Anmeldung')
+    && str_contains($wlLoginPage->body, 'Passwort')
+    && str_contains($wlLoginPage->body, 'name="username"')
+    && str_contains($wlLoginPage->body, 'name="password"')
     && !str_contains($wlLoginPage->body, 'Passwort oder Wavelog-API-Token')
+    && !str_contains($wlLoginPage->body, 'name="wavelog_token"')
     && !str_contains($wlLoginPage->body, 'bin/benutzer.php')
     && !str_contains($wlLoginPage->body, 'Der Administrator meldet sich mit dem lokalen Namen und dem Passwort aus dem Installer an.')
     && !str_contains($wlLoginPage->body, 'Den persönlichen Wavelog-API-v2-Token')
-    && strpos($wlLoginPage->body, 'id="seitenhilfe"') > strpos($wlLoginPage->body, 'auth-form'),
+    && !str_contains($wlLoginPage->body, 'id="seitenhilfe"')
+    && str_contains($wlLoginPage->body, 'class="auth-brand-name">QSL-Mail</p>'),
     'Anmeldeseite im Modus wavelog fragt Benutzername und Passwort; der Token kommt erst nach der Anmeldung'
 );
 
@@ -5641,7 +5657,6 @@ $helpPages = [
     'Benutzer' => $cardGet('thomas', '/benutzer'),
     'E-Mail-Empfang' => $cardGet('thomas', '/posteingang'),
     'Sicherung' => $cardGet('thomas', '/sicherung'),
-    'Anmeldung' => $cardApp->handle('GET', '/anmelden'),
     'Vorschau' => $cardGet('neu', '/vorschau/501', ['station_id' => '15']),
     'Bestätigung' => $cardApp->handle('GET', '/bestaetigen/' . $blankToken),
     'Handbuch' => $cardGet('neu', '/handbuch', ['station_id' => '15']),
@@ -5661,7 +5676,7 @@ foreach ($helpPages as $helpLabel => $helpPage) {
         $helpMissing[] = $helpLabel;
     }
 }
-check($helpMissing === [], 'Jede Seite hat eine Hilfe zu genau dieser Seite' . ($helpMissing !== [] ? ': ' . implode(', ', $helpMissing) : ''));
+check($helpMissing === [], 'Jede geprüfte Seite außer der Anmeldung hat eine Hilfe zu genau dieser Seite' . ($helpMissing !== [] ? ': ' . implode(', ', $helpMissing) : ''));
 
 $helpOverview = $helpPages['Übersicht']->body;
 check(

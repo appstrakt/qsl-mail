@@ -677,7 +677,7 @@ $tryInstallLogin = static function (string $config, string $data, string $userna
             'session' => $cookieFrom($login->cookies, Auth::SESSION_COOKIE) !== '',
             'wrong_local' => str_contains($login->body, 'Username or password is wrong.'),
             'wrong_wavelog' => str_contains($login->body, 'Username or password is wrong.'),
-            'form_username' => str_contains($page->body, 'Username') && str_contains($page->body, 'after sign-in'),
+            'form_username' => str_contains($page->body, 'Username') && str_contains($page->body, 'name="username"') && !str_contains($page->body, 'id="seitenhilfe"'),
         ];
     });
 };
