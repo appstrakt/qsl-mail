@@ -6,7 +6,7 @@ Es enthält keine Zugangsdaten, Token oder Passwörter.
 
 ## Installation
 
-Neue Installationen richtet der Installer im Browser ein. Er startet auf Englisch, Deutsch ist wählbar. Er prüft die PHP-Version von Wavelog, fragt ob Wavelog auf demselben Server liegt, und liest dessen Konfiguration und Mail-Einstellungen dann nur. In Wavelog wird nichts geschrieben. QRZ, HamQTH und SMTP sind Fragen und dürfen leer bleiben. Die Anmeldemodi `local` und `wavelog` sind beide wählbar. Der Benutzername `admin` darf umbenannt werden, das Passwort muss geändert werden. Nach dem Abschluss ist der Installer gesperrt, solange `config.toml` vorhanden ist. Ein Update mit vorhandener `config.toml` öffnet den Installer nicht und lässt die Daten stehen.
+Neue Installationen richtet der Installer im Browser ein. Er startet auf Englisch, Deutsch ist wählbar. Er prüft die PHP-Version von Wavelog, fragt ob Wavelog auf demselben Server liegt, und liest dessen Konfiguration und Mail-Einstellungen dann nur. In Wavelog wird nichts geschrieben. Ein eigener Schritt fragt, ob die Benutzer aus Wavelog übernommen oder lokale Benutzer angelegt werden. Bei der Übernahme wird nur gelesen, und die übernommenen Benutzer werden angezeigt. Bei lokalen Benutzern wird der Administrator angelegt oder umbenannt, und das Passwort muss geändert werden. Die Anmeldemodi `local` und `wavelog` bleiben eine getrennte Wahl. QRZ, HamQTH und SMTP sind Fragen und dürfen leer bleiben. Der Benutzername `admin` darf umbenannt werden, das Passwort muss geändert werden. Nach dem Abschluss ist der Installer gesperrt, solange `config.toml` vorhanden ist. Ein Update mit vorhandener `config.toml` öffnet den Installer nicht und lässt die Daten stehen.
 
 ## Einrichtung der Anmeldung
 

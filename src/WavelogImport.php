@@ -4,8 +4,8 @@ declare(strict_types=1);
 namespace QslMail;
 
 /**
- * Reads a local Wavelog installation. Only config.php, database.php and SELECT on options.
- * Never writes files or database rows in Wavelog.
+ * Reads a local Wavelog installation. Only config.php, database.php, SELECT on options and SELECT on users.
+ * Never writes files or database rows in Wavelog. Password hashes are not read.
  */
 final class WavelogImport
 {
@@ -98,6 +98,79 @@ final class WavelogImport
             'smtp_starttls' => $encryption === 'tls' ? '1' : '0',
             'smtp_ssl' => $encryption === 'ssl' ? '1' : '0',
         ], 'error' => null];
+    }
+
+    /**
+     * Reads Wavelog accounts without passwords. Access is read-only.
+     *
+     * @return array{ok:bool,error:?string,users:list<array{username:string,callsign:string,role:string}>,readonly:bool}
+     */
+    public static function readUsers(string $relativePath, string $appRoot): array
+    {
+        $root = self::resolvedRoot($relativePath, $appRoot);
+        if ($root === null) {
+            return ['ok' => false, 'error' => 'users_path_unreadable', 'users' => [], 'readonly' => true];
+        }
+        $databaseFile = $root . '/application/config/database.php';
+        if (!is_readable($databaseFile)) {
+            return ['ok' => false, 'error' => 'users_db_unreadable', 'users' => [], 'readonly' => true];
+        }
+        if (!extension_loaded('mysqli')) {
+            return ['ok' => false, 'error' => 'users_mysqli_missing', 'users' => [], 'readonly' => true];
+        }
+        $opened = self::openDatabase($databaseFile);
+        if ($opened['db'] === null) {
+            return ['ok' => false, 'error' => $opened['error'] ?? 'users_db_connect', 'users' => [], 'readonly' => true];
+        }
+        $db = $opened['db'];
+        $table = '`' . $opened['prefix'] . 'users`';
+        $result = $db->query('SELECT user_name, user_callsign, user_type FROM ' . $table . ' ORDER BY user_name ASC');
+        if ($result === false) {
+            $db->close();
+            return ['ok' => false, 'error' => 'users_unreadable', 'users' => [], 'readonly' => true];
+        }
+        $users = [];
+        while ($row = $result->fetch_assoc()) {
+            $username = trim((string) ($row['user_name'] ?? ''));
+            $callsign = strtoupper(trim((string) ($row['user_callsign'] ?? '')));
+            if ($username === '' && $callsign === '') {
+                continue;
+            }
+            $users[] = [
+                'username' => $username,
+                'callsign' => $callsign,
+                'role' => ((string) ($row['user_type'] ?? '')) === '99' ? AuthUser::ROLE_ADMIN : AuthUser::ROLE_OPERATOR,
+            ];
+        }
+        $db->close();
+        if ($users === []) {
+            return ['ok' => false, 'error' => 'users_empty', 'users' => [], 'readonly' => true];
+        }
+        return ['ok' => true, 'error' => null, 'users' => $users, 'readonly' => true];
+    }
+
+    /** @return array{db:?\mysqli,prefix:string,error:?string} */
+    private static function openDatabase(string $databaseFile): array
+    {
+        $text = (string) file_get_contents($databaseFile);
+        $host = self::dbString($text, 'hostname') ?? 'localhost';
+        $user = self::dbString($text, 'username') ?? '';
+        $pass = self::dbString($text, 'password') ?? '';
+        $name = self::dbString($text, 'database') ?? '';
+        $prefix = self::dbString($text, 'dbprefix') ?? '';
+        if ($user === '' || $name === '' || preg_match('/^[A-Za-z0-9_]*$/', $prefix) !== 1) {
+            return ['db' => null, 'prefix' => '', 'error' => 'users_db_incomplete'];
+        }
+        mysqli_report(MYSQLI_REPORT_OFF);
+        $port = self::dbString($text, 'port');
+        $portNumber = is_string($port) && ctype_digit($port) ? (int) $port : 0;
+        $db = $portNumber > 0 ? @new \mysqli($host, $user, $pass, $name, $portNumber) : @new \mysqli($host, $user, $pass, $name);
+        if ($db->connect_errno) {
+            return ['db' => null, 'prefix' => $prefix, 'error' => 'users_db_connect'];
+        }
+        $db->set_charset('utf8mb4');
+        @$db->query('SET SESSION TRANSACTION READ ONLY');
+        return ['db' => $db, 'prefix' => $prefix, 'error' => null];
     }
 
     /** Local Wavelog installer minimum, or null when that file is absent. */

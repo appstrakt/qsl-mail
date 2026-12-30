@@ -7,7 +7,7 @@ final class Installer
 {
     /** Current Wavelog installer refuses PHP below this. A local Wavelog may require more. */
     public const MIN_PHP = '8.2.0';
-    private const STEPS = ['welcome', 'requirements', 'same', 'wavelog', 'public', 'services', 'admin', 'finish'];
+    private const STEPS = ['welcome', 'requirements', 'same', 'wavelog', 'users', 'public', 'services', 'admin', 'finish'];
 
     public function __construct(
         private ?string $configPath = null,
@@ -142,7 +142,37 @@ final class Installer
             $draft['wavelog_token'] = trim((string) ($post['wavelog_token'] ?? ''));
             $_SESSION['install_draft'] = $draft;
             $problem = $this->checkWavelog($draft['wavelog_url'], $draft['wavelog_token'], $lang);
-            return $problem === null ? ['step' => 'public', 'error' => ''] : ['step' => 'wavelog', 'error' => $problem];
+            return $problem === null ? ['step' => 'users', 'error' => ''] : ['step' => 'wavelog', 'error' => $problem];
+        }
+        if ($step === 'users') {
+            $choice = (string) ($post['users_from'] ?? '');
+            if ($choice !== 'wavelog' && $choice !== 'local') {
+                return ['step' => 'users', 'error' => InstallI18n::t($lang, 'users_choice_missing')];
+            }
+            $draft['users_from'] = $choice;
+            if ($choice === 'local') {
+                $draft['imported_users'] = '';
+                $draft['users_listed'] = '';
+                $_SESSION['install_draft'] = $draft;
+                return ['step' => 'public', 'error' => ''];
+            }
+            if (($draft['same_server'] ?? '') !== 'yes') {
+                $_SESSION['install_draft'] = $draft;
+                return ['step' => 'users', 'error' => InstallI18n::t($lang, 'users_need_same_server')];
+            }
+            $listed = WavelogImport::readUsers((string) ($draft['wavelog_path'] ?? ''), QSLMAIL_ROOT);
+            if (!$listed['ok']) {
+                $draft['imported_users'] = '';
+                $draft['users_listed'] = '';
+                $_SESSION['install_draft'] = $draft;
+                $code = (string) ($listed['error'] ?? 'users_unreadable');
+                return ['step' => 'users', 'error' => InstallI18n::t($lang, $code)];
+            }
+            $draft['imported_users'] = json_encode($listed['users'], JSON_UNESCAPED_UNICODE) ?: '[]';
+            $alreadyListed = ($draft['users_listed'] ?? '') === '1' && ($post['users_accept'] ?? '') === '1';
+            $draft['users_listed'] = '1';
+            $_SESSION['install_draft'] = $draft;
+            return $alreadyListed ? ['step' => 'public', 'error' => ''] : ['step' => 'users', 'error' => ''];
         }
         if ($step === 'public') {
             $draft['public_base_url'] = rtrim(trim((string) ($post['public_base_url'] ?? '')), '/');
@@ -165,6 +195,9 @@ final class Installer
             return $problem === null ? ['step' => 'admin', 'error' => ''] : ['step' => 'services', 'error' => $problem];
         }
         if ($step === 'admin') {
+            if (($draft['users_from'] ?? '') === 'wavelog' && ($draft['users_listed'] ?? '') !== '1') {
+                return ['step' => 'users', 'error' => InstallI18n::t($lang, 'users_choice_missing')];
+            }
             $draft['new_username'] = trim((string) ($post['new_username'] ?? ''));
             $_SESSION['install_draft'] = $draft;
             $problem = $this->changeAdmin($post, $lang);
@@ -368,6 +401,10 @@ final class Installer
             return InstallI18n::t($lang, 'password_short');
         }
         if ($username !== (string) $admin['username']) {
+            $taken = $store->getUserByUsername($username);
+            if ($taken !== null && (int) $taken['id'] !== (int) $admin['id']) {
+                return InstallI18n::t($lang, 'user_bad');
+            }
             $store->renameUser((int) $admin['id'], $username);
         }
         $store->updateUserPassword((int) $admin['id'], LocalUserDirectory::hashPassword($password), false);
@@ -428,6 +465,7 @@ final class Installer
             mkdir($this->dataDir, 0775, true);
         }
         $store = new Store($this->dataDir);
+        $this->importUsers($store, $draft);
         $store->migrateDesignLibrary(QSLMAIL_ROOT . '/assets/clean-install-no-bundled-card');
         $secret = $this->dataDir . '/secret.key';
         if (!is_file($secret)) {
@@ -473,6 +511,25 @@ final class Installer
             $html .= '<h2>' . $this->h($t('wavelog')) . '</h2>';
             $html .= $this->field('wavelog_url', $t('wavelog_url'), (string) ($draft['wavelog_url'] ?? ''), $t('wavelog_url_help'));
             $html .= $this->field('wavelog_token', $t('token'), (string) ($draft['wavelog_token'] ?? ''), $t('token_help'), 'password');
+        } elseif ($step === 'users') {
+            $html .= '<h2>' . $this->h($t('users')) . '</h2>';
+            $html .= '<p>' . $this->h($t('users_ask')) . '</p>';
+            $html .= '<p class="help">' . $this->h($t('users_help')) . '</p>';
+            $from = (string) ($draft['users_from'] ?? '');
+            $html .= '<p><label class="choice"><input type="radio" name="users_from" value="wavelog"' . ($from === 'wavelog' ? ' checked' : '') . '> ' . $this->h($t('users_from_wavelog')) . '</label>';
+            $html .= '<label class="choice"><input type="radio" name="users_from" value="local"' . ($from === 'local' ? ' checked' : '') . '> ' . $this->h($t('users_from_local')) . '</label></p>';
+            $html .= '<p class="help">' . $this->h($t('users_wavelog_help')) . '</p>';
+            $html .= '<p class="help">' . $this->h($t('users_local_help')) . '</p>';
+            $html .= '<p class="help">' . $this->h($t('users_auth_separate')) . '</p>';
+            if ($from === 'wavelog' && ($draft['users_listed'] ?? '') === '1') {
+                $html .= '<input type="hidden" name="users_accept" value="1">';
+                $html .= '<p>' . $this->h($t('users_listed')) . '</p><ul>';
+                foreach ($this->importedUsers($draft) as $user) {
+                    $role = $user['role'] === AuthUser::ROLE_ADMIN ? $t('users_role_admin') : $t('users_role_operator');
+                    $html .= '<li>' . $this->h($user['callsign'] . ' · ' . $user['username'] . ' · ' . $role) . '</li>';
+                }
+                $html .= '</ul><p class="help">' . $this->h($t('readonly')) . '</p>';
+            }
         } elseif ($step === 'public') {
             $html .= '<h2>' . $this->h($t('public')) . '</h2>';
             $html .= $this->field('public_base_url', $t('public_url'), (string) ($draft['public_base_url'] ?? ''), $t('public_help'));
@@ -510,13 +567,21 @@ final class Installer
             $html .= $this->field('inbox_password', 'IMAP ' . $t('password'), (string) ($draft['inbox_password'] ?? ''), '', 'password');
         } elseif ($step === 'admin') {
             $html .= '<h2>' . $this->h($t('admin')) . '</h2><p>' . $this->h($t('admin_intro')) . '</p>';
+            if (($draft['users_from'] ?? '') === 'wavelog') {
+                $html .= '<p class="help">' . $this->h($t('admin_after_import')) . '</p><ul>';
+                foreach ($this->importedUsers($draft) as $user) {
+                    $role = $user['role'] === AuthUser::ROLE_ADMIN ? $t('users_role_admin') : $t('users_role_operator');
+                    $html .= '<li>' . $this->h($user['callsign'] . ' · ' . $user['username'] . ' · ' . $role) . '</li>';
+                }
+                $html .= '</ul>';
+            }
             $html .= $this->field('current_password', $t('current_password'), '', '', 'password');
             $html .= $this->field('new_username', $t('new_username'), (string) ($draft['new_username'] ?? 'admin'), '');
             $html .= $this->field('new_password', $t('new_password'), '', $t('password_help', Config::DEFAULT_MIN_PASSWORD_LENGTH), 'password');
             $html .= $this->field('new_password2', $t('new_password2'), '', '', 'password');
         } elseif ($step === 'finish') {
             $html .= '<h2>' . $this->h($t('finish')) . '</h2><p>' . $this->h($t('finish_intro')) . '</p><ul>';
-            foreach (['wavelog_url', 'public_base_url', 'language', 'auth_mode', 'qrz_ask', 'ham_ask', 'smtp_ask', 'inbox_ask', 'new_username'] as $key) {
+            foreach (['wavelog_url', 'public_base_url', 'language', 'users_from', 'auth_mode', 'qrz_ask', 'ham_ask', 'smtp_ask', 'inbox_ask', 'new_username'] as $key) {
                 $html .= '<li>' . $this->h($key . ': ' . (string) ($draft[$key] ?? '')) . '</li>';
             }
             $html .= '</ul><p class="help">' . $this->h($t('readonly')) . '</p>';
@@ -528,6 +593,57 @@ final class Installer
         }
         $html .= '<button type="submit">' . $this->h($step === 'finish' ? $t('finish') : $t('continue')) . '</button></p></form>';
         return $this->page($lang, $html);
+    }
+
+    /** @param array<string,string> $draft */
+    private function importUsers(Store $store, array $draft): void
+    {
+        if (($draft['users_from'] ?? '') !== 'wavelog') {
+            return;
+        }
+        foreach ($this->importedUsers($draft) as $user) {
+            $username = $this->localUsername($user);
+            if ($username === null || $store->getUserByUsername($username) !== null) {
+                continue;
+            }
+            $store->createUser($username, LocalUserDirectory::hashPassword(bin2hex(random_bytes(16))), $user['role'], true);
+        }
+    }
+
+    /**
+     * @param array<string,string> $draft
+     * @return list<array{username:string,callsign:string,role:string}>
+     */
+    private function importedUsers(array $draft): array
+    {
+        $decoded = json_decode((string) ($draft['imported_users'] ?? ''), true);
+        if (!is_array($decoded)) {
+            return [];
+        }
+        $users = [];
+        foreach ($decoded as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $users[] = [
+                'username' => (string) ($row['username'] ?? ''),
+                'callsign' => (string) ($row['callsign'] ?? ''),
+                'role' => (($row['role'] ?? '') === AuthUser::ROLE_ADMIN) ? AuthUser::ROLE_ADMIN : AuthUser::ROLE_OPERATOR,
+            ];
+        }
+        return $users;
+    }
+
+    /** @param array{username:string,callsign:string,role:string} $user */
+    private function localUsername(array $user): ?string
+    {
+        foreach ([$user['callsign'], $user['username']] as $candidate) {
+            $candidate = trim($candidate);
+            if ($candidate !== '' && LocalUserDirectory::usernameProblem($candidate) === null) {
+                return $candidate;
+            }
+        }
+        return null;
     }
 
     private function field(string $name, string $label, string $value, string $help, string $type = 'text'): string
@@ -555,6 +671,7 @@ input[type=radio],input[type=checkbox]{width:auto;margin:0 .35rem 0 0}
 label.choice{display:inline-block;margin:0 1rem .4rem 0}
 .help{color:#444;font-size:.95rem} .error,.bad{color:#8a1f1f} .ok{color:#1d5c32} .warn{color:#7a5b00}
 button{padding:.4rem .8rem;margin-right:.4rem}
+ul{padding-left:1.2rem}
 </style></head><body>' . $body . '</body></html>';
     }
 

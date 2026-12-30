@@ -84,6 +84,17 @@ check(
 );
 
 $installer->handle('POST', '/install', ['lang' => 'en'], ['wavelog_url' => 'https://log.example.org', 'wavelog_token' => 'wl2_test']);
+$usersForm = $installer->handle('GET', '/install', ['lang' => 'en'], []);
+check(
+    str_contains($usersForm->body, 'Should the users be taken over from Wavelog, or should local users be created?')
+    && str_contains($usersForm->body, 'Take the users over from Wavelog')
+    && str_contains($usersForm->body, 'Create local users')
+    && str_contains($usersForm->body, 'password must be changed')
+    && str_contains($usersForm->body, 'does not replace this question')
+    && !str_contains($usersForm->body, 'Public HTTPS address'),
+    'Installer fragt in einem eigenen Schritt nach Benutzerübernahme oder lokalen Benutzern'
+);
+$installer->handle('POST', '/install', ['lang' => 'en'], ['users_from' => 'local']);
 $publicForm = $installer->handle('GET', '/install', ['lang' => 'en'], []);
 check(str_contains($publicForm->body, 'Public HTTPS address') && str_contains($publicForm->body, 'Wavelog accounts'), 'Installer fragt öffentliche Adresse und beide Anmeldemodi ab');
 $installer->handle('POST', '/install', ['lang' => 'en'], [
@@ -228,10 +239,12 @@ $smtpFailInstaller->handle('POST', '/install', ['lang' => 'en'], []);
 $smtpFailInstaller->handle('POST', '/install', ['lang' => 'en'], []);
 $smtpFailInstaller->handle('POST', '/install', ['lang' => 'en'], ['same_server' => 'no']);
 $smtpFailInstaller->handle('POST', '/install', ['lang' => 'en'], ['wavelog_url' => 'https://log.example.org', 'wavelog_token' => 'wl2_test']);
+$smtpFailInstaller->handle('POST', '/install', ['lang' => 'en'], ['users_from' => 'local']);
 $authPage = $smtpFailInstaller->handle('GET', '/install', ['lang' => 'en'], []);
 check(
     str_contains($authPage->body, 'Local users') && str_contains($authPage->body, 'Wavelog accounts')
-    && str_contains($authPage->body, 'value="local"') && str_contains($authPage->body, 'value="wavelog"'),
+    && str_contains($authPage->body, 'value="local"') && str_contains($authPage->body, 'value="wavelog"')
+    && str_contains($authPage->body, 'This is not the question whether users are taken over from Wavelog'),
     'Anmeldemodus local und wavelog sind beide wählbar'
 );
 $smtpFailInstaller->handle('POST', '/install', ['lang' => 'en'], ['public_base_url' => 'https://qsl.example.org', 'language' => 'en', 'auth_mode' => 'wavelog']);
@@ -306,6 +319,7 @@ $bookInstaller->handle('POST', '/install', ['lang' => 'en'], []);
 $bookInstaller->handle('POST', '/install', ['lang' => 'en'], []);
 $bookInstaller->handle('POST', '/install', ['lang' => 'en'], ['same_server' => 'no']);
 $bookInstaller->handle('POST', '/install', ['lang' => 'en'], ['wavelog_url' => 'https://log.example.org', 'wavelog_token' => 'wl2_test']);
+$bookInstaller->handle('POST', '/install', ['lang' => 'en'], ['users_from' => 'local']);
 $bookInstaller->handle('POST', '/install', ['lang' => 'en'], ['public_base_url' => 'https://qsl.example.org', 'language' => 'en', 'auth_mode' => 'local']);
 $qrzFail = $bookInstaller->handle('POST', '/install', ['lang' => 'en'], [
     'qrz_ask' => 'yes',
@@ -337,6 +351,7 @@ $hamInstaller->handle('POST', '/install', ['lang' => 'en'], []);
 $hamInstaller->handle('POST', '/install', ['lang' => 'en'], []);
 $hamInstaller->handle('POST', '/install', ['lang' => 'en'], ['same_server' => 'no']);
 $hamInstaller->handle('POST', '/install', ['lang' => 'en'], ['wavelog_url' => 'https://log.example.org', 'wavelog_token' => 'wl2_test']);
+$hamInstaller->handle('POST', '/install', ['lang' => 'en'], ['users_from' => 'local']);
 $hamInstaller->handle('POST', '/install', ['lang' => 'en'], ['public_base_url' => 'https://qsl.example.org', 'language' => 'en', 'auth_mode' => 'local']);
 $hamFail = $hamInstaller->handle('POST', '/install', ['lang' => 'en'], [
     'qrz_ask' => 'no',
@@ -400,6 +415,70 @@ check(
     && !str_contains($greetFail->body, 'DNS'),
     'SMTP ohne Begrüßung nennt den fehlenden SMTP-Dienst und den Port, nicht DNS'
 );
+
+$liveUsers = @new mysqli('127.0.0.1', 'fixture_reader', 'fixture-read-only', 'wavelog_fixture', 3307);
+check($liveUsers->connect_errno === 0, 'Wavelog-Benutzerdatenbank für die Übernahme ist erreichbar');
+if ($liveUsers->connect_errno === 0) {
+    $beforeUsers = $liveUsers->query('SELECT user_name, user_callsign, user_type, user_password FROM users ORDER BY user_name')->fetch_all(MYSQLI_ASSOC);
+    $takeRoot = dirname((string) realpath(QSLMAIL_ROOT)) . '/installer-wavelog-fixture';
+    $takeConfig = $installRoot . '/take-config.toml';
+    $takeData = $installRoot . '/take-data';
+    mkdir($takeData, 0775, true);
+    $_SESSION = [];
+    $takeInstaller = new Installer($takeConfig, $takeData, $installHttp);
+    $takeInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+    $takeInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+    $takeInstaller->handle('POST', '/install', ['lang' => 'en'], ['same_server' => 'yes', 'wavelog_path' => $takeRoot]);
+    $takeInstaller->handle('POST', '/install', ['lang' => 'en'], ['wavelog_url' => 'https://log.example.org', 'wavelog_token' => 'wl2_test']);
+    $takeAsk = $takeInstaller->handle('GET', '/install', ['lang' => 'en'], []);
+    $takeListed = $takeInstaller->handle('POST', '/install', ['lang' => 'en'], ['users_from' => 'wavelog']);
+    $afterUsers = $liveUsers->query('SELECT user_name, user_callsign, user_type, user_password FROM users ORDER BY user_name')->fetch_all(MYSQLI_ASSOC);
+    $liveUsers->close();
+    check(
+        str_contains($takeAsk->body, 'Should the users be taken over from Wavelog')
+        && str_contains($takeListed->body, 'DL1ABC')
+        && str_contains($takeListed->body, 'dl1abc')
+        && str_contains($takeListed->body, 'DL2XYZ')
+        && str_contains($takeListed->body, 'Administrator')
+        && str_contains($takeListed->body, 'Operator')
+        && str_contains($takeListed->body, 'only read')
+        && !str_contains($takeListed->body, 'not-a-real-hash')
+        && $beforeUsers === $afterUsers,
+        'Übernahme aus Wavelog liest nur und zeigt die übernommenen Benutzer'
+    );
+    $takeInstaller->handle('POST', '/install', ['lang' => 'en'], ['users_from' => 'wavelog', 'users_accept' => '1']);
+    $takeInstaller->handle('POST', '/install', ['lang' => 'en'], ['public_base_url' => 'https://qsl.example.org', 'language' => 'en', 'auth_mode' => 'local']);
+    $takeInstaller->handle('POST', '/install', ['lang' => 'en'], ['qrz_ask' => 'no', 'ham_ask' => 'no', 'smtp_ask' => 'no', 'inbox_ask' => 'no']);
+    $takeAdmin = $takeInstaller->handle('GET', '/install', ['lang' => 'en'], []);
+    check(
+        str_contains($takeAdmin->body, 'must not stay admin')
+        && str_contains($takeAdmin->body, 'DL1ABC')
+        && str_contains($takeAdmin->body, 'DL2XYZ'),
+        'Nach der Übernahme bleibt die Passwortänderung des Administrators Pflicht'
+    );
+    $takeInstaller->handle('POST', '/install', ['lang' => 'en'], [
+        'current_password' => 'admin',
+        'new_username' => 'chef',
+        'new_password' => 'neues-passwort',
+        'new_password2' => 'neues-passwort',
+    ]);
+    $takeInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+    $takeStore = new Store($takeData);
+    $importedAdmin = $takeStore->getUserByUsername('DL1ABC');
+    $importedOperator = $takeStore->getUserByUsername('DL2XYZ');
+    check(
+        $takeInstaller->finished()
+        && $takeStore->getUserByUsername('chef') !== null
+        && $importedAdmin !== null
+        && $importedAdmin['role'] === 'admin'
+        && $importedAdmin['must_change_password'] === true
+        && $importedOperator !== null
+        && $importedOperator['role'] === 'operator'
+        && $importedOperator['must_change_password'] === true
+        && !password_verify('not-a-real-hash', (string) $importedAdmin['password_hash']),
+        'Übernommene Wavelog-Benutzer werden ohne Wavelog-Passwort in QSL-Mail angelegt'
+    );
+}
 
 $updateRoot = tempDir();
 $updateConfig = $updateRoot . '/config.toml';

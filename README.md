@@ -10,7 +10,7 @@ Das Beta-Paket 0.8 enthält `tests/` und `docs/`.
 
 ## Einrichtung
 
-Neue Installationen öffnen den Installer im Browser. Er prüft die Voraussetzungen, übernimmt auf demselben Server Werte aus Wavelog nur lesend, schreibt `config.toml` und sperrt sich danach. Ohne `config.toml` zeigt die App den Installer. Eine bestehende `config.toml` bleibt beim Update erhalten.
+Neue Installationen öffnen den Installer im Browser. Er prüft die Voraussetzungen, übernimmt auf demselben Server Werte aus Wavelog nur lesend, schreibt `config.toml` und sperrt sich danach. Ein eigener Schritt fragt, ob die Benutzer aus Wavelog übernommen oder lokale Benutzer angelegt werden. Bei der Übernahme wird die Benutzertabelle nur gelesen und die gefundenen Benutzer werden angezeigt. Der Anmeldemodus `local` oder `wavelog` bleibt eine getrennte Wahl. Ohne `config.toml` zeigt die App den Installer. Eine bestehende `config.toml` bleibt beim Update erhalten.
 
 ```bash
 cp config.example.toml config.toml
