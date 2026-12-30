@@ -14,7 +14,7 @@ Die englische Installationsanleitung steht in [`docs/installation-en.md`](docs/i
 
 Neue Installationen öffnen den Installer im Browser. Er prüft die Voraussetzungen, übernimmt auf demselben Server Werte aus Wavelog nur lesend, schreibt `config.toml` und sperrt sich danach. Ein eigener Schritt fragt, ob die Benutzer aus Wavelog übernommen oder lokale Benutzer angelegt werden. Bei der Übernahme wird die Benutzertabelle nur gelesen. Die gefundenen Benutzer stehen in einem Fenster mit fester Höhe und Bildlauf. Wavelog-Administratoren (`user_type` 99) erscheinen rot und haben darunter eine Tickbox, ob sie in QSL-Mail Administrator bleiben. Im Datenbankmodus darf der Web-Token des lokalen Administrators fehlen; die Übernahme bleibt dann möglich. Andere Benutzer tragen ihren Token weiter nach der Anmeldung ein. Der Anmeldemodus `local` oder `wavelog` bleibt eine getrennte Wahl. Ohne `config.toml` zeigt die App den Installer. Eine bestehende `config.toml` bleibt beim Update erhalten. Der Administrator bekommt ein neues Passwort mit mindestens 8 Zeichen; das Startpasswort wird dabei nicht abgefragt und darf nicht `admin` bleiben. Über die Schritte lässt sich eine frühere Seite korrigieren, eingegebene Werte bleiben stehen.
 
-Nach der Installation `php bin/adressen.php` etwa alle 15 Minuten einplanen, und `php bin/posteingang.php` wenn der Mailempfang an ist. Als denselben Benutzer ausführen, unter dem die Website läuft. Der Installer zeigt dafür eine Copy-Paste-Vorlage mit den Pfaden dieser Installation.
+Nach der Installation `php bin/adressen.php` etwa alle 15 Minuten einplanen, `php bin/posteingang.php` wenn der Mailempfang an ist, und `php bin/hinweise.php` einmal am Tag. Als denselben Benutzer ausführen, unter dem die Website läuft. Der Installer zeigt dafür eine Copy-Paste-Vorlage mit den Pfaden dieser Installation.
 
 ```bash
 cp config.example.toml config.toml
@@ -164,7 +164,8 @@ Den Befehl als derselbe Systembenutzer ausführen, unter dem PHP für die Domain
 
 - Weitere Benutzer legt ein Administrator unter **Benutzer** an. Rollen: **Administrator** (alles, inklusive Benutzerverwaltung, Standardkarten, E-Mail-Empfang und Systemeinstellungen der QSL-Anfragen) und **Betreiber** (alle Seiten außer Benutzerverwaltung und E-Mail-Empfang).
 - Die öffentliche Registrierung ist standardmäßig aus. Unter **Benutzer** kann ein Administrator sie einschalten. Dann zeigt die Anmeldeseite **Registrieren**. Ausgeschaltet fehlt der Button, und `/registrieren` ist nicht erreichbar.
-- Neue Benutzer und zurückgesetzte Passwörter müssen beim nächsten Anmelden ein eigenes Passwort festlegen. Es gibt keinen E-Mail-Versand für Passwörter.
+- Neue Benutzer und zurückgesetzte Passwörter müssen beim nächsten Anmelden ein eigenes Passwort festlegen.
+- Unter **Konto** trägt jedes Konto eine E-Mail-Adresse ein. Im lokalen Anmeldemodus steht auf der Anmeldeseite **Passwort vergessen**. Der Link geht an die hinterlegte Adresse und gilt eine Stunde. Ohne Adresse bleibt die Antwort gleich. Im Datenbankmodus bleibt die Wavelog-Anmeldung; der lokale Administrator ist einbezogen, wenn er eine Adresse hat. Hinweise zu erhaltenen oder angefragten QSL-Karten sind optional: keine Mail, sofort oder einmal pro Tag.
 - Eigenes Passwort ändern: **Konto** im Menü. Neue Passwörter brauchen mindestens `min_password_length` Zeichen (Standard 8).
 - Jeder Benutzer hinterlegt unter **Konto** seinen eigenen Wavelog-API-Token (siehe [Getrennte Konten](#getrennte-konten)). Der erste Administrator übernimmt die bisherigen Daten und arbeitet ohne eigenen Token mit `wavelog_token` aus `config.toml` weiter.
 - Ausgesperrt: `php bin/benutzer.php passwort-setzen <name>` setzt ein neues Passwort und beendet alle Sitzungen dieses Benutzers. `php bin/benutzer.php liste` zeigt alle Benutzer.
@@ -260,6 +261,12 @@ Administratoren schalten den Empfang auf der Seite **E-Mail-Empfang** (`/postein
 
 ```bash
 */10 * * * * php /pfad/zu/qsl-mail/bin/posteingang.php
+```
+
+Die Tageshinweise zu QSL-Karten einmal am Tag einplanen, ebenfalls als derselbe Benutzer wie die Website:
+
+```bash
+15 7 * * * php /pfad/zu/qsl-mail/bin/hinweise.php
 ```
 
 Ab dann trägt jede verschickte Mail eine zufällige `Message-ID`, `Reply-To` und einen deutsch-englischen Hinweis am Ende des Textes, auch bei gespeicherten Vorlagen. Ausgenommen ist die Dankesmail für QSL-Anfragen mit Upload.

@@ -165,8 +165,10 @@ check(
     && str_contains($done->body, 'same user as the website')
     && str_contains($done->body, (realpath(QSLMAIL_ROOT) ?: QSLMAIL_ROOT) . '/bin/adressen.php')
     && str_contains($done->body, (realpath(QSLMAIL_ROOT) ?: QSLMAIL_ROOT) . '/bin/posteingang.php')
+    && str_contains($done->body, (realpath(QSLMAIL_ROOT) ?: QSLMAIL_ROOT) . '/bin/hinweise.php')
     && str_contains($done->body, '*/15 * * * *')
     && str_contains($done->body, '*/10 * * * *')
+    && str_contains($done->body, '15 7 * * *')
     && str_contains($configText, 'https://log.example.org')
     && str_contains($configText, 'mode = "local"')
     && str_contains($configText, 'language = "en"')
@@ -712,6 +714,8 @@ check(
     && str_contains($deDone->body, 'denselben Benutzer')
     && str_contains($deDone->body, (realpath(QSLMAIL_ROOT) ?: QSLMAIL_ROOT) . '/bin/adressen.php')
     && str_contains($deDone->body, (realpath(QSLMAIL_ROOT) ?: QSLMAIL_ROOT) . '/bin/posteingang.php')
+    && str_contains($deDone->body, (realpath(QSLMAIL_ROOT) ?: QSLMAIL_ROOT) . '/bin/hinweise.php')
+    && str_contains($deDone->body, '15 7 * * *')
     && str_contains($deDone->body, 'Bitte mit dem Administratornamen chef und dem neuen Passwort anmelden.'),
     'Deutsche Abschlussseite zeigt die Cron-Vorlage mit den konkreten Pfaden'
 );

@@ -1802,6 +1802,9 @@ final class Application
                     $replyDetail,
                 );
             }
+            if ($uploaded) {
+                $this->notifyAccount((int) ($record['account_id'] ?? $this->store->accountId()), Store::NOTICE_RECEIVED, (string) ($record['callsign'] ?? ''));
+            }
             if ($needsConfirm) {
                 $this->confirmInWavelog($record);
             }
@@ -2109,6 +2112,7 @@ final class Application
         if ($id === null) {
             return $review('exists');
         }
+        $this->notifyAccount($account, Store::NOTICE_RECEIVED, (string) ($record['callsign'] ?? ''));
         return ['accepted', 'processed', $needsConfirm ? [$id, $token, $account] : null];
     }
 
@@ -2647,6 +2651,7 @@ final class Application
         'token-gespeichert' => 'Der Wavelog-API-Token wurde geprüft und verschlüsselt gespeichert.',
         'sync-aus' => 'Die Synchronisation für dieses Administratorkonto ist ausgeschaltet.',
         'sync-an' => 'Die Synchronisation für dieses Administratorkonto ist wieder eingeschaltet.',
+        'email-gespeichert' => 'Die E-Mail-Adresse und die Hinweiswahl wurden gespeichert.',
     ];
     public const MAX_QTH_LENGTH = 80;
     private const ACCOUNT_ERRORS = [
@@ -2658,6 +2663,8 @@ final class Application
         'token-format' => 'Das ist kein Wavelog-API-v2-Token (Format wl2_…). Der Token wird in Wavelog unter „API-Schlüssel“ angelegt; ältere API-v1-Schlüssel nimmt Wavelog API v2 nicht an.',
         'loeschen-bestaetigen' => 'Bitte das Löschen des Kontos bestätigen.',
         'letzter-admin' => 'Der letzte Administrator kann das eigene Konto nicht löschen, sonst bliebe die Benutzerverwaltung gesperrt.',
+        'email' => 'Bitte eine gültige E-Mail-Adresse eintragen oder das Feld leer lassen.',
+        'hinweiswahl' => 'Bitte wählen, ob und wann Hinweise per E-Mail kommen sollen.',
     ];
     /** Scopes qsl-mail cannot work without: station profiles, QSO list and the QSL status update. */
     public const REQUIRED_TOKEN_SCOPES = ['station:read', 'qso:read', 'qso:write'];
@@ -2702,6 +2709,12 @@ final class Application
             }
             return $this->loginPage($query);
         }
+        if ($path === '/passwort-vergessen') {
+            return $method === 'POST' ? $this->forgotSubmit($post, $cookies) : $this->forgotPage();
+        }
+        if ($path === '/passwort-neu') {
+            return $method === 'POST' ? $this->resetSubmit($post, $cookies) : $this->resetPage($query);
+        }
         if ($path === '/registrieren') {
             if ($method === 'POST') {
                 return $this->registerSubmit($post, $cookies);
@@ -2740,6 +2753,9 @@ final class Application
         }
         if ($path === '/konto/passwort' && $method === 'POST') {
             return $this->changeOwnPassword($post);
+        }
+        if ($path === '/konto/email' && $method === 'POST') {
+            return $this->saveOwnEmail($post);
         }
         if ($path === '/konto/qth' && $method === 'POST') {
             return $this->saveOwnQth($query, $post);
@@ -2802,7 +2818,7 @@ final class Application
         $token = Auth::randomToken();
         $response = Response::html($this->render('login', [
             'error' => $error,
-            'notice' => isset($query['abgemeldet']) ? I18n::t('msg.logged_out') : (isset($query['wiederhergestellt']) ? I18n::t('backup.restored_login') : (isset($query['registriert']) ? I18n::t('msg.registered') : null)),
+            'notice' => isset($query['abgemeldet']) ? I18n::t('msg.logged_out') : (isset($query['wiederhergestellt']) ? I18n::t('backup.restored_login') : (isset($query['registriert']) ? I18n::t('msg.registered') : (isset($query['zurueckgesetzt']) ? I18n::t('reset.done') : null))),
             'login_csrf' => $token,
             'weiter' => self::safeReturnPath((string) ($query['weiter'] ?? '')),
             'login_available' => $directory !== null,
@@ -2811,6 +2827,7 @@ final class Application
             'registration_open' => $this->registrationOpen(),
             'min_length' => $this->minPasswordLength(),
             'username' => $username,
+            'forgot_password' => $this->forgotPasswordAvailable(),
         ]), $status);
         return $response->withCookie(Auth::cookieHeader(Auth::LOGIN_CSRF_COOKIE, $token, $this->cookiePath(), Auth::LOGIN_FORM_LIFETIME));
     }
@@ -3011,6 +3028,8 @@ final class Application
             'last_admin' => $this->isLastLocalAdmin($user),
             'sync_toggle' => $this->adminCanToggleSync(),
             'sync_disabled' => $this->adminSyncDisabled(),
+            'contact_email' => $user !== null && !$user->mustChangePassword ? $this->store->accountContact()['email'] : '',
+            'notify_mode' => $user !== null && !$user->mustChangePassword ? $this->store->accountContact()['notify_mode'] : Store::NOTIFY_NONE,
         ]), $status);
     }
 
@@ -3162,9 +3181,253 @@ final class Application
             return $back('fehler', 'gleich');
         }
         $this->store->updateUserPassword((int) $user->ref, LocalUserDirectory::hashPassword($new), false);
+        $this->store->clearPasswordResets((int) $user->ref);
         $auth->endSessionsOf($user, $session);
         $auth->log('password_changed', $user->username);
         return $back('hinweis', 'passwort-geaendert');
+    }
+
+    private function saveOwnEmail(array $post): Response
+    {
+        $back = fn(string $param, string $code): Response => Response::redirect($this->basePath . '/konto?' . $param . '=' . $code);
+        $email = trim((string) ($post['email'] ?? ''));
+        $mode = (string) ($post['notify_mode'] ?? '');
+        if ($email !== '' && (strlen($email) > 254 || filter_var($email, FILTER_VALIDATE_EMAIL) === false || EmailResolve::normalizeEmail($email) === null)) {
+            return $back('fehler', 'email');
+        }
+        if (!in_array($mode, Store::NOTIFY_MODES, true)) {
+            return $back('fehler', 'hinweiswahl');
+        }
+        $this->store->saveAccountContact($email, $mode);
+        return $back('hinweis', 'email-gespeichert');
+    }
+
+    private function forgotPasswordAvailable(): bool
+    {
+        return $this->auth !== null && $this->auth->localDirectory() !== null
+            && ($this->auth->mode === Auth::MODE_LOCAL || $this->auth->mode === Auth::MODE_WAVELOG);
+    }
+
+    private function forgotPage(?string $error = null, ?string $notice = null, int $status = 200, string $username = ''): Response
+    {
+        if (!$this->forgotPasswordAvailable()) {
+            return Response::redirect($this->basePath . '/anmelden');
+        }
+        $token = Auth::randomToken();
+        $response = Response::html($this->render('forgot', [
+            'error' => $error,
+            'notice' => $notice,
+            'login_csrf' => $token,
+            'username' => $username,
+        ]), $status);
+        return $response->withCookie(Auth::cookieHeader(Auth::LOGIN_CSRF_COOKIE, $token, $this->cookiePath(), Auth::LOGIN_FORM_LIFETIME));
+    }
+
+    private function forgotSubmit(array $post, array $cookies): Response
+    {
+        if (!$this->forgotPasswordAvailable()) {
+            return Response::redirect($this->basePath . '/anmelden');
+        }
+        $username = mb_substr(trim((string) ($post['username'] ?? '')), 0, 64);
+        $cookieToken = $cookies[Auth::LOGIN_CSRF_COOKIE] ?? '';
+        if (!is_string($cookieToken) || $cookieToken === '' || !hash_equals($cookieToken, (string) ($post['csrf_token'] ?? ''))) {
+            return $this->forgotPage(I18n::t('msg.login_form'), null, 403, $username);
+        }
+        $auth = $this->auth;
+        $notice = I18n::t('forgot.sent');
+        if ($auth === null) {
+            return $this->forgotPage(null, $notice);
+        }
+        if ($auth->isThrottled($username !== '' ? $username : 'passwort-vergessen')) {
+            $auth->log('login_throttled', $username !== '' ? $username : 'passwort-vergessen');
+            return $this->forgotPage(I18n::t('msg.throttled'), null, 429, $username);
+        }
+        $this->sendPasswordReset($username);
+        return $this->forgotPage(null, $notice, 200, '');
+    }
+
+    private function sendPasswordReset(string $username): void
+    {
+        $auth = $this->auth;
+        if ($auth === null || $username === '' || LocalUserDirectory::usernameProblem($username) !== null) {
+            return;
+        }
+        $row = $this->store->getUserByUsername($username);
+        if ($row === null || !$row['active']) {
+            return;
+        }
+        $accountId = $this->store->accountIdForIdentity(LocalUserDirectory::SOURCE, (string) $row['id']);
+        if ($accountId === null) {
+            return;
+        }
+        $email = $this->store->accountContact($accountId)['email'];
+        if ($email === '' || !$this->config->smtpConfigured() || $this->mailer === null) {
+            return;
+        }
+        $now = $auth->now();
+        $token = Auth::randomToken();
+        $this->store->replacePasswordReset((int) $row['id'], Auth::hashToken($token), $now, $now + Store::PASSWORD_RESET_TTL);
+        $url = $this->config->resolvedPublicBaseUrl() . '/passwort-neu?token=' . rawurlencode($token);
+        $from = $this->config->smtpFrom !== '' ? $this->config->smtpFrom : 'qsl@localhost';
+        $text = I18n::t('forgot.mail_text', $row['username'], $url);
+        try {
+            $this->mailer->send(SmtpMailer::plain($from, $email, I18n::t('forgot.mail_subject'), $text));
+            $auth->log('password_reset_sent', $row['username']);
+        } catch (\Throwable) {
+            $this->store->clearPasswordResets((int) $row['id']);
+            $auth->log('password_reset_failed', $row['username']);
+        }
+    }
+
+    private function resetPage(array $query, ?string $error = null, int $status = 200): Response
+    {
+        if (!$this->forgotPasswordAvailable()) {
+            return Response::redirect($this->basePath . '/anmelden');
+        }
+        $raw = (string) ($query['token'] ?? '');
+        $valid = $this->resetUser($raw) !== null;
+        $token = Auth::randomToken();
+        $response = Response::html($this->render('reset', [
+            'error' => $error ?? ($valid ? null : I18n::t('reset.invalid')),
+            'login_csrf' => $token,
+            'reset_token' => $valid ? $raw : '',
+            'valid' => $valid,
+            'min_length' => $this->minPasswordLength(),
+        ]), $valid ? $status : 400);
+        return $response->withCookie(Auth::cookieHeader(Auth::LOGIN_CSRF_COOKIE, $token, $this->cookiePath(), Auth::LOGIN_FORM_LIFETIME));
+    }
+
+    private function resetSubmit(array $post, array $cookies): Response
+    {
+        if (!$this->forgotPasswordAvailable()) {
+            return Response::redirect($this->basePath . '/anmelden');
+        }
+        $raw = (string) ($post['token'] ?? '');
+        $cookieToken = $cookies[Auth::LOGIN_CSRF_COOKIE] ?? '';
+        if (!is_string($cookieToken) || $cookieToken === '' || !hash_equals($cookieToken, (string) ($post['csrf_token'] ?? ''))) {
+            return $this->resetPage(['token' => $raw], I18n::t('msg.login_form'), 403);
+        }
+        $user = $this->resetUser($raw);
+        if ($user === null) {
+            return $this->resetPage(['token' => $raw], I18n::t('reset.invalid'), 400);
+        }
+        $password = (string) ($post['password'] ?? '');
+        $minLength = $this->minPasswordLength();
+        if (LocalUserDirectory::passwordProblem($password, $minLength) !== null) {
+            return $this->resetPage(['token' => $raw], I18n::t('users.error.passwortregel', $minLength), 200);
+        }
+        if (!hash_equals($password, (string) ($post['password_repeat'] ?? ''))) {
+            return $this->resetPage(['token' => $raw], I18n::t('users.error.wiederholung'), 200);
+        }
+        $this->store->updateUserPassword($user['id'], LocalUserDirectory::hashPassword($password), false);
+        $this->store->consumePasswordReset(Auth::hashToken($raw));
+        $this->store->clearPasswordResets($user['id']);
+        $authUser = new AuthUser(LocalUserDirectory::SOURCE, (string) $user['id'], $user['username'], $user['role']);
+        $this->auth?->endSessionsOf($authUser);
+        $this->auth?->log('password_reset', $user['username']);
+        return Response::redirect($this->basePath . '/anmelden?zurueckgesetzt=1')
+            ->withCookie(Auth::cookieHeader(Auth::LOGIN_CSRF_COOKIE, '', $this->cookiePath(), 0));
+    }
+
+    /** @return array{id:int,username:string,password_hash:string,role:string,active:bool,must_change_password:bool,created_at:string,last_login_at:?string}|null */
+    private function resetUser(string $raw): ?array
+    {
+        if ($this->auth === null || preg_match('/^[A-Za-z0-9_-]{43}$/', $raw) !== 1) {
+            return null;
+        }
+        $found = $this->store->passwordReset(Auth::hashToken($raw), $this->auth->now());
+        if ($found === null) {
+            return null;
+        }
+        $user = $this->store->getUserById($found['user_id']);
+        return $user !== null && $user['active'] ? $user : null;
+    }
+
+    public function notifyAccount(int $accountId, string $kind, string $callsign): void
+    {
+        if ($accountId < 1 || ($kind !== Store::NOTICE_RECEIVED && $kind !== Store::NOTICE_REQUESTED)) {
+            return;
+        }
+        $contact = $this->store->accountContact($accountId);
+        if ($contact['email'] === '' || $contact['notify_mode'] === Store::NOTIFY_NONE) {
+            return;
+        }
+        $now = $this->auth?->now() ?? time();
+        if ($contact['notify_mode'] === Store::NOTIFY_DAILY) {
+            $this->store->queueNotice($accountId, $kind, $callsign, $now);
+            return;
+        }
+        $this->sendNoticeMail($accountId, $contact['email'], [$kind => [$callsign]]);
+    }
+
+    /**
+     * Sends the daily digest for accounts that chose one mail per day.
+     *
+     * @return array{sent:int,skipped:int,failed:int}
+     */
+    public function sendDailyNotices(?string $day = null): array
+    {
+        $day ??= (new \DateTimeImmutable('now', new \DateTimeZone('Europe/Berlin')))->format('Y-m-d');
+        $sent = 0;
+        $skipped = 0;
+        $failed = 0;
+        foreach ($this->store->accountsWithPendingNotices() as $accountId) {
+            $contact = $this->store->accountContact($accountId);
+            $pending = $this->store->pendingNotices($accountId);
+            if ($pending === [] || $contact['email'] === '' || $contact['notify_mode'] !== Store::NOTIFY_DAILY) {
+                $skipped++;
+                continue;
+            }
+            if ($contact['daily_sent_on'] === $day) {
+                $skipped++;
+                continue;
+            }
+            $grouped = [Store::NOTICE_RECEIVED => [], Store::NOTICE_REQUESTED => []];
+            foreach ($pending as $item) {
+                $grouped[$item['kind']][] = $item['callsign'];
+            }
+            if ($this->sendNoticeMail($accountId, $contact['email'], $grouped)) {
+                $this->store->markNoticesSent(array_column($pending, 'id'), $this->auth?->now() ?? time());
+                $this->store->markDailyNoticeSent($accountId, $day);
+                $sent++;
+            } else {
+                $failed++;
+            }
+        }
+        return ['sent' => $sent, 'skipped' => $skipped, 'failed' => $failed];
+    }
+
+    /** @param array<string, list<string>> $grouped */
+    private function sendNoticeMail(int $accountId, string $email, array $grouped): bool
+    {
+        if (!$this->config->smtpConfigured() || $this->mailer === null) {
+            return false;
+        }
+        $received = array_values(array_filter($grouped[Store::NOTICE_RECEIVED] ?? [], static fn(string $call): bool => $call !== ''));
+        $requested = array_values(array_filter($grouped[Store::NOTICE_REQUESTED] ?? [], static fn(string $call): bool => $call !== ''));
+        if ($received === [] && $requested === []) {
+            $received = $grouped[Store::NOTICE_RECEIVED] ?? [];
+            $requested = $grouped[Store::NOTICE_REQUESTED] ?? [];
+        }
+        $lines = [];
+        if ($received !== []) {
+            $lines[] = I18n::t('notice.mail_received', implode(', ', $received));
+        }
+        if ($requested !== []) {
+            $lines[] = I18n::t('notice.mail_requested', implode(', ', $requested));
+        }
+        if ($lines === []) {
+            return false;
+        }
+        $from = $this->config->smtpFrom !== '' ? $this->config->smtpFrom : 'qsl@localhost';
+        $url = $this->config->resolvedPublicBaseUrl() . '/erhaltene-karten';
+        $text = implode("\n\n", $lines) . "\n\n" . I18n::t('notice.mail_footer', $url);
+        try {
+            $this->mailer->send(SmtpMailer::plain($from, $email, I18n::t('notice.mail_subject'), $text));
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /**

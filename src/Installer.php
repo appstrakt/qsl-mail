@@ -798,13 +798,16 @@ final class Installer
         $root = realpath(QSLMAIL_ROOT) ?: QSLMAIL_ROOT;
         $addr = 'php ' . $this->shellPath($root . '/bin/adressen.php');
         $inbox = 'php ' . $this->shellPath($root . '/bin/posteingang.php');
+        $notes = 'php ' . $this->shellPath($root . '/bin/hinweise.php');
         $t = fn(string $key, mixed ...$args): string => InstallI18n::t($lang, $key, ...$args);
         return '<section class="block"><h2>' . $this->h($t('cron')) . '</h2>'
             . '<p>' . $this->h($t('cron_intro')) . '</p>'
             . '<p>' . $this->h($t('cron_addr')) . '</p>'
             . '<pre class="cron">*/15 * * * * ' . $this->h($addr) . '</pre>'
             . '<p>' . $this->h($t('cron_inbox')) . '</p>'
-            . '<pre class="cron">*/10 * * * * ' . $this->h($inbox) . '</pre></section>';
+            . '<pre class="cron">*/10 * * * * ' . $this->h($inbox) . '</pre>'
+            . '<p>' . $this->h($t('cron_notes')) . '</p>'
+            . '<pre class="cron">15 7 * * * ' . $this->h($notes) . '</pre></section>';
     }
 
     private function shellPath(string $path): string

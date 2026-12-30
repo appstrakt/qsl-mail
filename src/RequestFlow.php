@@ -251,6 +251,7 @@ trait RequestFlow
             $this->store->dropStoredUpload($upload);
             return $page(['state' => 'done', 'message' => $r['duplicate']]);
         }
+        $this->notifyAccount((int) $request['account_id'], Store::NOTICE_REQUESTED, (string) ($request['input']['call'] ?? ''));
         if ($reason === '') {
             $this->deliverRequest($this->store->qslRequest($request['id']), '');
         }
@@ -309,6 +310,7 @@ trait RequestFlow
                 $this->store->dropRequestUpload($request['id']);
                 $record = $this->store->getByToken($outcome['token']);
                 $this->logForRecord($record, Store::EVENT_REPLY_RECEIVED, 'Gegenkarte mit QSL-Anfrage hochgeladen');
+                $this->notifyAccount((int) ($record['account_id'] ?? $request['account_id']), Store::NOTICE_RECEIVED, (string) ($record['callsign'] ?? $request['input']['call'] ?? ''));
                 $this->confirmInWavelog($record);
             } catch (\Throwable) {
                 // The mail is out; the requester can still confirm through its link.

@@ -120,12 +120,56 @@ final class SmtpMailer implements Mailer
         }
     }
 
+    /** @return array{from:string,to:string,subject:string,text:string,html:string} */
+    public static function plain(string $fromAddr, string $toAddr, string $subject, string $text, string $html = ''): array
+    {
+        return [
+            'from' => $fromAddr,
+            'to' => $toAddr,
+            'subject' => $subject,
+            'text' => $text,
+            'html' => $html,
+            'attachment' => '',
+            'attachment_name' => '',
+        ];
+    }
+
     public function mime(array $message): string
     {
-        $mixedBoundary = 'qslmail-' . bin2hex(random_bytes(8));
         $from = self::sanitizeHeader((string) ($message['from'] ?? ''));
         $to = self::sanitizeHeader((string) ($message['to'] ?? ''));
         $subject = self::encodeHeader((string) ($message['subject'] ?? 'QSL'));
+        $plainText = str_replace(["\r\n", "\r"], "\n", (string) ($message['text'] ?? ''));
+        $attachment = (string) ($message['attachment'] ?? '');
+        if ($attachment === '') {
+            $headers = [
+                'From: ' . $from,
+                'To: ' . $to,
+                'Subject: ' . $subject,
+                'MIME-Version: 1.0',
+                'Date: ' . date(DATE_RFC2822),
+            ];
+            if (!empty($message['html'])) {
+                $boundary = 'qslplain-' . bin2hex(random_bytes(8));
+                $htmlText = str_replace(["\r\n", "\r"], "\n", (string) $message['html']);
+                $headers[] = 'Content-Type: multipart/alternative; boundary="' . $boundary . '"';
+                $body = implode("\r\n", $headers) . "\r\n\r\n";
+                $body .= '--' . $boundary . "\r\n";
+                $body .= "Content-Type: text/plain; charset=UTF-8\r\n";
+                $body .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
+                $body .= str_replace("\n", "\r\n", $plainText) . "\r\n";
+                $body .= '--' . $boundary . "\r\n";
+                $body .= "Content-Type: text/html; charset=UTF-8\r\n";
+                $body .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
+                $body .= str_replace("\n", "\r\n", $htmlText) . "\r\n";
+                $body .= '--' . $boundary . "--\r\n";
+                return $body;
+            }
+            $headers[] = 'Content-Type: text/plain; charset=UTF-8';
+            $headers[] = 'Content-Transfer-Encoding: 8bit';
+            return implode("\r\n", $headers) . "\r\n\r\n" . str_replace("\n", "\r\n", $plainText) . "\r\n";
+        }
+        $mixedBoundary = 'qslmail-' . bin2hex(random_bytes(8));
         $headers = [
             'From: ' . $from,
             'To: ' . $to,
@@ -142,7 +186,7 @@ final class SmtpMailer implements Mailer
         }
         $plainText = str_replace(["\r\n", "\r"], "\n", (string) ($message['text'] ?? ''));
         $attachmentName = self::sanitizeHeader((string) ($message['attachment_name'] ?? 'qsl.png'));
-        $encodedPng = chunk_split(base64_encode((string) ($message['attachment'] ?? '')));
+        $encodedPng = chunk_split(base64_encode($attachment));
 
         $body = implode("\r\n", $headers) . "\r\n\r\n";
 

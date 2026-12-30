@@ -287,6 +287,34 @@ final class Store
                 created_at TEXT NOT NULL
             )'
         );
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS account_contact (
+                account_id INTEGER PRIMARY KEY,
+                email TEXT NOT NULL DEFAULT \'\',
+                notify_mode TEXT NOT NULL DEFAULT \'none\',
+                daily_sent_on TEXT NOT NULL DEFAULT \'\'
+            )'
+        );
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS password_resets (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                created_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL
+            )'
+        );
+        $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_password_resets_user ON password_resets (user_id)');
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS notify_queue (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                callsign TEXT NOT NULL DEFAULT \'\',
+                created_at INTEGER NOT NULL,
+                sent_at INTEGER NOT NULL DEFAULT 0
+            )'
+        );
+        $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_notify_queue_open ON notify_queue (account_id, sent_at)');
         $this->ensureDefaultMailTemplate();
     }
 
@@ -1709,7 +1737,7 @@ final class Store
         }
         $this->pdo->beginTransaction();
         try {
-            foreach (['sends', 'event_log', 'mail_templates', 'callbook_lookups', 'contact_names', 'card_options', 'settings', 'card_layouts', 'send_runs', 'inbox_messages', 'qsl_requests'] as $table) {
+            foreach (['sends', 'event_log', 'mail_templates', 'callbook_lookups', 'contact_names', 'card_options', 'settings', 'card_layouts', 'send_runs', 'inbox_messages', 'qsl_requests', 'account_contact', 'notify_queue'] as $table) {
                 $stmt = $this->pdo->prepare('DELETE FROM ' . $table . ' WHERE account_id = ?');
                 $stmt->execute([$accountId]);
             }
@@ -2276,8 +2304,132 @@ final class Store
 
     public function deleteUser(int $id): void
     {
+        $this->pdo->prepare('DELETE FROM password_resets WHERE user_id = ?')->execute([$id]);
         $stmt = $this->pdo->prepare('DELETE FROM users WHERE id = ?');
         $stmt->execute([$id]);
+    }
+
+    public const NOTIFY_NONE = 'none';
+    public const NOTIFY_IMMEDIATE = 'immediate';
+    public const NOTIFY_DAILY = 'daily';
+    public const NOTIFY_MODES = [self::NOTIFY_NONE, self::NOTIFY_IMMEDIATE, self::NOTIFY_DAILY];
+    public const NOTICE_RECEIVED = 'received';
+    public const NOTICE_REQUESTED = 'requested';
+    public const PASSWORD_RESET_TTL = 3600;
+
+    /** @return array{email:string,notify_mode:string,daily_sent_on:string} */
+    public function accountContact(?int $accountId = null): array
+    {
+        $accountId ??= $this->accountId;
+        $stmt = $this->pdo->prepare('SELECT email, notify_mode, daily_sent_on FROM account_contact WHERE account_id = ?');
+        $stmt->execute([$accountId]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        $mode = is_array($row) ? (string) $row['notify_mode'] : self::NOTIFY_NONE;
+        if (!in_array($mode, self::NOTIFY_MODES, true)) {
+            $mode = self::NOTIFY_NONE;
+        }
+        return [
+            'email' => is_array($row) ? (string) $row['email'] : '',
+            'notify_mode' => $mode,
+            'daily_sent_on' => is_array($row) ? (string) $row['daily_sent_on'] : '',
+        ];
+    }
+
+    public function saveAccountContact(string $email, string $notifyMode, ?int $accountId = null): void
+    {
+        $accountId ??= $this->accountId;
+        if (!in_array($notifyMode, self::NOTIFY_MODES, true)) {
+            $notifyMode = self::NOTIFY_NONE;
+        }
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO account_contact (account_id, email, notify_mode, daily_sent_on)
+             VALUES (?, ?, ?, \'\')
+             ON CONFLICT(account_id) DO UPDATE SET email = excluded.email, notify_mode = excluded.notify_mode'
+        );
+        $stmt->execute([$accountId, $email, $notifyMode]);
+    }
+
+    public function markDailyNoticeSent(int $accountId, string $day): void
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO account_contact (account_id, email, notify_mode, daily_sent_on)
+             VALUES (?, \'\', ?, ?)
+             ON CONFLICT(account_id) DO UPDATE SET daily_sent_on = excluded.daily_sent_on'
+        );
+        $stmt->execute([$accountId, self::NOTIFY_DAILY, $day]);
+    }
+
+    public function queueNotice(int $accountId, string $kind, string $callsign, int $now): void
+    {
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO notify_queue (account_id, kind, callsign, created_at, sent_at) VALUES (?, ?, ?, ?, 0)'
+        );
+        $stmt->execute([$accountId, $kind, mb_substr($callsign, 0, 32), $now]);
+    }
+
+    /** @return list<array{id:int,kind:string,callsign:string,created_at:int}> */
+    public function pendingNotices(int $accountId): array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT id, kind, callsign, created_at FROM notify_queue WHERE account_id = ? AND sent_at = 0 ORDER BY id ASC'
+        );
+        $stmt->execute([$accountId]);
+        return array_map(static fn(array $row): array => [
+            'id' => (int) $row['id'],
+            'kind' => (string) $row['kind'],
+            'callsign' => (string) $row['callsign'],
+            'created_at' => (int) $row['created_at'],
+        ], $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    /** @param list<int> $ids */
+    public function markNoticesSent(array $ids, int $now): void
+    {
+        if ($ids === []) {
+            return;
+        }
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $this->pdo->prepare('UPDATE notify_queue SET sent_at = ? WHERE id IN (' . $placeholders . ')');
+        $stmt->execute([$now, ...$ids]);
+    }
+
+    /** @return list<int> */
+    public function accountsWithPendingNotices(): array
+    {
+        $stmt = $this->pdo->query('SELECT DISTINCT account_id FROM notify_queue WHERE sent_at = 0 ORDER BY account_id ASC');
+        return $stmt ? array_map('intval', $stmt->fetchAll(\PDO::FETCH_COLUMN)) : [];
+    }
+
+    public function replacePasswordReset(int $userId, string $tokenHash, int $now, int $expiresAt): void
+    {
+        $this->pdo->prepare('DELETE FROM password_resets WHERE user_id = ? OR expires_at < ?')->execute([$userId, $now]);
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO password_resets (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)'
+        );
+        $stmt->execute([$tokenHash, $userId, $now, $expiresAt]);
+    }
+
+    /** @return array{user_id:int,expires_at:int}|null */
+    public function passwordReset(string $tokenHash, int $now): ?array
+    {
+        $this->pdo->prepare('DELETE FROM password_resets WHERE expires_at < ?')->execute([$now]);
+        $stmt = $this->pdo->prepare('SELECT user_id, expires_at FROM password_resets WHERE token_hash = ?');
+        $stmt->execute([$tokenHash]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ($row === false || (int) $row['expires_at'] < $now) {
+            return null;
+        }
+        return ['user_id' => (int) $row['user_id'], 'expires_at' => (int) $row['expires_at']];
+    }
+
+    public function consumePasswordReset(string $tokenHash): void
+    {
+        $this->pdo->prepare('DELETE FROM password_resets WHERE token_hash = ?')->execute([$tokenHash]);
+    }
+
+    public function clearPasswordResets(int $userId): void
+    {
+        $this->pdo->prepare('DELETE FROM password_resets WHERE user_id = ?')->execute([$userId]);
     }
 
     public function deleteWavelogUser(int $userId): void

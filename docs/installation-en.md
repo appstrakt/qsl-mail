@@ -122,7 +122,7 @@ A later update with an existing `config.toml` does not open the installer and le
 
 ## 5. Scheduled jobs
 
-Schedule `php bin/adressen.php` about every 15 minutes, and `php bin/posteingang.php` if mail reception is on. Run them as the same user as the website. After installation the installer shows a copy-paste template with the paths of this installation. Replace `/path/to/qsl-mail` with that folder if you set the jobs up by hand.
+Schedule `php bin/adressen.php` about every 15 minutes, `php bin/posteingang.php` if mail reception is on, and `php bin/hinweise.php` once a day. Run them as the same user as the website. After installation the installer shows a copy-paste template with the paths of this installation. Replace `/path/to/qsl-mail` with that folder if you set the jobs up by hand.
 
 Look up missing e-mail addresses about every 15 minutes:
 
@@ -134,6 +134,12 @@ If mail reception is on, collect replies about every 10 minutes:
 
 ```bash
 */10 * * * * php /path/to/qsl-mail/bin/posteingang.php
+```
+
+Send the daily QSL notices once a day:
+
+```bash
+15 7 * * * php /path/to/qsl-mail/bin/hinweise.php
 ```
 
 The same commands can be started by hand. A second run does not start while the first still holds its lock.

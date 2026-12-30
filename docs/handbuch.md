@@ -40,6 +40,12 @@ Im Modus `wavelog` weist ein falsches Passwort darauf hin, dass es in Wavelog ge
 
 Im Modus `wavelog` bleibt der im Installer angelegte lokale Administrator Administrator und meldet sich mit seinem lokalen Passwort an. Außerdem ist das Wavelog-Konto Administrator, dem der in der Konfiguration eingetragene Token gehört. Alle anderen angemeldeten Wavelog-Konten sind Betreiber. Konten werden in Wavelog verwaltet. Die Seite **Benutzer** zeigt nur, wer sich angemeldet hat.
 
+Unter **Konto** kann jedes Konto eine E-Mail-Adresse eintragen und ändern. Wer ein lokales Passwort hat und dort eine Adresse hinterlegt, kann auf der Anmeldeseite **Passwort vergessen** wählen. Der Link geht an diese Adresse und gilt eine Stunde. Ohne hinterlegte Adresse bleibt die Antwort gleich, damit nicht erkennbar ist, ob das Konto existiert. Im Modus `wavelog` bleibt die Wavelog-Anmeldung. Der lokale Administrator, der sich lokal anmeldet, ist einbezogen, wenn er eine Adresse hat. Passwörter stehen nicht in Mails, Logs oder Meldungen.
+
+Administratoren setzen unter **Benutzer** weiter ein Startpasswort. Der Benutzer legt danach unter Konto ein eigenes Passwort fest.
+
+Optional wählt man unter Konto Hinweise zu erhaltenen oder angefragten QSL-Karten: keine Mail, sofort, oder einmal pro Tag. Die Tagesmail verschickt `php bin/hinweise.php` einmal am Tag, als derselbe Benutzer wie die Website.
+
 Ausgesperrt im Modus `local`: `php bin/benutzer.php passwort-setzen <name>` setzt ein neues Passwort und beendet die Sitzungen dieses Benutzers.
 
 Administratoren verwalten in beiden Modi die gemeinsamen Standardkarten, den E-Mail-Empfang und die Systemeinstellungen der QSL-Anfragen.
@@ -58,7 +64,7 @@ Im Modus `wavelog` ist der persönliche Token für die Anmeldung nicht nötig. M
 
 Unter **Konto** lässt sich außerdem für jede Stations-ID ein eigenes QTH eintragen. Vorrang hat das QTH aus dem Wavelog-Stationsprofil. Das eigene QTH gilt nur für diese Station und nur, wenn in Wavelog keines steht oder **QTH aus Wavelog ersetzen** angehakt ist. Es erscheint auf der Standardkarte der Station, in der Fußzeile von Karten ohne eigenes Layout, im Designerfeld „Eigenes QTH“ und im Platzhalter `{{station_ort}}`. Freie Texte im Designer und bereits verschickte Karten bleiben unverändert. Erlaubt sind bis zu 80 Zeichen, ein leeres Feld stellt das QTH aus Wavelog wieder her.
 
-Unter Konto lädt Karten exportieren die verschickten Karten, die eingegangenen Antworten und die Bilder aus offenen QSL-Anfragen als ZIP-Datei herunter. Konto löschen entfernt nach Bestätigung endgültig das Konto samt Karten, Designs, Layouts, Vorlagen, Anfragen und Einstellungen. Gemeinsame Standardkarten und die Daten in Wavelog bleiben erhalten. Der letzte lokale Administrator kann sein Konto nicht löschen.
+Unter Konto steht der erklärende Text links, Eingaben und Buttons rechts. Auf schmalen Bildschirmen stehen die Spalten untereinander. Unter Konto lädt Karten exportieren die verschickten Karten, die eingegangenen Antworten und die Bilder aus offenen QSL-Anfragen als ZIP-Datei herunter. Konto löschen entfernt nach Bestätigung endgültig das Konto samt Karten, Designs, Layouts, Vorlagen, Anfragen und Einstellungen. Gemeinsame Standardkarten und die Daten in Wavelog bleiben erhalten. Der letzte lokale Administrator kann sein Konto nicht löschen.
 
 ## Versand
 

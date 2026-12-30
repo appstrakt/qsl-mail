@@ -71,6 +71,9 @@ if (!empty($weiter) && $weiter !== '/') {
             <a class="button secondary" href="<?= $h($basePath) ?>/registrieren"><?= $h($tr('login.register')) ?></a>
 <?php endif; ?>
           </div>
+<?php if (!empty($forgot_password)): ?>
+          <p class="login-forgot"><a href="<?= $h($basePath) ?>/passwort-vergessen"><?= $h($tr('login.forgot')) ?></a></p>
+<?php endif; ?>
         </form>
 <?php endif; ?>
       </section>

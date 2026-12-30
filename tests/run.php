@@ -7783,6 +7783,221 @@ check(
     'Mit nutzbarem Token stellt Sync aktivieren die QSO-Tabelle wieder her'
 );
 
+$mailAppEnv = new Harness(sampleQso());
+$mailApp = $mailAppEnv->app;
+$mailApp->auth = new Auth($mailApp->store, Auth::MODE_LOCAL);
+$mailAdminId = $mailApp->store->createUser('mailchef', LocalUserDirectory::hashPassword('mail-admin-pw1'), AuthUser::ROLE_ADMIN, false);
+$mailOpId = $mailApp->store->createUser('mailop', LocalUserDirectory::hashPassword('mail-op-pass1'), AuthUser::ROLE_OPERATOR, false);
+$mailLoginPage = $mailApp->handle('GET', '/anmelden');
+check(
+    str_contains($mailLoginPage->body, 'Passwort vergessen')
+    && str_contains($mailLoginPage->body, '/passwort-vergessen'),
+    'Im lokalen Anmeldemodus zeigt die Anmeldeseite Passwort vergessen'
+);
+[, $mailAdminCookie] = loginAs($mailApp, 'mailchef', 'mail-admin-pw1');
+$mailAdminCookies = [Auth::SESSION_COOKIE => (string) $mailAdminCookie];
+$mailAccount = $mailApp->handle('GET', '/konto', [], [], [], null, $mailAdminCookies);
+$mailCsrf = csrfFrom($mailAccount->body);
+check(
+    $mailAccount->status === 200
+    && str_contains($mailAccount->body, 'account-page')
+    && str_contains($mailAccount->body, 'account-split')
+    && str_contains($mailAccount->body, 'name="email"')
+    && str_contains($mailAccount->body, 'Keine Mail')
+    && str_contains($mailAccount->body, 'Sofort')
+    && str_contains($mailAccount->body, 'Einmal pro Tag')
+    && str_contains($mailAccount->body, 'id="konto-email"'),
+    'Konto zeigt E-Mail und Hinweiswahl im zweispaltigen Abschnitt'
+);
+$mailSave = $mailApp->handle('POST', '/konto/email', [], [
+    'csrf_token' => $mailCsrf, 'email' => 'chef@example.org', 'notify_mode' => Store::NOTIFY_NONE,
+], [], null, $mailAdminCookies);
+$mailSaved = $mailApp->handle('GET', '/konto', [], [], [], null, $mailAdminCookies);
+check(
+    ($mailSave->headers['Location'] ?? '') === '/konto?hinweis=email-gespeichert'
+    && str_contains($mailSaved->body, 'value="chef@example.org"')
+    && $mailApp->store->accountContact()['email'] === 'chef@example.org',
+    'E-Mail-Adresse lässt sich unter Konto speichern'
+);
+$mailBad = $mailApp->handle('POST', '/konto/email', [], [
+    'csrf_token' => $mailCsrf, 'email' => 'keine-adresse', 'notify_mode' => Store::NOTIFY_NONE,
+], [], null, $mailAdminCookies);
+check(($mailBad->headers['Location'] ?? '') === '/konto?fehler=email', 'Ungültige E-Mail-Adresse wird abgelehnt');
+
+[, $mailOpCookie] = loginAs($mailApp, 'mailop', 'mail-op-pass1');
+$mailOpCookies = [Auth::SESSION_COOKIE => (string) $mailOpCookie];
+$mailOpCsrf = csrfFrom($mailApp->handle('GET', '/konto', [], [], [], null, $mailOpCookies)->body);
+$mailApp->handle('POST', '/konto/email', [], [
+    'csrf_token' => $mailOpCsrf, 'email' => 'op@example.org', 'notify_mode' => Store::NOTIFY_IMMEDIATE,
+], [], null, $mailOpCookies);
+$mailUsers = $mailApp->handle('GET', '/benutzer', [], [], [], null, $mailAdminCookies);
+$mailAdminCsrf = csrfFrom($mailUsers->body);
+check(str_contains($mailUsers->body, 'Passwort zurücksetzen'), 'Benutzerverwaltung behält das Zurücksetzen durch den Administrator');
+$mailAdminReset = $mailApp->handle('POST', '/benutzer/passwort', [], [
+    'csrf_token' => $mailAdminCsrf, 'user_id' => $mailOpId, 'password' => 'admin-reset-pw1', 'password_repeat' => 'admin-reset-pw1',
+], [], null, $mailAdminCookies);
+[$mailOpAfterAdmin] = loginAs($mailApp, 'mailop', 'admin-reset-pw1');
+check(
+    ($mailAdminReset->headers['Location'] ?? '') === '/benutzer?hinweis=passwort'
+    && ($mailOpAfterAdmin->headers['Location'] ?? '') === '/konto'
+    && !str_contains(json_encode($mailApp->store->listAuthLog(20)), 'admin-reset-pw1'),
+    'Admin-Reset setzt weiter ein Startpasswort, ohne das Passwort ins Protokoll zu schreiben'
+);
+
+$mailApp->handle('POST', '/abmelden', [], ['csrf_token' => $mailAdminCsrf], [], null, $mailAdminCookies);
+$forgotForm = $mailApp->handle('GET', '/passwort-vergessen');
+$forgotCsrf = (string) setCookieValue($forgotForm, Auth::LOGIN_CSRF_COOKIE);
+$sentBeforeForgot = count($mailAppEnv->sent);
+$forgotUnknown = $mailApp->handle('POST', '/passwort-vergessen', [], [
+    'csrf_token' => $forgotCsrf, 'username' => 'niemand-da',
+], [], null, [Auth::LOGIN_CSRF_COOKIE => $forgotCsrf]);
+$forgotNoMailUser = $mailApp->store->createUser('ohnepost', LocalUserDirectory::hashPassword('ohne-post-pw1'), AuthUser::ROLE_OPERATOR, false);
+$forgotNoMail = $mailApp->handle('POST', '/passwort-vergessen', [], [
+    'csrf_token' => $forgotCsrf, 'username' => 'ohnepost',
+], [], null, [Auth::LOGIN_CSRF_COOKIE => $forgotCsrf]);
+check(
+    $forgotForm->status === 200
+    && str_contains($forgotUnknown->body, 'Wenn zu diesem Benutzernamen eine E-Mail-Adresse hinterlegt ist')
+    && str_contains($forgotNoMail->body, 'Wenn zu diesem Benutzernamen eine E-Mail-Adresse hinterlegt ist')
+    && !str_contains($forgotUnknown->body, 'niemand-da gibt es')
+    && count($mailAppEnv->sent) === $sentBeforeForgot
+    && $forgotNoMailUser > 0,
+    'Ohne Konto oder ohne hinterlegte Adresse bleibt die Antwort gleich und es geht keine Mail'
+);
+$forgotKnown = $mailApp->handle('POST', '/passwort-vergessen', [], [
+    'csrf_token' => $forgotCsrf, 'username' => 'mailchef',
+], [], null, [Auth::LOGIN_CSRF_COOKIE => $forgotCsrf]);
+$resetMail = $mailAppEnv->sent[count($mailAppEnv->sent) - 1] ?? [];
+preg_match('/passwort-neu\\?token=([A-Za-z0-9_-]{43})/', (string) ($resetMail['text'] ?? ''), $resetMatch);
+$resetToken = $resetMatch[1] ?? '';
+check(
+    str_contains($forgotKnown->body, 'Wenn zu diesem Benutzernamen eine E-Mail-Adresse hinterlegt ist')
+    && ($resetMail['to'] ?? '') === 'chef@example.org'
+    && $resetToken !== ''
+    && str_contains((string) ($resetMail['text'] ?? ''), $resetToken)
+    && !str_contains((string) ($resetMail['text'] ?? ''), 'mail-admin-pw1')
+    && !str_contains(json_encode($mailApp->store->listAuthLog(10)), 'mail-admin-pw1'),
+    'Mit hinterlegter Adresse geht ein zeitlich begrenzter Link, ohne Passwort in der Mail'
+);
+$resetPage = $mailApp->handle('GET', '/passwort-neu', ['token' => $resetToken]);
+$resetCsrf = (string) setCookieValue($resetPage, Auth::LOGIN_CSRF_COOKIE);
+$resetSave = $mailApp->handle('POST', '/passwort-neu', [], [
+    'csrf_token' => $resetCsrf, 'token' => $resetToken, 'password' => 'neues-mail-pw1', 'password_repeat' => 'neues-mail-pw1',
+], [], null, [Auth::LOGIN_CSRF_COOKIE => $resetCsrf]);
+[$mailChefNew] = loginAs($mailApp, 'mailchef', 'neues-mail-pw1');
+$resetAgain = $mailApp->handle('GET', '/passwort-neu', ['token' => $resetToken]);
+check(
+    $resetPage->status === 200 && str_contains($resetPage->body, 'Neues Passwort festlegen')
+    && ($resetSave->headers['Location'] ?? '') === '/anmelden?zurueckgesetzt=1'
+    && ($mailChefNew->headers['Location'] ?? '') === '/'
+    && $resetAgain->status === 400
+    && !str_contains(json_encode($mailApp->store->listAuthLog(10)), 'neues-mail-pw1'),
+    'Der Link setzt ein neues Passwort, gilt nur einmal und schreibt kein Passwort ins Protokoll'
+);
+
+$mailNoticeEnv = new Harness(sampleQso());
+$mailNotice = $mailNoticeEnv->app;
+$mailNotice->auth = new Auth($mailNotice->store, Auth::MODE_LOCAL);
+$mailNotice->store->createUser('hinweis', LocalUserDirectory::hashPassword('hinweis-pw-1'), AuthUser::ROLE_ADMIN, false);
+[, $hinweisCookie] = loginAs($mailNotice, 'hinweis', 'hinweis-pw-1');
+$hinweisCookies = [Auth::SESSION_COOKIE => (string) $hinweisCookie];
+$hinweisCsrf = csrfFrom($mailNotice->handle('GET', '/konto', [], [], [], null, $hinweisCookies)->body);
+$mailNotice->handle('POST', '/konto/email', [], [
+    'csrf_token' => $hinweisCsrf, 'email' => 'hinweis@example.org', 'notify_mode' => Store::NOTIFY_IMMEDIATE,
+], [], null, $hinweisCookies);
+$beforeImmediate = count($mailNoticeEnv->sent);
+$mailNotice->notifyAccount($mailNotice->store->accountId(), Store::NOTICE_RECEIVED, 'DL1ABC');
+$immediateMail = $mailNoticeEnv->sent[count($mailNoticeEnv->sent) - 1] ?? [];
+$mailNotice->handle('POST', '/konto/email', [], [
+    'csrf_token' => $hinweisCsrf, 'email' => 'hinweis@example.org', 'notify_mode' => Store::NOTIFY_NONE,
+], [], null, $hinweisCookies);
+$mailNotice->notifyAccount($mailNotice->store->accountId(), Store::NOTICE_REQUESTED, 'DL2XYZ');
+$afterNone = count($mailNoticeEnv->sent);
+$mailNotice->handle('POST', '/konto/email', [], [
+    'csrf_token' => $hinweisCsrf, 'email' => 'hinweis@example.org', 'notify_mode' => Store::NOTIFY_DAILY,
+], [], null, $hinweisCookies);
+$mailNotice->notifyAccount($mailNotice->store->accountId(), Store::NOTICE_RECEIVED, 'DL3AAA');
+$mailNotice->notifyAccount($mailNotice->store->accountId(), Store::NOTICE_REQUESTED, 'DL4BBB');
+$afterDailyQueue = count($mailNoticeEnv->sent);
+$dailyStats = $mailNotice->sendDailyNotices('2026-12-30');
+$dailyMail = $mailNoticeEnv->sent[count($mailNoticeEnv->sent) - 1] ?? [];
+$dailyAgain = $mailNotice->sendDailyNotices('2026-12-30');
+check(
+    count($mailNoticeEnv->sent) === $beforeImmediate + 2
+    && ($immediateMail['to'] ?? '') === 'hinweis@example.org'
+    && str_contains((string) ($immediateMail['text'] ?? ''), 'DL1ABC')
+    && $afterNone === $beforeImmediate + 1
+    && $afterDailyQueue === $afterNone
+    && $dailyStats['sent'] === 1
+    && str_contains((string) ($dailyMail['text'] ?? ''), 'DL3AAA')
+    && str_contains((string) ($dailyMail['text'] ?? ''), 'DL4BBB')
+    && $dailyAgain['sent'] === 0
+    && !str_contains((string) ($dailyMail['text'] ?? ''), 'hinweis-pw-1'),
+    'Hinweise gehen bei Sofort sofort, bei Keine Mail gar nicht und bei täglich gesammelt einmal am Tag'
+);
+
+$wlForgot = $wlApp->handle('GET', '/anmelden');
+check(str_contains($wlForgot->body, 'Passwort vergessen'), 'Im Datenbankmodus bleibt Passwort vergessen für den lokalen Administrator erreichbar');
+[, $wlAdminCookie] = loginAs($wlApp, 'admin', 'lokales-admin-pw');
+$wlAdminCookies = [Auth::SESSION_COOKIE => (string) $wlAdminCookie];
+$wlAdminCsrf = csrfFrom($wlApp->handle('GET', '/konto', [], [], [], null, $wlAdminCookies)->body);
+$wlApp->handle('POST', '/konto/email', [], [
+    'csrf_token' => $wlAdminCsrf, 'email' => 'lokaladmin@example.org', 'notify_mode' => Store::NOTIFY_NONE,
+], [], null, $wlAdminCookies);
+$wlApp->handle('POST', '/abmelden', [], ['csrf_token' => $wlAdminCsrf], [], null, $wlAdminCookies);
+$wlForgotForm = $wlApp->handle('GET', '/passwort-vergessen');
+$wlForgotCsrf = (string) setCookieValue($wlForgotForm, Auth::LOGIN_CSRF_COOKIE);
+$wlSentBefore = count($wlEnv->sent ?? []);
+$wlForgotAdmin = $wlApp->handle('POST', '/passwort-vergessen', [], [
+    'csrf_token' => $wlForgotCsrf, 'username' => 'admin',
+], [], null, [Auth::LOGIN_CSRF_COOKIE => $wlForgotCsrf]);
+$wlForgotOther = $wlApp->handle('POST', '/passwort-vergessen', [], [
+    'csrf_token' => $wlForgotCsrf, 'username' => 'do4xy',
+], [], null, [Auth::LOGIN_CSRF_COOKIE => $wlForgotCsrf]);
+check(
+    str_contains($wlForgotAdmin->body, 'Wenn zu diesem Benutzernamen eine E-Mail-Adresse hinterlegt ist')
+    && str_contains($wlForgotOther->body, 'Wenn zu diesem Benutzernamen eine E-Mail-Adresse hinterlegt ist'),
+    'Im Datenbankmodus bleibt die Antwort zum Zurücksetzen gleich, auch für Wavelog-Namen'
+);
+
+$noteData = tempDir();
+$noteRun = static function (array $args) use ($noteData): array {
+    $pipes = [];
+    $proc = proc_open(
+        array_merge([PHP_BINARY, QSLMAIL_ROOT . '/bin/hinweise.php'], $args),
+        [1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        null,
+        ['QSLMAIL_CONFIG' => '/nonexistent/config.toml', 'QSLMAIL_DATA' => $noteData, 'PATH' => (string) getenv('PATH')],
+    );
+    $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    return [proc_close($proc), $out];
+};
+[$noteUsage] = $noteRun(['--falsch']);
+[$noteCode, $noteOut] = $noteRun([]);
+$noteLog = is_file($noteData . '/hinweise.log') ? (string) file_get_contents($noteData . '/hinweise.log') : '';
+check(
+    $noteUsage === 2
+    && $noteCode === 0
+    && str_contains($noteOut, 'gesendet')
+    && str_contains($noteLog, 'gesendet')
+    && !str_contains($noteLog, 'passwort')
+    && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/README.md'), 'php bin/hinweise.php')
+    && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/docs/handbuch.md'), 'php bin/hinweise.php'),
+    'bin/hinweise.php läuft ohne Zugangsdaten im Log und ist in README und Handbuch genannt'
+);
+$plainMime = (new SmtpMailer(new Config(smtpHost: 'smtp.test', smtpFrom: 'qsl@example.org')))->mime(
+    SmtpMailer::plain('qsl@example.org', 'ziel@example.org', 'Hinweis', "Zeile eins\nZeile zwei")
+);
+check(
+    str_contains($plainMime, 'Content-Type: text/plain; charset=UTF-8')
+    && !str_contains($plainMime, 'image/png')
+    && str_contains($plainMime, 'Zeile eins'),
+    'Systemmails gehen ohne Kartenanhang über denselben SMTP-Aufbau'
+);
+
 require __DIR__ . '/installer_tests.php';
 require __DIR__ . '/backup_tests.php';
 
