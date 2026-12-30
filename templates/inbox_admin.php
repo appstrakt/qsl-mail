@@ -48,7 +48,6 @@ $keep = static fn(string $role, int $days): string => $days > 0 ? $tr('inbox.kee
   <main>
     <div class="auth-wide">
       <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
-      <?php qsl_page_help('inbox'); ?>
 
       <section class="panel card" id="inbox-switch">
         <h2><?= $h($tr('inbox.heading')) ?></h2>
@@ -125,6 +124,7 @@ $keep = static fn(string $role, int $days): string => $days > 0 ? $tr('inbox.kee
         <p><a class="button secondary" href="<?= $h($basePath) ?>/posteingang<?= $h($stationQuery) ?>"><?= $h($tr('inbox.refresh')) ?></a></p>
       </section>
 <?php endif; ?>
+      <?php qsl_page_help('inbox'); ?>
     </div>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>

@@ -16,6 +16,8 @@ final class Application
     private const SETTING_PROTOCOL_PER_PAGE = 'protocol_per_page';
     private const SETTING_SELECTED_TEMPLATE = 'selected_mail_template_id';
     public const SETTING_INBOX_ENABLED = 'inbox_enabled';
+    /** Public self-registration. Missing means off: the previous code had no public registration. */
+    public const SETTING_REGISTRATION_ENABLED = 'registration_enabled';
     /** Choice key of the standard card generated from the Wavelog station profile. */
     public const STANDARD_DESIGN_KEY = 'station';
     public const ALLOWED_PAGE_SIZES = [10, 20, 50, 100];
@@ -2661,6 +2663,7 @@ final class Application
         'deaktiviert' => 'Der Benutzer wurde deaktiviert und abgemeldet.',
         'passwort' => 'Das Passwort wurde zurückgesetzt. Laufende Sitzungen wurden beendet; beim nächsten Anmelden muss ein eigenes Passwort festgelegt werden.',
         'geloescht' => 'Der Benutzer wurde gelöscht.',
+        'registrierung' => 'Die Registrierung wurde gespeichert.',
     ];
     private const USERS_ERRORS = [
         'benutzername' => 'Der Benutzername muss 2 bis 32 Zeichen lang sein und darf nur Buchstaben, Ziffern, Punkt, Bindestrich und Unterstrich enthalten.',
@@ -2691,6 +2694,15 @@ final class Application
                 return Response::redirect($this->basePath . self::safeReturnPath((string) ($query['weiter'] ?? '')));
             }
             return $this->loginPage($query);
+        }
+        if ($path === '/registrieren') {
+            if ($method === 'POST') {
+                return $this->registerSubmit($post, $cookies);
+            }
+            if ($this->session !== null) {
+                return Response::redirect($this->basePath . '/');
+            }
+            return $this->registerPage();
         }
         if ($this->session === null) {
             if ($method === 'GET') {
@@ -2780,12 +2792,13 @@ final class Application
         $token = Auth::randomToken();
         $response = Response::html($this->render('login', [
             'error' => $error,
-            'notice' => isset($query['abgemeldet']) ? I18n::t('msg.logged_out') : (isset($query['wiederhergestellt']) ? I18n::t('backup.restored_login') : null),
+            'notice' => isset($query['abgemeldet']) ? I18n::t('msg.logged_out') : (isset($query['wiederhergestellt']) ? I18n::t('backup.restored_login') : (isset($query['registriert']) ? I18n::t('msg.registered') : null)),
             'login_csrf' => $token,
             'weiter' => self::safeReturnPath((string) ($query['weiter'] ?? '')),
             'login_available' => $directory !== null,
             'auth_mode' => $auth?->mode ?? Auth::MODE_OFF,
             'needs_first_admin' => $directory instanceof LocalUserDirectory && $this->store->countUsers() === 0,
+            'registration_open' => $this->registrationOpen(),
             'min_length' => $this->minPasswordLength(),
             'username' => $username,
         ]), $status);
@@ -2812,9 +2825,6 @@ final class Application
         if ($auth === null || $directory === null) {
             return $this->loginPage($query, I18n::t('msg.login_unavailable'), 503);
         }
-        $wrongCredentials = $auth->mode === Auth::MODE_WAVELOG
-            ? I18n::t('msg.bad_wavelog_login')
-            : I18n::t('msg.bad_login');
         $throttleKey = $logName;
         if ($auth->isThrottled($throttleKey)) {
             $auth->log('login_throttled', $logName);
@@ -2824,7 +2834,7 @@ final class Application
         if ($user === null) {
             $auth->recordFailure($throttleKey);
             $auth->log('login_failed', $logName, $username === '' ? '' : $auth->lastFailure());
-            return $this->loginPage($query, $wrongCredentials, 200, $username);
+            return $this->loginPage($query, $this->loginFailureMessage($auth, $username), 200, $username);
         }
         $auth->clearFailures($throttleKey);
         $this->accountIdFor($user);
@@ -2845,6 +2855,100 @@ final class Application
         $this->session = null;
         return Response::redirect($this->basePath . '/anmelden?abgemeldet=1')
             ->withCookie(Auth::cookieHeader(Auth::SESSION_COOKIE, '', $this->cookiePath(), 0));
+    }
+
+    private function registrationEnabled(): bool
+    {
+        return $this->store->getGlobalSetting(self::SETTING_REGISTRATION_ENABLED, '0') === '1';
+    }
+
+    /** The button and the page stay closed until an administrator turns registration on. */
+    private function registrationOpen(): bool
+    {
+        $auth = $this->auth;
+        if ($auth === null || $auth->directory() === null || !$this->registrationEnabled()) {
+            return false;
+        }
+        if ($auth->mode === Auth::MODE_LOCAL && $this->store->countUsers() === 0) {
+            return false;
+        }
+        return $auth->mode === Auth::MODE_LOCAL || $auth->mode === Auth::MODE_WAVELOG;
+    }
+
+    private function loginFailureMessage(Auth $auth, string $username): string
+    {
+        if ($auth->mode !== Auth::MODE_WAVELOG) {
+            return I18n::t('msg.bad_login');
+        }
+        // The local administrator signs in with the local password, so a Wavelog hint would be wrong.
+        if ($username !== '' && $this->store->getUserByUsername($username) !== null) {
+            return I18n::t('msg.bad_login');
+        }
+        if ($auth->lastFailure() === I18n::t('auth.password_wrong')) {
+            return I18n::t('msg.bad_wavelog_login');
+        }
+        return I18n::t('msg.bad_login');
+    }
+
+    private function registerPage(?string $error = null, int $status = 200, string $username = ''): Response
+    {
+        if (!$this->registrationOpen()) {
+            return Response::redirect($this->basePath . '/anmelden');
+        }
+        $token = Auth::randomToken();
+        $wavelog = ($this->auth?->mode ?? '') === Auth::MODE_WAVELOG;
+        $wavelogUrl = rtrim($this->config->wavelogUrl, '/');
+        $response = Response::html($this->render('register', [
+            'error' => $error,
+            'login_csrf' => $token,
+            'username' => $username,
+            'min_length' => $this->minPasswordLength(),
+            'wavelog_register' => $wavelog,
+            'wavelog_url' => $wavelogUrl,
+        ]), $status);
+        return $response->withCookie(Auth::cookieHeader(Auth::LOGIN_CSRF_COOKIE, $token, $this->cookiePath(), Auth::LOGIN_FORM_LIFETIME));
+    }
+
+    private function registerSubmit(array $post, array $cookies): Response
+    {
+        if (!$this->registrationOpen()) {
+            return Response::redirect($this->basePath . '/anmelden');
+        }
+        if (($this->auth?->mode ?? '') === Auth::MODE_WAVELOG) {
+            return $this->registerPage(I18n::t('register.wavelog_only'), 403);
+        }
+        $username = trim((string) ($post['username'] ?? ''));
+        $password = (string) ($post['password'] ?? '');
+        $cookieToken = $cookies[Auth::LOGIN_CSRF_COOKIE] ?? '';
+        if (!is_string($cookieToken) || $cookieToken === '' || !hash_equals($cookieToken, (string) ($post['csrf_token'] ?? ''))) {
+            return $this->registerPage(I18n::t('msg.login_form'), 403, $username);
+        }
+        $auth = $this->auth;
+        if ($auth === null || $auth->mode !== Auth::MODE_LOCAL || $auth->localDirectory() === null) {
+            return Response::redirect($this->basePath . '/anmelden');
+        }
+        if ($auth->isThrottled($username !== '' ? $username : 'registrierung')) {
+            $auth->log('login_throttled', $username !== '' ? $username : 'registrierung');
+            return $this->registerPage(I18n::t('msg.throttled'), 429, $username);
+        }
+        if (LocalUserDirectory::usernameProblem($username) !== null) {
+            return $this->registerPage(I18n::t('users.error.benutzername'), 200, $username);
+        }
+        if ($this->store->getUserByUsername($username) !== null) {
+            $auth->recordFailure($username);
+            return $this->registerPage(I18n::t('users.error.vergeben'), 200, $username);
+        }
+        $minLength = $this->minPasswordLength();
+        if (LocalUserDirectory::passwordProblem($password, $minLength) !== null) {
+            return $this->registerPage(I18n::t('users.error.passwortregel', $minLength), 200, $username);
+        }
+        if (!hash_equals($password, (string) ($post['password_repeat'] ?? ''))) {
+            return $this->registerPage(I18n::t('users.error.wiederholung'), 200, $username);
+        }
+        $this->store->createUser($username, LocalUserDirectory::hashPassword($password), AuthUser::ROLE_OPERATOR, false);
+        $auth->log('user_registered', $username);
+        return Response::redirect($this->basePath . '/anmelden?registriert=1')
+            ->withCookie(Auth::cookieHeader(Auth::LOGIN_CSRF_COOKIE, '', $this->cookiePath(), 0));
     }
 
     private function accessDenied(string $message, int $status): Response
@@ -3185,6 +3289,7 @@ final class Application
                 $this->store->listAuthLog(50),
             ),
             'min_length' => $this->minPasswordLength(),
+            'registration_enabled' => $this->registrationEnabled(),
         ]));
     }
 
@@ -3193,6 +3298,15 @@ final class Application
         $back = fn(string $param, string $code): Response => Response::redirect($this->basePath . '/benutzer?' . $param . '=' . $code);
         $auth = $this->auth;
         $me = $this->session?->user;
+        if ($action === 'registrierung') {
+            if ($auth === null || $me === null || !$me->isAdmin()) {
+                return $back('fehler', 'nicht-verfuegbar');
+            }
+            $enabled = ((string) ($post['erlaubt'] ?? '')) === '1';
+            $this->store->setGlobalSetting(self::SETTING_REGISTRATION_ENABLED, $enabled ? '1' : '0');
+            $auth->log($enabled ? 'registration_enabled' : 'registration_disabled', $me->username);
+            return $back('hinweis', 'registrierung');
+        }
         if ($auth === null || $me === null || $auth->mode !== Auth::MODE_LOCAL || $auth->localDirectory() === null) {
             return $back('fehler', 'nicht-verfuegbar');
         }

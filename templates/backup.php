@@ -48,7 +48,6 @@ $size = static function (int $bytes) use ($htmlLang): string {
     <div class="auth-wide">
       <?php if (!empty($notice)): ?><div class="banner notice" id="backup-notice" role="status"><?= $h($notice) ?></div><?php endif; ?>
       <?php if (!empty($error)): ?><div class="banner error" id="backup-error" role="alert"><?= $h($error) ?></div><?php endif; ?>
-      <?php qsl_page_help('backup'); ?>
 
 <?php if (!empty($staged)): ?>
       <section class="panel card" id="backup-confirm">
@@ -118,6 +117,7 @@ $size = static function (int $bytes) use ($htmlLang): string {
         </form>
       </section>
 <?php endif; ?>
+      <?php qsl_page_help('backup'); ?>
     </div>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>

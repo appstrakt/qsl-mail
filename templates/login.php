@@ -37,7 +37,6 @@ if (!empty($weiter) && $weiter !== '/') {
     <div class="auth-page">
       <?php if (!empty($error)): ?><div class="banner error" role="alert"><?= $h($error) ?></div><?php endif; ?>
       <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
-      <?php qsl_page_help('login', false); ?>
       <section class="panel card">
         <h2><?= $h($tr('login.heading')) ?></h2>
 <?php if (empty($login_available)): ?>
@@ -45,11 +44,6 @@ if (!empty($weiter) && $weiter !== '/') {
 <?php else: ?>
 <?php if (!empty($needs_first_admin)): ?>
         <p class="muted"><?= $h($tr('login.no_user')) ?><br><code>php bin/benutzer.php admin-anlegen &lt;name&gt;</code></p>
-<?php endif; ?>
-<?php $wavelogLogin = ($auth_mode ?? '') === \QslMail\Auth::MODE_WAVELOG; ?>
-<?php if ($wavelogLogin): ?>
-        <p class="muted"><?= $h($tr('login.wavelog_intro')) ?></p>
-        <p class="muted"><?= $h($tr('login.wavelog_token')) ?></p>
 <?php endif; ?>
         <form class="auth-form" method="post" action="<?= $h($basePath) ?>/anmelden">
           <input type="hidden" name="csrf_token" value="<?= $h($login_csrf ?? '') ?>">
@@ -62,10 +56,14 @@ if (!empty($weiter) && $weiter !== '/') {
           </label>
           <div class="row actions">
             <button type="submit"><?= $h($tr('login.submit')) ?></button>
+<?php if (!empty($registration_open)): ?>
+            <a class="button secondary" href="<?= $h($basePath) ?>/registrieren"><?= $h($tr('login.register')) ?></a>
+<?php endif; ?>
           </div>
         </form>
 <?php endif; ?>
       </section>
+      <?php qsl_page_help('login', false); ?>
     </div>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>

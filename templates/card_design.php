@@ -60,7 +60,6 @@ foreach ($stations as $item) {
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
 <?php require __DIR__ . '/_default_design_missing.php'; ?>
-    <?php qsl_page_help('design'); ?>
 
     <?php if (!empty($stations)): ?>
     <section class="panel card">
@@ -208,6 +207,7 @@ foreach ($stations as $item) {
       </form>
     </section>
     <?php endif; ?>
+    <?php qsl_page_help('design'); ?>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
 <?php require __DIR__ . '/_file_pick_script.php'; ?>

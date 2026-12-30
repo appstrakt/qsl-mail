@@ -34,6 +34,10 @@ Das Passwort wird verdeckt abgefragt. Danach `mode = "local"` setzen.
 
 Dieser erste Administrator übernimmt die bisherigen Daten und kann ohne eigenen Token mit dem Konfigurationstoken weiterarbeiten, bis unter **Konto** ein eigener Token hinterlegt ist. Weitere Benutzer legt ein Administrator unter **Benutzer** an. Wird ein Benutzer dort gelöscht, verschwinden auch seine Karten, Designs, Vorlagen, Anfragen und Einstellungen endgültig.
 
+Die öffentliche Registrierung ist standardmäßig aus. Ein Administrator schaltet sie unter **Benutzer** ein. Dann erscheint auf der Anmeldeseite der Button **Registrieren**. Im Modus `local` legt die Registrierung ein Betreiberkonto mit eigenem Passwort an. Im Modus `wavelog` führt sie zur Kontoanlage in Wavelog. Ist der Schalter aus, fehlt der Button und `/registrieren` leitet zur Anmeldung.
+
+Im Modus `wavelog` weist ein falsches Passwort darauf hin, dass es in Wavelog geändert worden sein kann. Der lokale Administrator sieht diesen Hinweis nicht.
+
 Im Modus `wavelog` bleibt der im Installer angelegte lokale Administrator Administrator und meldet sich mit seinem lokalen Passwort an. Außerdem ist das Wavelog-Konto Administrator, dem der in der Konfiguration eingetragene Token gehört. Alle anderen angemeldeten Wavelog-Konten sind Betreiber. Konten werden in Wavelog verwaltet. Die Seite **Benutzer** zeigt nur, wer sich angemeldet hat.
 
 Ausgesperrt im Modus `local`: `php bin/benutzer.php passwort-setzen <name>` setzt ein neues Passwort und beendet die Sitzungen dieses Benutzers.

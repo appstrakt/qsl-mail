@@ -57,7 +57,6 @@ foreach ($variables as $item) {
   <main>
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
-    <?php qsl_page_help('templates'); ?>
 
     <div class="template-layout">
       <aside class="panel card template-sidebar">
@@ -189,6 +188,7 @@ foreach ($variables as $item) {
         </section>
       </div>
     </div>
+    <?php qsl_page_help('templates'); ?>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
   <script>

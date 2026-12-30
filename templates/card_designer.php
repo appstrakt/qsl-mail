@@ -82,7 +82,6 @@ $config = [
   <main class="designer-page">
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
-    <?php qsl_page_help('designer'); ?>
 
     <?php if ($design === null): ?>
     <section class="panel card">
@@ -238,6 +237,7 @@ $config = [
     <script type="application/json" id="designer-config"><?= json_encode($config, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
     <script src="<?= $h($assetBase) ?>/static/kartendesigner.js<?= ($assetVersion ?? '') !== '' ? '?v=' . $h($assetVersion) : '' ?>"></script>
     <?php endif; ?>
+    <?php qsl_page_help('designer'); ?>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
 </body>

@@ -98,7 +98,6 @@ $cardForHtml = !empty($record)
   <main class="confirm-card">
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
-    <?php qsl_page_help('confirm', false); ?>
 
     <?php if (!empty($record)): ?>
     <section class="panel card">
@@ -153,6 +152,7 @@ $cardForHtml = !empty($record)
       </form>
     </section>
     <?php endif; ?>
+    <?php qsl_page_help('confirm', false); ?>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
 <?php if (!empty($record)) { require __DIR__ . '/_file_pick_script.php'; require __DIR__ . '/_confirm_upload_script.php'; } ?>

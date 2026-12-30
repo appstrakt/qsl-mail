@@ -45,7 +45,6 @@ $scopeCodes = static fn(array $scopes): string => implode(', ', array_map(static
       <?php if ($mustChange): ?><div class="banner error" role="alert"><?= $h($tr('account.must_change')) ?></div><?php endif; ?>
       <?php if (!empty($error)): ?><div class="banner error" role="alert"><?= $h($error) ?></div><?php endif; ?>
       <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
-      <?php qsl_page_help('account'); ?>
       <section class="panel card">
         <h2><?= $h($tr('account.heading')) ?></h2>
 <?php if ($user !== null): ?>
@@ -177,6 +176,7 @@ $scopeCodes = static fn(array $scopes): string => implode(', ', array_map(static
 <?php endif; ?>
       </section>
 <?php endif; ?>
+      <?php qsl_page_help('account'); ?>
     </div>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>

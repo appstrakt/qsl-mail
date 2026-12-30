@@ -3539,8 +3539,10 @@ check(
     $loginPage->status === 200 && str_contains($loginPage->body, 'Anmelden')
     && str_contains($loginPage->body, 'bootstrap.min.css') && str_contains($loginPage->body, 'php bin/benutzer.php admin-anlegen')
     && csrfFrom($loginPage->body) === setCookieValue($loginPage, Auth::LOGIN_CSRF_COOKIE)
-    && str_contains($loginCsrfHeader, 'HttpOnly') && str_contains($loginCsrfHeader, 'Secure') && str_contains($loginCsrfHeader, 'SameSite=Lax'),
-    'Anmeldeseite im Wavelog-Theme mit CSRF-Token, Hinweis auf den ersten Administrator per CLI'
+    && str_contains($loginCsrfHeader, 'HttpOnly') && str_contains($loginCsrfHeader, 'Secure') && str_contains($loginCsrfHeader, 'SameSite=Lax')
+    && !str_contains($loginPage->body, '>Registrieren<')
+    && strpos($loginPage->body, 'id="seitenhilfe"') > strpos($loginPage->body, 'auth-form'),
+    'Anmeldeseite im Wavelog-Theme mit CSRF-Token, Hinweis auf den ersten Administrator per CLI, Hilfe unter dem Formular'
 );
 
 $adminId = $authApp->store->createUser('Admin', LocalUserDirectory::hashPassword('admin-passwort-123'), AuthUser::ROLE_ADMIN, false);
@@ -3784,6 +3786,54 @@ check(
     && !str_contains($usersPage->body, '$argon2') && !str_contains($usersPage->body, '$2y$'),
     'Benutzerseite listet Benutzer und Anmeldeprotokoll ohne Passwörter oder Hashes'
 );
+$loginAfterAdmin = $authApp->handle('GET', '/anmelden');
+$registerClosed = $authApp->handle('GET', '/registrieren');
+$registerClosedPost = $authApp->handle('POST', '/registrieren', [], ['username' => 'neu1', 'password' => 'eigenes-passwort', 'password_repeat' => 'eigenes-passwort']);
+check(
+    $loginAfterAdmin->status === 200
+    && !str_contains($loginAfterAdmin->body, '>Registrieren<')
+    && !str_contains($loginAfterAdmin->body, 'Der Administrator meldet sich mit dem lokalen Namen')
+    && $registerClosed->status === 303 && str_starts_with((string) ($registerClosed->headers['Location'] ?? ''), '/anmelden')
+    && $registerClosedPost->status === 303
+    && $authApp->store->getUserByUsername('neu1') === null
+    && str_contains($usersPage->body, 'id="registrierung"')
+    && str_contains($usersPage->body, 'Registrierung auf der Anmeldeseite anbieten')
+    && !str_contains($usersPage->body, 'checked'),
+    'Ohne Freigabe fehlt der Registrieren-Button, /registrieren bleibt zu, Vorgabe ist aus'
+);
+$enableReg = $authApp->handle('POST', '/benutzer/registrierung', [], [
+    'csrf_token' => csrfFrom($usersPage->body), 'erlaubt' => '1',
+], [], null, $adminCookies);
+$loginRegOpen = $authApp->handle('GET', '/anmelden');
+$registerForm = $authApp->handle('GET', '/registrieren');
+$registerCsrf = (string) setCookieValue($registerForm, Auth::LOGIN_CSRF_COOKIE);
+$registerOk = $authApp->handle('POST', '/registrieren', [], [
+    'csrf_token' => $registerCsrf, 'username' => 'neu1', 'password' => 'eigenes-passwort', 'password_repeat' => 'eigenes-passwort',
+], [], null, [Auth::LOGIN_CSRF_COOKIE => $registerCsrf]);
+$newUser = $authApp->store->getUserByUsername('neu1');
+[$newLogin, $newCookie] = loginAs($authApp, 'neu1', 'eigenes-passwort');
+check(
+    ($enableReg->headers['Location'] ?? '') === '/benutzer?hinweis=registrierung'
+    && str_contains($loginRegOpen->body, '>Registrieren<')
+    && $registerForm->status === 200 && str_contains($registerForm->body, 'Registrieren')
+    && $registerOk->status === 303 && ($registerOk->headers['Location'] ?? '') === '/anmelden?registriert=1'
+    && $newUser !== null && $newUser['role'] === AuthUser::ROLE_OPERATOR && $newUser['must_change_password'] === false
+    && $newLogin->status === 303 && is_string($newCookie)
+    && !str_contains((string) json_encode($authApp->store->listAuthLog(20)), 'eigenes-passwort'),
+    'Eingeschaltete Registrierung legt ein Betreiberkonto mit dem bestehenden Benutzerweg an'
+);
+$usersAfterReg = $authApp->handle('GET', '/benutzer', [], [], [], null, $adminCookies);
+$disableReg = $authApp->handle('POST', '/benutzer/registrierung', [], [
+    'csrf_token' => csrfFrom($usersAfterReg->body),
+], [], null, $adminCookies);
+$loginRegOff = $authApp->handle('GET', '/anmelden');
+$registerOffAgain = $authApp->handle('GET', '/registrieren');
+check(
+    ($disableReg->headers['Location'] ?? '') === '/benutzer?hinweis=registrierung'
+    && !str_contains($loginRegOff->body, '>Registrieren<')
+    && $registerOffAgain->status === 303 && str_starts_with((string) ($registerOffAgain->headers['Location'] ?? ''), '/anmelden'),
+    'Ausgeschaltete Registrierung nimmt Button und direkten Zugang wieder weg'
+);
 $authLogDump = json_encode($authApp->store->listAuthLog(1000));
 $authLogColumns = array_column(
     (new PDO('sqlite:' . $authApp->store->dataDir . '/qslmail.db'))->query('PRAGMA table_info(auth_log)')->fetchAll(PDO::FETCH_ASSOC),
@@ -3997,7 +4047,10 @@ check(
     $wlLoginPage->status === 200 && str_contains($wlLoginPage->body, 'Benutzername')
     && str_contains($wlLoginPage->body, 'Wavelog-Benutzername') && str_contains($wlLoginPage->body, 'nach der Anmeldung')
     && !str_contains($wlLoginPage->body, 'Passwort oder Wavelog-API-Token')
-    && !str_contains($wlLoginPage->body, 'bin/benutzer.php'),
+    && !str_contains($wlLoginPage->body, 'bin/benutzer.php')
+    && !str_contains($wlLoginPage->body, 'Der Administrator meldet sich mit dem lokalen Namen und dem Passwort aus dem Installer an.')
+    && !str_contains($wlLoginPage->body, 'Den persönlichen Wavelog-API-v2-Token')
+    && strpos($wlLoginPage->body, 'id="seitenhilfe"') > strpos($wlLoginPage->body, 'auth-form'),
     'Anmeldeseite im Modus wavelog fragt Benutzername und Passwort; der Token kommt erst nach der Anmeldung'
 );
 
@@ -4015,7 +4068,9 @@ check(
     $wlAdminLogin->status === 303 && ($wlAdminLogin->headers['Location'] ?? '') === '/' && $wlAdminCookie !== null
     && $wlAdminHome->status === 200
     && $wlApp->store->accountIdForIdentity('local', (string) $wlApp->store->getUserByUsername('admin')['id']) === Store::LEGACY_ACCOUNT_ID
-    && loginAs($wlApp, 'admin', 'falsches-lokales')[1] === null,
+    && loginAs($wlApp, 'admin', 'falsches-lokales')[1] === null
+    && str_contains(loginAs($wlApp, 'admin', 'falsches-lokales')[0]->body, 'Benutzername oder Passwort ist falsch.')
+    && !str_contains(loginAs($wlApp, 'admin', 'falsches-lokales')[0]->body, 'Falls das Passwort in Wavelog geändert wurde'),
     'Im Modus wavelog meldet sich der Administrator mit dem lokalen Passwort an und übernimmt die bisherigen Daten'
 );
 
@@ -4054,11 +4109,15 @@ $wlPwWrong = loginAs($wlApp, 'dl1abc', 'falsches-passwort');
 $wlFake->loginFailure = 0;
 $wlDown = loginAs($wlApp, 'dl1abc', $opPassword);
 $wlFake->loginFailure = null;
-$sameMessage = static fn(array $result): bool => $result[0]->status === 200 && $result[1] === null
-    && str_contains($result[0]->body, 'Benutzername oder Passwort ist falsch.');
 check(
-    $sameMessage($wlPwWrong) && $sameMessage($wlDown),
-    'Falsches Wavelog-Passwort und Wavelog-Ausfall: einheitliche Meldung, niemand wird eingelassen'
+    $wlPwWrong[0]->status === 200 && $wlPwWrong[1] === null
+    && str_contains($wlPwWrong[0]->body, 'Benutzername oder Passwort ist falsch.')
+    && str_contains($wlPwWrong[0]->body, 'Falls das Passwort in Wavelog geändert wurde')
+    && !str_contains($wlPwWrong[0]->body, 'falsches-passwort')
+    && $wlDown[0]->status === 200 && $wlDown[1] === null
+    && str_contains($wlDown[0]->body, 'Benutzername oder Passwort ist falsch.')
+    && !str_contains($wlDown[0]->body, 'Falls das Passwort in Wavelog geändert wurde'),
+    'Falsches Wavelog-Passwort nennt den möglichen Wechsel in Wavelog, ein Ausfall nicht, niemand wird eingelassen'
 );
 
 [$wlOwnerLogin, $wlOwnerCookie] = loginAs($wlApp, 'do4xy', 'wavelog-admin-geheim');
@@ -5594,6 +5653,10 @@ foreach ($helpPages as $helpLabel => $helpPage) {
         || !str_contains($helpPage->body, 'Hilfe zu dieser Seite')
         || !str_contains($helpPage->body, 'class="page-help')
         || !str_contains($helpPage->body, 'data-help-page=')
+        || strpos($helpPage->body, 'id="seitenhilfe"') === false
+        || strpos($helpPage->body, '<main') === false
+        || strpos($helpPage->body, 'id="seitenhilfe"') < max((int) strpos($helpPage->body, '<h2'), (int) strpos($helpPage->body, '<section'))
+        || strpos($helpPage->body, 'id="seitenhilfe"') > strrpos($helpPage->body, '</main>')
     ) {
         $helpMissing[] = $helpLabel;
     }

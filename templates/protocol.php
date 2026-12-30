@@ -66,7 +66,6 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventF
     </div>
   </header>
   <main>
-    <?php qsl_page_help('protocol'); ?>
     <section class="panel card">
       <h2><?= $h($tr('protocol.heading')) ?></h2>
       <p class="muted">
@@ -164,6 +163,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId, $eventF
       <p class="muted"><?= $h($tr('protocol.empty')) ?></p>
       <?php endif; ?>
     </section>
+    <?php qsl_page_help('protocol'); ?>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
 </body>

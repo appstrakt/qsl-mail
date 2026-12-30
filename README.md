@@ -163,6 +163,7 @@ php bin/benutzer.php admin-anlegen <name>
 Den Befehl als derselbe Systembenutzer ausführen, unter dem PHP für die Domain läuft (unter Plesk der Systembenutzer des Abonnements), damit `data/qslmail.db` für die Website schreibbar bleibt. Danach in `config.toml` unter `[auth]` `mode = "local"` setzen.
 
 - Weitere Benutzer legt ein Administrator unter **Benutzer** an. Rollen: **Administrator** (alles, inklusive Benutzerverwaltung, Standardkarten, E-Mail-Empfang und Systemeinstellungen der QSL-Anfragen) und **Betreiber** (alle Seiten außer Benutzerverwaltung und E-Mail-Empfang).
+- Die öffentliche Registrierung ist standardmäßig aus. Unter **Benutzer** kann ein Administrator sie einschalten. Dann zeigt die Anmeldeseite **Registrieren**. Ausgeschaltet fehlt der Button, und `/registrieren` ist nicht erreichbar.
 - Neue Benutzer und zurückgesetzte Passwörter müssen beim nächsten Anmelden ein eigenes Passwort festlegen. Es gibt keinen E-Mail-Versand für Passwörter.
 - Eigenes Passwort ändern: **Konto** im Menü. Neue Passwörter brauchen mindestens `min_password_length` Zeichen (Standard 8).
 - Jeder Benutzer hinterlegt unter **Konto** seinen eigenen Wavelog-API-Token (siehe [Getrennte Konten](#getrennte-konten)). Der erste Administrator übernimmt die bisherigen Daten und arbeitet ohne eigenen Token mit `wavelog_token` aus `config.toml` weiter.
@@ -170,7 +171,7 @@ Den Befehl als derselbe Systembenutzer ausführen, unter dem PHP für die Domain
 
 ### Wavelog-Konten (`mode = "wavelog"`)
 
-Im Modus `wavelog` meldet sich der lokale Administrator mit dem Namen und dem Passwort an, die der Installer gesetzt hat. Jeder andere Benutzer der Wavelog-Instanz aus `wavelog_url` meldet sich mit seinem **Wavelog-Benutzernamen und Wavelog-Passwort** an. qsl-mail prüft diese Angaben bei der Wavelog-Anmeldung und speichert das Wavelog-Passwort nicht. Es braucht keinen MySQL-Zugang; nur in `config.toml` unter `[auth]` `mode = "wavelog"` setzen.
+Im Modus `wavelog` meldet sich der lokale Administrator mit dem Namen und dem Passwort an, die der Installer gesetzt hat. Jeder andere Benutzer der Wavelog-Instanz aus `wavelog_url` meldet sich mit seinem **Wavelog-Benutzernamen und Wavelog-Passwort** an. qsl-mail prüft diese Angaben bei der Wavelog-Anmeldung und speichert das Wavelog-Passwort nicht. Bei falschem Passwort erscheint der Hinweis, dass das Passwort in Wavelog geändert worden sein kann. Der lokale Administrator sieht diesen Hinweis nicht. Es braucht keinen MySQL-Zugang; nur in `config.toml` unter `[auth]` `mode = "wavelog"` setzen.
 
 - **Nach der Anmeldung:** Den persönlichen API-v2-Token (`wl2_…`, Scopes siehe [Wavelog-Token](#wavelog-token)) trägt man unter **Konto** ein. Er ist keine Voraussetzung der Anmeldung. qsl-mail prüft ihn über `GET /api/v2/token` und speichert ihn verschlüsselt für dieses Konto.
 - **Token widerrufen:** Lehnt Wavelog den gespeicherten Token ab, ruft qsl-mail für dieses Konto nichts mehr ab und verlangt unter **Konto** einen neuen Token.

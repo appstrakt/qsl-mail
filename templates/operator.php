@@ -38,7 +38,6 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
     <?php if (!empty($pending_requests)): ?><div class="banner notice" id="pending-requests"><a href="<?= $h($basePath) ?>/anfragen<?= $h($navStationQuery) ?>"><?= $h($tr('requests.banner', (int) $pending_requests)) ?></a></div><?php endif; ?>
 <?php $defaultDismissToOverview = true; require __DIR__ . '/_default_design_missing.php'; ?>
-    <?php qsl_page_help('overview'); ?>
 
     <?php if (!empty($stations)): ?>
     <section class="panel card">
@@ -501,6 +500,7 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
     <footer class="note">
       <?= $h($tr('overview.footer')) ?>
     </footer>
+    <?php qsl_page_help('overview'); ?>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
 </body>

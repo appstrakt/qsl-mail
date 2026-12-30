@@ -49,7 +49,6 @@ $eventLabel = static function (string $event) use ($tr): string {
     <div class="auth-wide">
       <?php if (!empty($error)): ?><div class="banner error" role="alert"><?= $h($error) ?></div><?php endif; ?>
       <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
-      <?php qsl_page_help('users'); ?>
 
 <?php if ($wavelogMode): ?>
       <section class="panel card">
@@ -213,6 +212,19 @@ $eventLabel = static function (string $event) use ($tr): string {
         </div>
 <?php endif; ?>
       </section>
+
+      <section class="panel card" id="registrierung">
+        <h2><?= $h($tr('users.registration')) ?></h2>
+        <p class="muted"><?= $h($tr($wavelogMode ? 'users.registration_help_wavelog' : 'users.registration_help')) ?></p>
+        <form method="post" action="<?= $h($basePath) ?>/benutzer/registrierung<?= $h($stationQuery) ?>">
+          <?= $csrfField ?? '' ?>
+          <label class="inline-select"><input type="checkbox" name="erlaubt" value="1"<?= !empty($registration_enabled) ? ' checked' : '' ?>> <?= $h($tr('users.registration_allow')) ?></label>
+          <div class="row actions">
+            <button type="submit"><?= $h($tr('users.registration_save')) ?></button>
+          </div>
+        </form>
+      </section>
+      <?php qsl_page_help('users'); ?>
     </div>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>

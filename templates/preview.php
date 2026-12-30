@@ -41,7 +41,6 @@ if ($design !== null) {
     </div>
   </header>
   <main class="preview-page">
-    <?php qsl_page_help('preview'); ?>
     <section class="panel card">
       <h2><?= $h($tr('preview.card_for')) ?> <span class="callsign"><?= $h($fields['to_radio'] ?? '') ?></span><?= qsl_origin_flag($qso ?? [], $assetBase) ?></h2>
       <?php if (($fields['first_name'] ?? '') !== '' || ($fields['last_name'] ?? '') !== ''): ?>
@@ -65,6 +64,7 @@ if ($design !== null) {
         <a class="button secondary" href="<?= $h($cardUrl) ?>" download="qsl-<?= $h($fields['to_radio'] ?? 'karte') ?>.png"><?= $h($tr('preview.download')) ?></a>
       </p>
     </section>
+    <?php qsl_page_help('preview'); ?>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
 </body>

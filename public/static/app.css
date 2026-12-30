@@ -1383,7 +1383,7 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
 /* --bs-card-bg gilt nur auf .card, nicht auf :root. Die Hilfe hängt deshalb
    an den Body-Farben des Themes, sonst bleibt der dunkle Ersatzwert stehen. */
 .page-help {
-  margin: 0 0 1rem;
+  margin: 1rem 0 0;
   border: 1px solid var(--qsl-border);
   border-radius: 0.4rem;
   background: var(--bs-body-bg, #222222);

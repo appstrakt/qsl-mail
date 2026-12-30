@@ -37,7 +37,6 @@ $langSwitchQuery = $stationId > 0 ? ['station_id' => (string) $stationId] : [];
     <div class="auth-wide">
       <?php if (!empty($error)): ?><div class="banner error" role="alert"><?= $h($error) ?></div><?php endif; ?>
       <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
-      <?php qsl_page_help('requests'); ?>
       <?php $hidden = ($csrfField ?? '') . '<input type="hidden" name="station_id" value="' . $stationId . '">'; ?>
 
       <section class="panel card" id="requests-pending">
@@ -120,6 +119,7 @@ $langSwitchQuery = $stationId > 0 ? ['station_id' => (string) $stationId] : [];
         </table></div>
       </section>
       <?php endif; ?>
+      <?php qsl_page_help('requests'); ?>
     </div>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>

@@ -35,7 +35,6 @@ $langSwitchQuery = $stationId > 0 ? ['station_id' => (string) $stationId] : [];
     </div>
   </header>
   <main>
-    <?php qsl_page_help('handbook', false); ?>
     <section class="panel card handbook">
       <h2><?= $h($tr('handbook.heading')) ?></h2>
       <p class="muted"><?= $h($tr('handbook.intro')) ?></p>
@@ -55,6 +54,7 @@ $langSwitchQuery = $stationId > 0 ? ['station_id' => (string) $stationId] : [];
       </section>
       <?php endforeach; ?>
     </section>
+    <?php qsl_page_help('handbook', false); ?>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
 </body>

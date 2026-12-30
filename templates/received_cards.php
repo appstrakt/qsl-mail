@@ -56,7 +56,6 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
   <main>
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
-    <?php qsl_page_help('received'); ?>
 
     <section class="panel card">
       <h2><?= $h($tr('received.heading')) ?></h2>
@@ -331,6 +330,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
       <p class="muted"><?= $h($tr('received.none')) ?></p>
       <?php endif; ?>
     </section>
+    <?php qsl_page_help('received'); ?>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
 </body>
