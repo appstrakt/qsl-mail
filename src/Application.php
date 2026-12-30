@@ -335,12 +335,15 @@ final class Application
                 return $this->showFont($match[1]);
             }
         } catch (WavelogError $exc) {
+            if ($this->adminSyncDisabled()) {
+                return $this->adminStatsOverview($query);
+            }
             $templates = $this->store->listMailTemplates();
             return Response::html($this->render('operator', [
                 'stations' => [],
                 'station' => null,
                 'rows' => [],
-                'error' => self::shownWavelog($exc),
+                'error' => $this->pageWavelogError($exc),
                 'notice' => null,
                 'hide_paper_sent' => false,
                 'hidden_paper_sent_count' => 0,
@@ -635,7 +638,7 @@ final class Application
                 'stations' => [],
                 'station' => null,
                 'rows' => [],
-                'error' => self::shownWavelog($exc),
+                'error' => $this->pageWavelogError($exc),
                 'notice' => $notice,
                 'hide_paper_sent' => $hidePaperSent,
                 'hidden_paper_sent_count' => 0,
@@ -796,7 +799,7 @@ final class Application
     private function cardDesignPage(array $query): Response
     {
         $notice = isset($query['notice']) ? (string) $query['notice'] : null;
-        $error = isset($query['error']) ? (string) $query['error'] : null;
+        $error = $this->shownPageError(isset($query['error']) ? (string) $query['error'] : null);
         $stationId = isset($query['station_id']) ? (int) $query['station_id'] : null;
         $stations = [];
         $station = null;
@@ -809,7 +812,7 @@ final class Application
             $station = $stations !== [] ? $this->selectStation($stations, $stationId, $client) : null;
         } catch (WavelogError $exc) {
             $stations = [];
-            $loadError = self::shownWavelog($exc);
+            $loadError = $this->pageWavelogError($exc);
         }
         $currentStationId = $station !== null ? (int) $station['id'] : 0;
         return Response::html($this->render('card_design', [
@@ -895,7 +898,8 @@ final class Application
         try {
             $this->dropLayoutCopy($design, $stationId);
         } catch (WavelogError $exc) {
-            return $this->designPageRedirect($stationId, 'error', self::shownWavelog($exc));
+            $shown = $this->pageWavelogError($exc);
+            return $this->designPageRedirect($stationId, 'error', $shown ?? '');
         }
         return $this->designPageRedirect($stationId, 'notice', I18n::t('msg.copy_deleted', (string) $design['name']));
     }
@@ -925,8 +929,10 @@ final class Application
     private function designPageRedirect(int $stationId, string $key, string $message): Response
     {
         $params = $stationId > 0 ? ['station_id' => $stationId] : [];
-        $params[$key] = $message;
-        return Response::redirect($this->localUrl('/kartendesign?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986)));
+        if ($message !== '') {
+            $params[$key] = $message;
+        }
+        return Response::redirect($this->localUrl('/kartendesign' . ($params === [] ? '' : '?' . http_build_query($params, '', '&', PHP_QUERY_RFC3986))));
     }
 
     private static function userFacingError(\Throwable $exc): string
@@ -946,6 +952,28 @@ final class Application
         return $message === AccountWavelog::REVOKED_MESSAGE || $message === I18n::t('wavelog.revoked')
             ? I18n::t('wavelog.revoked')
             : $message;
+    }
+
+    private function pageWavelogError(WavelogError $exc): ?string
+    {
+        return $this->shownPageError(self::shownWavelog($exc));
+    }
+
+    private function shownPageError(?string $message): ?string
+    {
+        if ($message === null || $message === '') {
+            return $message === '' ? null : $message;
+        }
+        if ($this->adminSyncDisabled() && $this->isMissingTokenMessage($message)) {
+            return null;
+        }
+        return $message;
+    }
+
+    private function isMissingTokenMessage(string $message): bool
+    {
+        return $message === I18n::t('msg.token_missing')
+            || $message === I18n::t('msg.token_missing_admin');
     }
 
     private function showDesign(int $stationId): Response
@@ -1132,7 +1160,7 @@ final class Application
             $stations = $this->withStationQthAll($stations);
             $station = $stations !== [] ? $this->selectStation($stations, $stationId > 0 ? $stationId : null, $client) : null;
         } catch (WavelogError $exc) {
-            $loadError = self::shownWavelog($exc);
+            $loadError = $this->pageWavelogError($exc);
         }
         $currentStationId = $station !== null ? (int) $station['id'] : $stationId;
         if ($designKey === '') {
@@ -1140,6 +1168,7 @@ final class Application
         }
         $design = $designKey !== '' ? $this->resolveDesign($designKey, $currentStationId, $station) : null;
         if ($design === null) {
+            $quietSync = $this->adminSyncDisabled() && $loadError === null && $this->wavelog === null;
             return Response::html($this->render('card_designer', [
                 'stations' => $stations,
                 'station' => $station,
@@ -1152,8 +1181,8 @@ final class Application
                 'fonts' => self::fontLabels(),
                 'has_layout' => false,
                 'notice' => null,
-                'error' => $loadError ?? I18n::t('msg.not_found_design'),
-            ]), $loadError !== null ? 200 : 404);
+                'error' => $loadError ?? ($quietSync ? null : I18n::t('msg.not_found_design')),
+            ]), ($loadError !== null || $quietSync) ? 200 : 404);
         }
         $qsos = [];
         $qso = null;
@@ -1174,7 +1203,7 @@ final class Application
                 $qso = $client->getQso((int) $qso['id']);
             }
         } catch (WavelogError $exc) {
-            $loadError = self::shownWavelog($exc);
+            $loadError = $this->pageWavelogError($exc);
         }
         $values = [];
         if ($qso !== null && $station !== null) {
@@ -1203,7 +1232,7 @@ final class Application
             'fields' => self::fieldLabels(),
             'fonts' => self::fontLabels(),
             'notice' => isset($query['notice']) ? (string) $query['notice'] : null,
-            'error' => $loadError ?? (isset($query['error']) ? (string) $query['error'] : null),
+            'error' => $loadError ?? $this->shownPageError(isset($query['error']) ? (string) $query['error'] : null),
         ]));
     }
 
@@ -1224,7 +1253,7 @@ final class Application
             }
             $png = Cards::render($design['path'], $this->cardFieldsFor($qso, $station), $this->layoutFor($design, $stationId), $qso);
         } catch (WavelogError $exc) {
-            return new Response(502, self::shownWavelog($exc), ['Content-Type' => 'text/plain; charset=UTF-8']);
+            return new Response(502, $this->pageWavelogError($exc) ?? '', ['Content-Type' => 'text/plain; charset=UTF-8']);
         }
         return new Response(200, $png, ['Content-Type' => 'image/png', 'Cache-Control' => 'no-store']);
     }
@@ -1289,7 +1318,8 @@ final class Application
         try {
             $this->dropLayoutCopy($design, $stationId);
         } catch (WavelogError $exc) {
-            return Response::redirect($this->localUrl($back . '&error=' . rawurlencode(self::shownWavelog($exc))));
+            $shown = $this->pageWavelogError($exc);
+            return Response::redirect($this->localUrl($back . ($shown !== null ? '&error=' . rawurlencode($shown) : '')));
         }
         return Response::redirect($this->localUrl($back . '&notice=' . rawurlencode(I18n::t('msg.layout_removed'))));
     }
@@ -1505,7 +1535,7 @@ final class Application
             $client->ensureSupportedVersion($stations);
             $station = $this->withStationQth($client->getStation($stationId), $stationId);
         } catch (WavelogError $exc) {
-            return $refuse($exc->getMessage());
+            return $refuse($this->pageWavelogError($exc) ?? I18n::t('overview.sync_off'));
         }
         $design = $this->resolveDesign($designKey, $stationId, $station);
         $designBytes = $design !== null ? @file_get_contents($design['path']) : false;
@@ -3075,7 +3105,7 @@ final class Application
             $period = 'gesamt';
         }
         $notice = isset($query['notice']) ? (string) $query['notice'] : null;
-        $error = isset($query['error']) ? (string) $query['error'] : null;
+        $error = $this->shownPageError(isset($query['error']) ? (string) $query['error'] : null);
         return Response::html($this->render('operator', [
             'sync_disabled' => true,
             'stats_period' => $period,
@@ -3563,7 +3593,7 @@ final class Application
             try {
                 $this->requireWavelog();
             } catch (WavelogError $exc) {
-                return $this->accountPage($query, null, self::shownWavelog($exc));
+                return $this->accountPage($query, null, $this->pageWavelogError($exc));
             }
         }
         try {

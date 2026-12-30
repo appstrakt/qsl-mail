@@ -44,10 +44,16 @@ $langSwitchQuery = [];
           <input type="hidden" name="csrf_token" value="<?= $h($login_csrf ?? '') ?>">
           <input type="hidden" name="token" value="<?= $h($reset_token ?? '') ?>">
           <label><?= $h($tr('account.new', $minLength)) ?>
-            <input type="password" name="password" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required autofocus>
+            <span class="auth-field">
+              <?php $authIcon = 'lock'; require __DIR__ . '/_auth_icon.php'; ?>
+              <input type="password" name="password" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required autofocus>
+            </span>
           </label>
           <label><?= $h($tr('account.repeat')) ?>
-            <input type="password" name="password_repeat" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+            <span class="auth-field">
+              <?php $authIcon = 'lock'; require __DIR__ . '/_auth_icon.php'; ?>
+              <input type="password" name="password_repeat" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+            </span>
           </label>
           <div class="row actions">
             <button type="submit"><?= $h($tr('reset.submit')) ?></button>

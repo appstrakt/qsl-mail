@@ -1297,6 +1297,9 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
   pointer-events: none;
 }
 .auth-field .text-input { padding-left: 2.15rem; }
+.user-actions .auth-field { display: inline-block; vertical-align: middle; }
+.user-actions .auth-field-icon { left: 0.4rem; width: 0.78rem; height: 0.78rem; }
+.user-actions .auth-field .text-input { padding: 0.3rem 0.55rem 0.3rem 1.65rem; width: 11rem; }
 @media (max-width: 600px) {
   .auth-brand-logo { height: 128px; max-width: min(280px, 100%); }
   .auth-brand-name { font-size: 1.45rem; }

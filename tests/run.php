@@ -3564,6 +3564,14 @@ check(
     && str_contains($loginPage->body, 'name="password"'),
     'Anmeldeseite zeigt Logo und Namen über der Karte, beschriftete Felder mit Icons, ohne Seitenhilfe'
 );
+$forgotIconPage = $authApp->handle('GET', '/passwort-vergessen');
+check(
+    $forgotIconPage->status === 200
+    && str_contains($forgotIconPage->body, 'Benutzername')
+    && substr_count($forgotIconPage->body, 'class="auth-field-icon"') === 1
+    && str_contains($forgotIconPage->body, 'name="username"'),
+    'Passwort vergessen behält die Beschriftung und zeigt das Personen-Icon im Feld'
+);
 
 $adminId = $authApp->store->createUser('Admin', LocalUserDirectory::hashPassword('admin-passwort-123'), AuthUser::ROLE_ADMIN, false);
 [$noCsrfLogin] = [$authApp->handle('POST', '/anmelden', [], ['username' => 'Admin', 'password' => 'admin-passwort-123'])];
@@ -7753,13 +7761,34 @@ check(
     && str_contains($syncChefYear->body, 'Jahr'),
     'Sync deaktivieren zeigt Logo, Hinweis und lokale Statistik; normale Benutzer dürfen den Schalter nicht nutzen'
 );
+$syncChefDesignOff = $syncOffApp->handle('GET', '/kartendesign', [], [], [], null, $syncChefCookies);
+$syncChefDesignerOff = $syncOffApp->handle('GET', '/kartendesigner', [], [], [], null, $syncChefCookies);
+$syncChefPreviewOff = $syncOffApp->handle('GET', '/vorschau/42', ['station_id' => '1'], [], [], null, $syncChefCookies);
+$syncFunkDesign = $syncOffApp->handle('GET', '/kartendesign', [], [], [], null, $syncFunkCookies);
+check(
+    $syncChefDesignOff->status === 200
+    && !str_contains($syncChefDesignOff->body, 'noch kein Wavelog-API-Token')
+    && !str_contains($syncChefDesignOff->body, 'oder Synchronisation ausschalten')
+    && !str_contains($syncChefDesignOff->body, 'Erst unter <a href="/konto">Konto</a> den Token hinterlegen')
+    && $syncChefDesignerOff->status === 200
+    && !str_contains($syncChefDesignerOff->body, 'noch kein Wavelog-API-Token')
+    && $syncChefPreviewOff->status === 200
+    && !str_contains($syncChefPreviewOff->body, 'noch kein Wavelog-API-Token')
+    && str_contains($syncChefPreviewOff->body, 'Synchronisation deaktiviert')
+    && $syncFunkDesign->status === 200
+    && str_contains($syncFunkDesign->body, 'noch kein Wavelog-API-Token hinterlegt'),
+    'Bei ausgeschalteter Synchronisation fehlt der Token-Hinweis auf Kartendesign und weiteren Seiten; ohne Sync-Schalter bleibt er'
+);
 $syncChefOn = $syncOffApp->handle('POST', '/konto/sync', [], ['csrf_token' => $syncChefCsrf, 'sync' => 'an'], [], null, $syncChefCookies);
 $syncChefHomeOn = $syncOffApp->handle('GET', '/', [], [], [], null, $syncChefCookies);
+$syncChefDesignOn = $syncOffApp->handle('GET', '/kartendesign', [], [], [], null, $syncChefCookies);
 check(
     ($syncChefOn->headers['Location'] ?? '') === '/konto?hinweis=sync-an'
     && str_contains($syncChefHomeOn->body, 'oder Synchronisation ausschalten')
     && !str_contains($syncChefHomeOn->body, 'class="sync-off-logo"')
-    && !str_contains($syncChefHomeOn->body, 'id="admin-statistik"'),
+    && !str_contains($syncChefHomeOn->body, 'id="admin-statistik"')
+    && str_contains($syncChefDesignOn->body, 'Für dieses Konto ist noch kein Wavelog-API-Token hinterlegt. Bitte unter „Konto“ den persönlichen Token eintragen oder Synchronisation ausschalten.')
+    && str_contains($syncChefDesignOn->body, 'Erst unter <a href="/konto">Konto</a> den Token hinterlegen'),
     'Sync aktivieren holt ohne Token wieder den Administrationshinweis statt der Statistik'
 );
 
@@ -7797,6 +7826,18 @@ check(
 [, $mailAdminCookie] = loginAs($mailApp, 'mailchef', 'mail-admin-pw1');
 $mailAdminCookies = [Auth::SESSION_COOKIE => (string) $mailAdminCookie];
 $mailAccount = $mailApp->handle('GET', '/konto', [], [], [], null, $mailAdminCookies);
+$mailUsers = $mailApp->handle('GET', '/benutzer', [], [], [], null, $mailAdminCookies);
+check(
+    str_contains($mailAccount->body, 'E-Mail-Adresse')
+    && str_contains($mailAccount->body, 'Wavelog-API-Token')
+    && substr_count($mailAccount->body, 'class="auth-field-icon"') >= 5
+    && str_contains($mailAccount->body, 'name="email"')
+    && str_contains($mailAccount->body, 'name="wavelog_token"')
+    && str_contains($mailUsers->body, 'Benutzername')
+    && str_contains($mailUsers->body, 'Startpasswort')
+    && substr_count($mailUsers->body, 'class="auth-field-icon"') >= 3,
+    'Konto und Benutzerverwaltung zeigen Feldicons bei E-Mail, Passwort, Token und Benutzername'
+);
 $mailCsrf = csrfFrom($mailAccount->body);
 check(
     $mailAccount->status === 200

@@ -136,8 +136,14 @@ $eventLabel = static function (string $event) use ($tr): string {
                     <form method="post" action="<?= $h($basePath) ?>/benutzer/passwort">
                       <?= $csrfField ?? '' ?>
                       <input type="hidden" name="user_id" value="<?= $h($user['id']) ?>">
-                      <input type="password" name="password" class="text-input" placeholder="<?= $h($tr('users.new_password')) ?>" aria-label="<?= $h($tr('users.new_password_for', (string) $user['username'])) ?>" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
-                      <input type="password" name="password_repeat" class="text-input" placeholder="<?= $h($tr('users.repeat')) ?>" aria-label="<?= $h($tr('users.repeat_for')) ?>" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+                      <span class="auth-field">
+                        <?php $authIcon = 'lock'; require __DIR__ . '/_auth_icon.php'; ?>
+                        <input type="password" name="password" class="text-input" placeholder="<?= $h($tr('users.new_password')) ?>" aria-label="<?= $h($tr('users.new_password_for', (string) $user['username'])) ?>" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+                      </span>
+                      <span class="auth-field">
+                        <?php $authIcon = 'lock'; require __DIR__ . '/_auth_icon.php'; ?>
+                        <input type="password" name="password_repeat" class="text-input" placeholder="<?= $h($tr('users.repeat')) ?>" aria-label="<?= $h($tr('users.repeat_for')) ?>" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+                      </span>
                       <button type="submit" class="secondary"><?= $h($tr('users.reset')) ?></button>
                     </form>
                     <form method="post" action="<?= $h($basePath) ?>/benutzer/loeschen" onsubmit="return confirm(<?= $h(json_encode($tr('users.delete_confirm', (string) $user['username']), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)) ?>);">
@@ -161,7 +167,10 @@ $eventLabel = static function (string $event) use ($tr): string {
         <form method="post" action="<?= $h($basePath) ?>/benutzer/anlegen" class="user-form-grid">
           <?= $csrfField ?? '' ?>
           <label><?= $h($tr('users.username')) ?>
-            <input type="text" name="username" class="text-input username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}" required>
+            <span class="auth-field">
+              <?php $authIcon = 'user'; require __DIR__ . '/_auth_icon.php'; ?>
+              <input type="text" name="username" class="text-input username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9._\-]{1,31}" required>
+            </span>
           </label>
           <label><?= $h($tr('users.role')) ?> <?= qsl_help_tip('role') ?>
             <select name="role">
@@ -170,10 +179,16 @@ $eventLabel = static function (string $event) use ($tr): string {
             </select>
           </label>
           <label><?= $h($tr('users.start_password', $minLength)) ?>
-            <input type="password" name="password" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+            <span class="auth-field">
+              <?php $authIcon = 'lock'; require __DIR__ . '/_auth_icon.php'; ?>
+              <input type="password" name="password" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+            </span>
           </label>
           <label><?= $h($tr('users.start_repeat')) ?>
-            <input type="password" name="password_repeat" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+            <span class="auth-field">
+              <?php $authIcon = 'lock'; require __DIR__ . '/_auth_icon.php'; ?>
+              <input type="password" name="password_repeat" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+            </span>
           </label>
           <div class="row actions">
             <button type="submit"><?= $h($tr('users.create')) ?></button>

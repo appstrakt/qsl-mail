@@ -46,13 +46,22 @@ $langSwitchQuery = [];
         <form class="auth-form" method="post" action="<?= $h($basePath) ?>/registrieren">
           <input type="hidden" name="csrf_token" value="<?= $h($login_csrf ?? '') ?>">
           <label><?= $h($tr('login.username')) ?>
-            <input type="text" name="username" class="text-input username" value="<?= $h($username ?? '') ?>" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required autofocus>
+            <span class="auth-field">
+              <?php $authIcon = 'user'; require __DIR__ . '/_auth_icon.php'; ?>
+              <input type="text" name="username" class="text-input username" value="<?= $h($username ?? '') ?>" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required autofocus>
+            </span>
           </label>
           <label><?= $h($tr('register.password', $minLength)) ?>
-            <input type="password" name="password" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+            <span class="auth-field">
+              <?php $authIcon = 'lock'; require __DIR__ . '/_auth_icon.php'; ?>
+              <input type="password" name="password" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+            </span>
           </label>
           <label><?= $h($tr('register.password_repeat')) ?>
-            <input type="password" name="password_repeat" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+            <span class="auth-field">
+              <?php $authIcon = 'lock'; require __DIR__ . '/_auth_icon.php'; ?>
+              <input type="password" name="password_repeat" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+            </span>
           </label>
           <div class="row actions">
             <button type="submit"><?= $h($tr('login.register')) ?></button>

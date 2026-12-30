@@ -43,7 +43,10 @@ $langSwitchQuery = [];
         <form class="auth-form" method="post" action="<?= $h($basePath) ?>/passwort-vergessen">
           <input type="hidden" name="csrf_token" value="<?= $h($login_csrf ?? '') ?>">
           <label><?= $h($tr('login.username')) ?>
-            <input type="text" name="username" class="text-input username" value="<?= $h($username ?? '') ?>" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required autofocus>
+            <span class="auth-field">
+              <?php $authIcon = 'user'; require __DIR__ . '/_auth_icon.php'; ?>
+              <input type="text" name="username" class="text-input username" value="<?= $h($username ?? '') ?>" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required autofocus>
+            </span>
           </label>
           <div class="row actions">
             <button type="submit"><?= $h($tr('forgot.submit')) ?></button>

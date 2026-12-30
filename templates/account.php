@@ -68,7 +68,10 @@ $scopeCodes = static fn(array $scopes): string => implode(', ', array_map(static
           <form class="auth-form" method="post" action="<?= $h($basePath) ?>/konto/email<?= $h($stationQuery) ?>">
             <?= $csrfField ?? '' ?>
             <label><?= $h($tr('account.email_label')) ?>
-              <input type="email" name="email" class="text-input" value="<?= $h($contactEmail) ?>" maxlength="254" autocomplete="email" aria-describedby="email-help">
+              <span class="auth-field">
+                <?php $authIcon = 'envelope'; require __DIR__ . '/_auth_icon.php'; ?>
+                <input type="email" name="email" class="text-input" value="<?= $h($contactEmail) ?>" maxlength="254" autocomplete="email" aria-describedby="email-help">
+              </span>
             </label>
             <fieldset class="notify-choice">
               <legend><?= $h($tr('account.notify')) ?></legend>
@@ -103,7 +106,10 @@ $scopeCodes = static fn(array $scopes): string => implode(', ', array_map(static
               <p class="qth-effective"><?= $h($tr('account.qth_effective')) ?> <?php if ($qthRow['effective'] !== ''): ?><strong><?= $h($qthRow['effective']) ?></strong> <span class="muted">(<?= $h($tr($qthRow['uses_own'] ? 'account.qth_from_own' : 'account.qth_from_wavelog')) ?>)</span><?php else: ?><span class="muted"><?= $h($tr('account.qth_none')) ?></span><?php endif; ?></p>
             </div>
             <label><?= $h($tr('account.qth_label')) ?>
-              <input type="text" id="qth-<?= $qthId ?>" name="qth" class="text-input" value="<?= $h($qthRow['own']) ?>" maxlength="<?= \QslMail\Application::MAX_QTH_LENGTH ?>" placeholder="<?= $h($tr('account.qth_placeholder')) ?>" autocomplete="off" aria-describedby="qth-help">
+              <span class="auth-field">
+                <?php $authIcon = 'location'; require __DIR__ . '/_auth_icon.php'; ?>
+                <input type="text" id="qth-<?= $qthId ?>" name="qth" class="text-input" value="<?= $h($qthRow['own']) ?>" maxlength="<?= \QslMail\Application::MAX_QTH_LENGTH ?>" placeholder="<?= $h($tr('account.qth_placeholder')) ?>" autocomplete="off" aria-describedby="qth-help">
+              </span>
             </label>
             <label class="qth-replace"><input type="checkbox" name="qth_replace" value="1"<?= $qthRow['replace'] ? ' checked' : '' ?>> <?= $h($tr('account.qth_replace')) ?></label>
             <div class="row actions">
@@ -129,14 +135,23 @@ $scopeCodes = static fn(array $scopes): string => implode(', ', array_map(static
             <input type="text" name="username" value="<?= $h($user?->username ?? '') ?>" autocomplete="username" hidden>
 <?php if ($requireCurrent): ?>
             <label><?= $h($tr('account.current')) ?>
-              <input type="password" name="current_password" class="text-input" autocomplete="current-password" maxlength="1024" required>
+              <span class="auth-field">
+                <?php $authIcon = 'lock'; require __DIR__ . '/_auth_icon.php'; ?>
+                <input type="password" name="current_password" class="text-input" autocomplete="current-password" maxlength="1024" required>
+              </span>
             </label>
 <?php endif; ?>
             <label><?= $h($tr('account.new', $minLength)) ?>
-              <input type="password" name="new_password" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+              <span class="auth-field">
+                <?php $authIcon = 'lock'; require __DIR__ . '/_auth_icon.php'; ?>
+                <input type="password" name="new_password" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+              </span>
             </label>
             <label><?= $h($tr('account.repeat')) ?>
-              <input type="password" name="new_password_repeat" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+              <span class="auth-field">
+                <?php $authIcon = 'lock'; require __DIR__ . '/_auth_icon.php'; ?>
+                <input type="password" name="new_password_repeat" class="text-input" autocomplete="new-password" minlength="<?= $h($minLength) ?>" maxlength="1024" required>
+              </span>
             </label>
             <div class="row actions">
               <button type="submit"><?= $h($mustChange && !$requireCurrent ? $tr('account.set_password') : $tr('account.change_password')) ?></button>
@@ -169,7 +184,10 @@ $scopeCodes = static fn(array $scopes): string => implode(', ', array_map(static
           <form class="auth-form" method="post" action="<?= $h($basePath) ?>/konto/token">
             <?= $csrfField ?? '' ?>
             <label><?= $h(in_array($tokenState, ['stored', 'config'], true) ? $tr('account.replace_token') : $tr('account.save_token')) ?> <?= qsl_help_tip('token') ?>
-              <input type="password" name="wavelog_token" class="text-input" autocomplete="off" spellcheck="false" maxlength="210" placeholder="wl2_…" required>
+              <span class="auth-field">
+                <?php $authIcon = 'key'; require __DIR__ . '/_auth_icon.php'; ?>
+                <input type="password" name="wavelog_token" class="text-input" autocomplete="off" spellcheck="false" maxlength="210" placeholder="wl2_…" required>
+              </span>
             </label>
             <div class="row actions">
               <button type="submit"><?= $h($tr('account.check_save')) ?></button>

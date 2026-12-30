@@ -101,7 +101,14 @@ $fields = [
         <div class="request-grid">
           <?php foreach ($fields as $name => $attrs): ?>
           <label><?= $h($r[$name]) ?>
+            <?php if ($name === 'email'): ?>
+            <span class="auth-field">
+              <?php $authIcon = 'envelope'; require __DIR__ . '/_auth_icon.php'; ?>
+              <input class="text-input" name="<?= $name ?>" <?= $attrs ?> value="<?= $h($values[$name] ?? '') ?>"<?= $invalid === $name ? ' aria-invalid="true"' : '' ?> required>
+            </span>
+            <?php else: ?>
             <input class="text-input" name="<?= $name ?>" <?= $attrs ?> value="<?= $h($values[$name] ?? '') ?>"<?= $invalid === $name ? ' aria-invalid="true"' : '' ?> required>
+            <?php endif; ?>
           </label>
           <?php endforeach; ?>
         </div>

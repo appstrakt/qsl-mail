@@ -964,11 +964,45 @@ final class Installer
 
     private function field(string $name, string $label, string $value, string $help, string $type = 'text'): string
     {
-        $html = '<p><label>' . $this->h($label) . '<input type="' . $this->h($type) . '" name="' . $this->h($name) . '" value="' . $this->h($value) . '"></label></p>';
+        $input = '<input type="' . $this->h($type) . '" name="' . $this->h($name) . '" value="' . $this->h($value) . '">';
+        $icon = $this->fieldIcon($name, $type);
+        if ($icon !== null) {
+            $input = '<span class="auth-field">' . $this->fieldIconSvg($icon) . $input . '</span>';
+        }
+        $html = '<p><label>' . $this->h($label) . $input . '</label></p>';
         if ($help !== '') {
             $html .= '<p class="help">' . $this->h($help) . '</p>';
         }
         return $html;
+    }
+
+    private function fieldIcon(string $name, string $type): ?string
+    {
+        if ($name === 'wavelog_token') {
+            return 'key';
+        }
+        if ($type === 'password' || str_ends_with($name, '_password') || str_starts_with($name, 'new_password')) {
+            return 'lock';
+        }
+        if (str_contains($name, 'username') || $name === 'new_username') {
+            return 'user';
+        }
+        if ($type === 'email' || str_contains($name, 'from') || str_contains($name, 'reply')) {
+            return 'envelope';
+        }
+        return null;
+    }
+
+    private function fieldIconSvg(string $icon): string
+    {
+        $icons = [
+            'user' => ['0 0 448 512', 'M224 256A128 128 0 1 0 224 0a128 128 0 1 0 0 256zm-45.7 48C79.8 304 0 383.8 0 482.3C0 498.7 13.3 512 29.7 512l388.6 0c16.4 0 29.7-13.3 29.7-29.7C448 383.8 368.2 304 269.7 304l-91.4 0z'],
+            'lock' => ['0 0 448 512', 'M144 144v48H304V144c0-44.2-35.8-80-80-80s-80 35.8-80 80zM80 192V144C80 64.5 144.5 0 224 0s144 64.5 144 144v48h16c35.3 0 64 28.7 64 64V448c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V256c0-35.3 28.7-64 64-64H80z'],
+            'envelope' => ['0 0 512 512', 'M48 64C21.5 64 0 85.5 0 112c0 15.1 7.1 29.3 19.2 38.4L236.8 313.6c11.4 8.5 27 8.5 38.4 0L492.8 150.4c12.1-9.1 19.2-23.3 19.2-38.4c0-26.5-21.5-48-48-48H48zM0 176V384c0 35.3 28.7 64 64 64H448c35.3 0 64-28.7 64-64V176L294.4 339.2c-22.8 17.1-54 17.1-76.8 0L0 176z'],
+            'key' => ['0 0 512 512', 'M336 352c97.2 0 176-78.8 176-176S433.2 0 336 0S160 78.8 160 176c0 18.7 2.9 36.8 8.3 53.7L7 391c-4.5 4.5-7 10.6-7 17v80c0 13.3 10.7 24 24 24h80c13.3 0 24-10.7 24-24V448h40c13.3 0 24-10.7 24-24V384h40c6.4 0 12.5-2.5 17-7l33.3-33.3c16.9 5.4 35 8.3 53.7 8.3zM376 176a40 40 0 1 1 80 0 40 40 0 1 1 -80 0z'],
+        ];
+        [$box, $path] = $icons[$icon] ?? $icons['user'];
+        return '<svg class="auth-field-icon" viewBox="' . $this->h($box) . '" aria-hidden="true" focusable="false"><path d="' . $this->h($path) . '"/></svg>';
     }
 
     private function ask(string $name, string $question, string $help, string $value): string
@@ -983,6 +1017,9 @@ final class Installer
         return '<!DOCTYPE html><html lang="' . $this->h($lang) . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' . $this->h(InstallI18n::t($lang, 'title')) . '</title><style>
 body{font-family:sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;line-height:1.45;color:#1b1b1b;background:#f7f7f5}
 label{display:block} input,select{width:100%;max-width:28rem;padding:.35rem;margin:.2rem 0 .6rem}
+.auth-field{position:relative;display:block;max-width:28rem}
+.auth-field input{padding-left:2rem}
+.auth-field-icon{position:absolute;left:.55rem;top:50%;width:.9rem;height:.9rem;margin-top:-.15rem;transform:translateY(-50%);fill:#666;pointer-events:none}
 input[type=radio],input[type=checkbox]{width:auto;margin:0 .35rem 0 0}
 label.choice{display:inline-block;margin:0 1rem .4rem 0}
 .help{color:#444;font-size:.95rem} .error,.bad{color:#8a1f1f} .ok{color:#1d5c32} .warn{color:#7a5b00}
