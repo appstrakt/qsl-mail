@@ -66,16 +66,18 @@ final class Installer
             $step = 'welcome';
         }
         $error = '';
+        $notice = '';
         if (strtoupper($method) === 'POST') {
             $result = $this->advance($step, $post, $lang);
             $step = $result['step'];
             $error = $result['error'];
+            $notice = $result['notice'] ?? '';
             $this->rememberStep($step);
         } elseif (isset($query['step']) && is_string($query['step']) && $this->canVisit($query['step'])) {
             $step = $query['step'];
             $this->rememberStep($step);
         }
-        return Response::html($this->render($lang, $step, $error, $base));
+        return Response::html($this->render($lang, $step, $error, $base, $notice));
     }
 
     private function rememberStep(string $step): void
@@ -111,7 +113,7 @@ final class Installer
         }
     }
 
-    /** @param array<string,mixed> $post @return array{step:string,error:string} */
+    /** @param array<string,mixed> $post @return array{step:string,error:string,notice?:string} */
     private function advance(string $step, array $post, string $lang): array
     {
         $draft = is_array($_SESSION['install_draft'] ?? null) ? $_SESSION['install_draft'] : [];
@@ -123,6 +125,13 @@ final class Installer
             }
             $index = array_search($step, self::STEPS, true);
             return ['step' => self::STEPS[max(0, (int) $index - 1)], 'error' => ''];
+        }
+        $check = $this->requestedCheck($post);
+        if ($step === 'services' && $check !== '') {
+            $this->persistServices($draft, $post);
+            $_SESSION['install_draft'] = $draft;
+            $result = $this->runCheck($check, $draft, $lang);
+            return ['step' => 'services', 'error' => $result['ok'] ? '' : $result['text'], 'notice' => $result['ok'] ? $result['text'] : ''];
         }
         if ($step === 'welcome') {
             return ['step' => 'requirements', 'error' => ''];
@@ -218,11 +227,7 @@ final class Installer
             return ['step' => 'services', 'error' => ''];
         }
         if ($step === 'services') {
-            foreach (['qrz_ask', 'ham_ask', 'smtp_ask', 'inbox_ask', 'qrz_username', 'qrz_password', 'hamqth_username', 'hamqth_password', 'smtp_host', 'smtp_port', 'smtp_username', 'smtp_password', 'smtp_from', 'inbox_reply', 'inbox_host', 'inbox_port', 'inbox_username', 'inbox_password'] as $key) {
-                $draft[$key] = trim((string) ($post[$key] ?? ($draft[$key] ?? '')));
-            }
-            $draft['smtp_starttls'] = isset($post['smtp_starttls']) ? '1' : '0';
-            $draft['smtp_ssl'] = isset($post['smtp_ssl']) ? '1' : '0';
+            $this->persistServices($draft, $post);
             $_SESSION['install_draft'] = $draft;
             $problem = $this->checkServices($draft, $lang);
             return $problem === null ? ['step' => 'admin', 'error' => ''] : ['step' => 'services', 'error' => $problem];
@@ -342,13 +347,13 @@ final class Installer
             try {
                 $response = $this->http->request('GET', 'https://xmldata.qrz.com/xml/current/?username=' . rawurlencode($draft['qrz_username']) . '&password=' . rawurlencode($draft['qrz_password']) . '&agent=qsl-mail', timeout: 8.0);
             } catch (\Throwable $exc) {
-                return $this->targetFailure($lang, 'QRZ', 'xmldata.qrz.com', 443, $exc->getMessage());
+                return $this->targetFailure($lang, 'QRZ', 'xmldata.qrz.com', 443, $this->redact($exc->getMessage(), $draft));
             }
             if ($response->status === 0) {
                 return $this->targetFailure($lang, 'QRZ', 'xmldata.qrz.com', 443, '');
             }
             if (Callbook::findXmlText($response->body, 'Key') === null) {
-                return InstallI18n::t($lang, 'fail_auth') . ' QRZ: ' . (Callbook::findXmlText($response->body, 'Error') ?: '');
+                return $this->redact(InstallI18n::t($lang, 'fail_auth') . ' QRZ: ' . (Callbook::findXmlText($response->body, 'Error') ?: ''), $draft);
             }
         }
         if (($draft['ham_ask'] ?? '') === 'yes') {
@@ -358,7 +363,7 @@ final class Installer
             try {
                 $response = $this->http->request('GET', 'https://www.hamqth.com/xml.php?u=' . rawurlencode($draft['hamqth_username']) . '&p=' . rawurlencode($draft['hamqth_password']), timeout: 8.0);
             } catch (\Throwable $exc) {
-                return $this->targetFailure($lang, 'HamQTH', 'www.hamqth.com', 443, $exc->getMessage());
+                return $this->targetFailure($lang, 'HamQTH', 'www.hamqth.com', 443, $this->redact($exc->getMessage(), $draft));
             }
             if ($response->status === 0) {
                 return $this->targetFailure($lang, 'HamQTH', 'www.hamqth.com', 443, '');
@@ -374,16 +379,17 @@ final class Installer
             }
         }
         if (($draft['inbox_ask'] ?? '') === 'yes') {
+            $problem = $this->inboxDraftProblem($draft, $lang);
+            if ($problem !== null) {
+                return $problem;
+            }
             $host = $draft['inbox_host'] ?? '';
             $port = (int) ($draft['inbox_port'] ?? 993);
-            if ($host === '' || ($draft['inbox_username'] ?? '') === '' || ($draft['inbox_password'] ?? '') === '' || filter_var($draft['inbox_reply'] ?? '', FILTER_VALIDATE_EMAIL) === false) {
-                return InstallI18n::t($lang, 'bad_input') . ' ' . InstallI18n::t($lang, 'inbox_help');
+            $opened = $this->openImap($draft, 8);
+            if ($opened['fp'] === null) {
+                return $this->targetFailure($lang, 'IMAP', $host, $port, $this->redact($opened['error'], $draft));
             }
-            $fp = @stream_socket_client('ssl://' . $host . ':' . $port, $errno, $errstr, 8);
-            if ($fp === false) {
-                return $this->targetFailure($lang, 'IMAP', $host, $port, (string) $errstr);
-            }
-            fclose($fp);
+            fclose($opened['fp']);
         }
         return null;
     }
@@ -399,7 +405,7 @@ final class Installer
         $remote = (($draft['smtp_ssl'] ?? '') === '1' ? 'ssl://' : '') . $host . ':' . $port;
         $fp = @stream_socket_client($remote, $errno, $errstr, 8);
         if ($fp === false) {
-            return $this->targetFailure($lang, 'SMTP', $host, $port, (string) $errstr);
+            return $this->targetFailure($lang, 'SMTP', $host, $port, $this->redact((string) $errstr, $draft));
         }
         stream_set_timeout($fp, 8);
         $banner = (string) fgets($fp, 512);
@@ -503,17 +509,7 @@ final class Installer
                 $draft['auth_mode'] = ($post['auth_mode'] ?? '') === Auth::MODE_WAVELOG ? Auth::MODE_WAVELOG : Auth::MODE_LOCAL;
             }
         } elseif ($step === 'services') {
-            $posted = false;
-            foreach (['qrz_ask', 'ham_ask', 'smtp_ask', 'inbox_ask', 'qrz_username', 'qrz_password', 'hamqth_username', 'hamqth_password', 'smtp_host', 'smtp_port', 'smtp_username', 'smtp_password', 'smtp_from', 'inbox_reply', 'inbox_host', 'inbox_port', 'inbox_username', 'inbox_password'] as $key) {
-                if (array_key_exists($key, $post)) {
-                    $draft[$key] = trim((string) $post[$key]);
-                    $posted = true;
-                }
-            }
-            if ($posted) {
-                $draft['smtp_starttls'] = isset($post['smtp_starttls']) ? '1' : '0';
-                $draft['smtp_ssl'] = isset($post['smtp_ssl']) ? '1' : '0';
-            }
+            $this->persistServices($draft, $post);
         } elseif ($step === 'admin' && array_key_exists('new_username', $post)) {
             $draft['new_username'] = trim((string) $post['new_username']);
         }
@@ -551,19 +547,19 @@ final class Installer
             'enabled = ' . ($yes('inbox_ask') ? 'true' : 'false'),
             'reply_addr = ' . $this->toml($yes('inbox_ask') ? ($draft['inbox_reply'] ?? '') : ''),
             'imap_host = ' . $this->toml($yes('inbox_ask') ? ($draft['inbox_host'] ?? '') : ''),
-            'imap_port = ' . (int) ($yes('inbox_ask') ? ($draft['inbox_port'] ?? 993) : 993),
+            'imap_port = ' . (int) ($yes('inbox_ask') ? ($draft['inbox_port'] ?? ($this->inboxSecurity($draft) === 'starttls' ? 143 : 993)) : 993),
             'imap_username = ' . $this->toml($yes('inbox_ask') ? ($draft['inbox_username'] ?? '') : ''),
             'imap_password = ' . $this->toml($yes('inbox_ask') ? ($draft['inbox_password'] ?? '') : ''),
-            'imap_security = "ssl"',
-            'plus_addressing = false',
-            'folder = "INBOX"',
-            'processed_folder = "QSL-Verarbeitet"',
-            'review_folder = "QSL-Pruefen"',
-            'max_message_mb = 25',
-            'max_per_run = 50',
-            'since = ""',
-            'processed_retention_days = 90',
-            'review_retention_days = 0',
+            'imap_security = ' . $this->toml($yes('inbox_ask') ? $this->inboxSecurity($draft) : 'ssl'),
+            'plus_addressing = ' . ($yes('inbox_ask') && ($draft['inbox_plus'] ?? '') === '1' ? 'true' : 'false'),
+            'folder = ' . $this->toml($yes('inbox_ask') ? $this->draftOr($draft, 'inbox_folder', 'INBOX') : 'INBOX'),
+            'processed_folder = ' . $this->toml($yes('inbox_ask') ? $this->draftOr($draft, 'inbox_processed_folder', 'QSL-Verarbeitet') : 'QSL-Verarbeitet'),
+            'review_folder = ' . $this->toml($yes('inbox_ask') ? $this->draftOr($draft, 'inbox_review_folder', 'QSL-Pruefen') : 'QSL-Pruefen'),
+            'max_message_mb = ' . (int) ($yes('inbox_ask') ? $this->draftOr($draft, 'inbox_max_message_mb', '25') : 25),
+            'max_per_run = ' . (int) ($yes('inbox_ask') ? $this->draftOr($draft, 'inbox_max_per_run', '50') : 50),
+            'since = ' . $this->toml($yes('inbox_ask') ? ($draft['inbox_since'] ?? '') : ''),
+            'processed_retention_days = ' . (int) ($yes('inbox_ask') ? $this->draftOr($draft, 'inbox_processed_retention_days', '90') : 90),
+            'review_retention_days = ' . (int) ($yes('inbox_ask') ? $this->draftOr($draft, 'inbox_review_retention_days', '0') : 0),
             '',
             '[auth]',
             'mode = ' . $this->toml($draft['auth_mode'] ?? Auth::MODE_LOCAL),
@@ -586,7 +582,7 @@ final class Installer
         file_put_contents($this->dataDir . '/install.lock', gmdate('c') . "\n");
     }
 
-    private function render(string $lang, string $step, string $error, string $base): string
+    private function render(string $lang, string $step, string $error, string $base, string $notice = ''): string
     {
         $draft = is_array($_SESSION['install_draft'] ?? null) ? $_SESSION['install_draft'] : [];
         $t = fn(string $key, mixed ...$args): string => InstallI18n::t($lang, $key, ...$args);
@@ -594,6 +590,9 @@ final class Installer
         $html .= '<h1>' . $this->h($t('title')) . '</h1>';
         if ($error !== '') {
             $html .= '<p class="error">' . $this->h($error) . '</p>';
+        }
+        if ($notice !== '') {
+            $html .= '<p class="ok">' . $this->h($notice) . '</p>';
         }
         if ($step === 'done' || $this->finished()) {
             $adminName = (string) (($draft['new_username'] ?? '') !== '' ? $draft['new_username'] : 'admin');
@@ -665,26 +664,44 @@ final class Installer
             $html .= $this->ask('qrz_ask', $t('qrz_ask'), $t('qrz_help'), (string) ($draft['qrz_ask'] ?? 'no'));
             $html .= $this->field('qrz_username', 'QRZ ' . $t('username'), (string) ($draft['qrz_username'] ?? ''), '');
             $html .= $this->field('qrz_password', 'QRZ ' . $t('password'), (string) ($draft['qrz_password'] ?? ''), '', 'password');
+            $html .= '<p><button type="submit" name="check_qrz" value="1">' . $this->h($t('check_qrz')) . '</button></p>';
+            $html .= '<p class="help">' . $this->h($t('check_optional')) . '</p>';
             $html .= '</section><section class="block">';
             $html .= $this->ask('ham_ask', $t('ham_ask'), $t('ham_help'), (string) ($draft['ham_ask'] ?? 'no'));
             $html .= $this->field('hamqth_username', 'HamQTH ' . $t('username'), (string) ($draft['hamqth_username'] ?? ''), '');
             $html .= $this->field('hamqth_password', 'HamQTH ' . $t('password'), (string) ($draft['hamqth_password'] ?? ''), '', 'password');
+            $html .= '<p><button type="submit" name="check_hamqth" value="1">' . $this->h($t('check_hamqth')) . '</button></p>';
             $html .= '</section><section class="block">';
             $html .= $this->ask('smtp_ask', $t('smtp_ask'), $t('smtp_help'), (string) ($draft['smtp_ask'] ?? 'no'));
             $html .= $this->field('smtp_host', 'SMTP ' . $t('host'), (string) ($draft['smtp_host'] ?? ''), '');
-            $html .= $this->field('smtp_port', 'SMTP ' . $t('port'), (string) ($draft['smtp_port'] ?? '587'), '');
+            $smtpSecurity = $this->smtpSecurity($draft);
+            $html .= $this->encryptionChoice('smtp_security', $smtpSecurity, $t('encryption'), $t('encryption_help'));
+            $html .= $this->field('smtp_port', 'SMTP ' . $t('port'), (string) ($draft['smtp_port'] ?? $this->defaultPort('smtp', $smtpSecurity)), $t('port_help'));
             $html .= $this->field('smtp_username', 'SMTP ' . $t('username'), (string) ($draft['smtp_username'] ?? ''), '');
             $html .= $this->field('smtp_password', 'SMTP ' . $t('password'), (string) ($draft['smtp_password'] ?? ''), '', 'password');
             $html .= $this->field('smtp_from', $t('from'), (string) ($draft['smtp_from'] ?? ''), '');
-            $html .= '<p><label class="choice"><input type="checkbox" name="smtp_starttls" value="1"' . (($draft['smtp_starttls'] ?? '1') === '1' ? ' checked' : '') . '> ' . $this->h($t('starttls')) . '</label>';
-            $html .= '<label class="choice"><input type="checkbox" name="smtp_ssl" value="1"' . (($draft['smtp_ssl'] ?? '') === '1' ? ' checked' : '') . '> ' . $this->h($t('ssl')) . '</label></p>';
+            $html .= '<p><button type="submit" name="check_smtp" value="1">' . $this->h($t('check_smtp')) . '</button></p>';
             $html .= '</section><section class="block">';
             $html .= $this->ask('inbox_ask', $t('inbox_ask'), $t('inbox_help'), (string) ($draft['inbox_ask'] ?? 'no'));
-            $html .= $this->field('inbox_reply', $t('from'), (string) ($draft['inbox_reply'] ?? ''), '');
+            $html .= $this->field('inbox_reply', $t('inbox_reply'), (string) ($draft['inbox_reply'] ?? ''), '');
             $html .= $this->field('inbox_host', 'IMAP ' . $t('host'), (string) ($draft['inbox_host'] ?? ''), '');
-            $html .= $this->field('inbox_port', 'IMAP ' . $t('port'), (string) ($draft['inbox_port'] ?? '993'), '');
+            $inboxSecurity = $this->inboxSecurity($draft);
+            $html .= $this->encryptionChoice('inbox_security', $inboxSecurity, $t('encryption'), $t('inbox_security_help'));
+            $html .= $this->field('inbox_port', 'IMAP ' . $t('port'), (string) ($draft['inbox_port'] ?? $this->defaultPort('inbox', $inboxSecurity)), $t('port_help'));
             $html .= $this->field('inbox_username', 'IMAP ' . $t('username'), (string) ($draft['inbox_username'] ?? ''), '');
             $html .= $this->field('inbox_password', 'IMAP ' . $t('password'), (string) ($draft['inbox_password'] ?? ''), '', 'password');
+            $html .= '<p><label class="choice"><input type="checkbox" name="inbox_plus" value="1"' . (($draft['inbox_plus'] ?? '') === '1' ? ' checked' : '') . '> ' . $this->h($t('inbox_plus')) . '</label></p>';
+            $html .= '<p class="help">' . $this->h($t('inbox_plus_help')) . '</p>';
+            $html .= $this->field('inbox_folder', $t('inbox_folder'), $this->draftOr($draft, 'inbox_folder', 'INBOX'), $t('inbox_folder_help'));
+            $html .= $this->field('inbox_processed_folder', $t('inbox_processed'), $this->draftOr($draft, 'inbox_processed_folder', 'QSL-Verarbeitet'), '');
+            $html .= $this->field('inbox_review_folder', $t('inbox_review'), $this->draftOr($draft, 'inbox_review_folder', 'QSL-Pruefen'), '');
+            $html .= $this->field('inbox_max_message_mb', $t('inbox_max_mb'), $this->draftOr($draft, 'inbox_max_message_mb', '25'), $t('inbox_max_mb_help'));
+            $html .= $this->field('inbox_max_per_run', $t('inbox_max_run'), $this->draftOr($draft, 'inbox_max_per_run', '50'), $t('inbox_max_run_help'));
+            $html .= $this->field('inbox_since', $t('inbox_since'), (string) ($draft['inbox_since'] ?? ''), $t('inbox_since_help'), 'date');
+            $html .= $this->field('inbox_processed_retention_days', $t('inbox_keep_processed'), $this->draftOr($draft, 'inbox_processed_retention_days', '90'), $t('inbox_keep_help'));
+            $html .= $this->field('inbox_review_retention_days', $t('inbox_keep_review'), $this->draftOr($draft, 'inbox_review_retention_days', '0'), '');
+            $html .= '<p id="imap-check"' . (($draft['inbox_ask'] ?? '') === 'yes' ? '' : ' hidden') . '><button type="submit" name="check_imap" value="1">' . $this->h($t('check_imap')) . '</button></p>';
+            $html .= $this->portScript();
         } elseif ($step === 'admin') {
             $html .= '<h2>' . $this->h($t('admin')) . '</h2><p>' . $this->h($t('admin_intro')) . '</p>';
             if (($draft['users_from'] ?? '') === 'wavelog') {
@@ -906,6 +923,430 @@ pre.cron{margin:.2rem 0 .8rem;padding:.7rem .8rem;border:1px solid #c8c8c4;borde
             return 'fail_token';
         }
         return 'fail_connect';
+    }
+
+    /** @param array<string,mixed> $post */
+    private function requestedCheck(array $post): string
+    {
+        foreach (['check_qrz' => 'qrz', 'check_hamqth' => 'hamqth', 'check_smtp' => 'smtp', 'check_imap' => 'imap'] as $name => $kind) {
+            if (($post[$name] ?? '') !== '') {
+                return $kind;
+            }
+        }
+        return '';
+    }
+
+    /**
+     * @param array<string,string> $draft
+     * @param array<string,mixed> $post
+     */
+    private function persistServices(array &$draft, array $post): void
+    {
+        $previousSmtp = $this->smtpSecurity($draft);
+        $previousInbox = $this->inboxSecurity($draft);
+        foreach ([
+            'qrz_ask', 'ham_ask', 'smtp_ask', 'inbox_ask', 'qrz_username', 'qrz_password',
+            'hamqth_username', 'hamqth_password', 'smtp_host', 'smtp_port', 'smtp_username',
+            'smtp_password', 'smtp_from', 'inbox_reply', 'inbox_host', 'inbox_port',
+            'inbox_username', 'inbox_password', 'inbox_folder', 'inbox_processed_folder',
+            'inbox_review_folder', 'inbox_max_message_mb', 'inbox_max_per_run', 'inbox_since',
+            'inbox_processed_retention_days', 'inbox_review_retention_days',
+        ] as $key) {
+            if (array_key_exists($key, $post) || $this->servicesPosted($post)) {
+                $draft[$key] = trim((string) ($post[$key] ?? ($draft[$key] ?? '')));
+            }
+        }
+        if ($this->servicesPosted($post) || isset($post['smtp_security']) || isset($post['smtp_starttls']) || isset($post['smtp_ssl'])) {
+            $security = $this->postedSmtpSecurity($post, $draft);
+            $draft['smtp_starttls'] = $security === 'starttls' ? '1' : '0';
+            $draft['smtp_ssl'] = $security === 'ssl' ? '1' : '0';
+            $draft['smtp_port'] = $this->suggestPort((string) ($draft['smtp_port'] ?? ''), $previousSmtp, $security, 'smtp');
+        }
+        if ($this->servicesPosted($post) || isset($post['inbox_security'])) {
+            $security = (($post['inbox_security'] ?? ($draft['inbox_security'] ?? 'ssl')) === 'starttls') ? 'starttls' : 'ssl';
+            $draft['inbox_security'] = $security;
+            $draft['inbox_port'] = $this->suggestPort((string) ($draft['inbox_port'] ?? ''), $previousInbox, $security, 'inbox');
+            $draft['inbox_plus'] = isset($post['inbox_plus']) ? '1' : '0';
+        }
+    }
+
+    /** @param array<string,mixed> $post */
+    private function servicesPosted(array $post): bool
+    {
+        foreach (['qrz_ask', 'ham_ask', 'smtp_ask', 'inbox_ask', 'smtp_security', 'inbox_security', 'check_qrz', 'check_hamqth', 'check_smtp', 'check_imap'] as $key) {
+            if (array_key_exists($key, $post)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @param array<string,mixed> $post @param array<string,string> $draft */
+    private function postedSmtpSecurity(array $post, array $draft): string
+    {
+        $posted = (string) ($post['smtp_security'] ?? '');
+        if ($posted === 'ssl' || $posted === 'starttls') {
+            return $posted;
+        }
+        if (isset($post['smtp_ssl']) || isset($post['smtp_starttls'])) {
+            return isset($post['smtp_ssl']) ? 'ssl' : 'starttls';
+        }
+        return $this->smtpSecurity($draft);
+    }
+
+    private function suggestPort(string $port, string $previousSecurity, string $security, string $kind): string
+    {
+        $previousDefault = $this->defaultPort($kind, $previousSecurity);
+        $nextDefault = $this->defaultPort($kind, $security);
+        if ($port === '' || $port === $previousDefault) {
+            return $nextDefault;
+        }
+        return $port;
+    }
+
+    private function defaultPort(string $kind, string $security): string
+    {
+        if ($kind === 'inbox') {
+            return $security === 'starttls' ? '143' : '993';
+        }
+        return $security === 'ssl' ? '465' : '587';
+    }
+
+    /** @param array<string,string> $draft */
+    private function smtpSecurity(array $draft): string
+    {
+        if (($draft['smtp_ssl'] ?? '') === '1') {
+            return 'ssl';
+        }
+        if (($draft['smtp_starttls'] ?? '1') === '0' && ($draft['smtp_ssl'] ?? '') !== '1') {
+            return 'starttls';
+        }
+        return 'starttls';
+    }
+
+    /** @param array<string,string> $draft */
+    private function inboxSecurity(array $draft): string
+    {
+        return (($draft['inbox_security'] ?? 'ssl') === 'starttls') ? 'starttls' : 'ssl';
+    }
+
+    /** @param array<string,string> $draft */
+    private function draftOr(array $draft, string $key, string $default): string
+    {
+        $value = trim((string) ($draft[$key] ?? ''));
+        return $value !== '' ? $value : $default;
+    }
+
+    private function encryptionChoice(string $name, string $value, string $label, string $help): string
+    {
+        $lang = (string) ($_SESSION['install_lang'] ?? 'en');
+        $html = '<p>' . $this->h($label) . '</p><p class="help">' . $this->h($help) . '</p>';
+        $html .= '<p><label class="choice"><input type="radio" name="' . $this->h($name) . '" value="starttls"' . ($value !== 'ssl' ? ' checked' : '') . '> ' . $this->h(InstallI18n::t($lang, 'starttls')) . '</label>';
+        $html .= '<label class="choice"><input type="radio" name="' . $this->h($name) . '" value="ssl"' . ($value === 'ssl' ? ' checked' : '') . '> ' . $this->h(InstallI18n::t($lang, 'ssl')) . '</label></p>';
+        return $html;
+    }
+
+    private function portScript(): string
+    {
+        return '<script>
+(function () {
+  function bind(radioName, portName, ports) {
+    var radios = document.querySelectorAll(\'input[name="\' + radioName + \'"]\');
+    var port = document.querySelector(\'input[name="\' + portName + \'"]\');
+    var previous = null;
+    radios.forEach(function (radio) { if (radio.checked) previous = radio.value; });
+    radios.forEach(function (radio) {
+      radio.addEventListener("change", function () {
+        if (!port) return;
+        var oldPort = ports[previous] || "";
+        if (port.value === "" || port.value === oldPort) port.value = ports[radio.value] || port.value;
+        previous = radio.value;
+      });
+    });
+  }
+  bind("smtp_security", "smtp_port", {starttls: "587", ssl: "465"});
+  bind("inbox_security", "inbox_port", {starttls: "143", ssl: "993"});
+  var inboxAsk = document.querySelectorAll(\'input[name="inbox_ask"]\');
+  var imapCheck = document.getElementById("imap-check");
+  function showImap() {
+    if (!imapCheck) return;
+    var on = false;
+    inboxAsk.forEach(function (radio) { if (radio.checked && radio.value === "yes") on = true; });
+    imapCheck.hidden = !on;
+  }
+  inboxAsk.forEach(function (radio) { radio.addEventListener("change", showImap); });
+  showImap();
+})();
+</script>';
+    }
+
+    /**
+     * @param array<string,string> $draft
+     * @return array{ok:bool,text:string}
+     */
+    private function runCheck(string $kind, array $draft, string $lang): array
+    {
+        if ($kind === 'qrz') {
+            $problem = $this->checkQrz($draft, $lang);
+            return $problem === null
+                ? ['ok' => true, 'text' => InstallI18n::t($lang, 'check_ok', 'QRZ')]
+                : ['ok' => false, 'text' => $problem];
+        }
+        if ($kind === 'hamqth') {
+            $problem = $this->checkHamqth($draft, $lang);
+            return $problem === null
+                ? ['ok' => true, 'text' => InstallI18n::t($lang, 'check_ok', 'HamQTH')]
+                : ['ok' => false, 'text' => $problem];
+        }
+        if ($kind === 'smtp') {
+            $problem = $this->checkSmtpLogin($draft, $lang);
+            return $problem === null
+                ? ['ok' => true, 'text' => InstallI18n::t($lang, 'check_ok', 'SMTP')]
+                : ['ok' => false, 'text' => $problem];
+        }
+        if (($draft['inbox_ask'] ?? '') !== 'yes') {
+            return ['ok' => false, 'text' => InstallI18n::t($lang, 'check_need_inbox')];
+        }
+        $problem = $this->checkImapLogin($draft, $lang);
+        return $problem === null
+            ? ['ok' => true, 'text' => InstallI18n::t($lang, 'check_ok', 'IMAP')]
+            : ['ok' => false, 'text' => $problem];
+    }
+
+    /** @param array<string,string> $draft */
+    private function checkQrz(array $draft, string $lang): ?string
+    {
+        if (($draft['qrz_username'] ?? '') === '' || ($draft['qrz_password'] ?? '') === '') {
+            return InstallI18n::t($lang, 'bad_input') . ' ' . InstallI18n::t($lang, 'qrz_help');
+        }
+        try {
+            $response = $this->http->request('GET', 'https://xmldata.qrz.com/xml/current/?username=' . rawurlencode($draft['qrz_username']) . '&password=' . rawurlencode($draft['qrz_password']) . '&agent=qsl-mail', timeout: 8.0);
+        } catch (\Throwable $exc) {
+            return $this->targetFailure($lang, 'QRZ', 'xmldata.qrz.com', 443, $this->redact($exc->getMessage(), $draft));
+        }
+        if ($response->status === 0) {
+            return $this->targetFailure($lang, 'QRZ', 'xmldata.qrz.com', 443, '');
+        }
+        if (Callbook::findXmlText($response->body, 'Key') === null) {
+            return $this->redact(InstallI18n::t($lang, 'fail_auth') . ' QRZ: ' . (Callbook::findXmlText($response->body, 'Error') ?: ''), $draft);
+        }
+        return null;
+    }
+
+    /** @param array<string,string> $draft */
+    private function checkHamqth(array $draft, string $lang): ?string
+    {
+        if (($draft['hamqth_username'] ?? '') === '' || ($draft['hamqth_password'] ?? '') === '') {
+            return InstallI18n::t($lang, 'bad_input') . ' ' . InstallI18n::t($lang, 'ham_help');
+        }
+        try {
+            $response = $this->http->request('GET', 'https://www.hamqth.com/xml.php?u=' . rawurlencode($draft['hamqth_username']) . '&p=' . rawurlencode($draft['hamqth_password']), timeout: 8.0);
+        } catch (\Throwable $exc) {
+            return $this->targetFailure($lang, 'HamQTH', 'www.hamqth.com', 443, $this->redact($exc->getMessage(), $draft));
+        }
+        if ($response->status === 0) {
+            return $this->targetFailure($lang, 'HamQTH', 'www.hamqth.com', 443, '');
+        }
+        if (Callbook::findXmlText($response->body, 'session_id') === null) {
+            return InstallI18n::t($lang, 'fail_auth') . ' HamQTH.';
+        }
+        return null;
+    }
+
+    /** @param array<string,string> $draft */
+    private function checkSmtpLogin(array $draft, string $lang): ?string
+    {
+        $host = $draft['smtp_host'] ?? '';
+        $port = (int) ($draft['smtp_port'] ?? 0);
+        if ($host === '' || $port < 1 || filter_var($draft['smtp_from'] ?? '', FILTER_VALIDATE_EMAIL) === false) {
+            return InstallI18n::t($lang, 'bad_input') . ' ' . InstallI18n::t($lang, 'smtp_help');
+        }
+        $ssl = ($draft['smtp_ssl'] ?? '') === '1';
+        $fp = @stream_socket_client(($ssl ? 'ssl://' : '') . $host . ':' . $port, $errno, $errstr, 8);
+        if ($fp === false) {
+            return $this->targetFailure($lang, 'SMTP', $host, $port, $this->redact((string) $errstr, $draft));
+        }
+        stream_set_timeout($fp, 8);
+        try {
+            $banner = $this->smtpRead($fp);
+            if (!str_starts_with($banner, '220')) {
+                return $this->targetFailure($lang, 'SMTP', $host, $port, 'no SMTP greeting');
+            }
+            $ehlo = $this->smtpCmd($fp, 'EHLO qsl-mail');
+            if (!str_starts_with($ehlo, '250')) {
+                return $this->targetFailure($lang, 'SMTP', $host, $port, 'no SMTP greeting');
+            }
+            if (($draft['smtp_starttls'] ?? '') === '1' && !$ssl) {
+                $start = $this->smtpCmd($fp, 'STARTTLS');
+                if (!str_starts_with($start, '220') || @stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT) !== true) {
+                    return InstallI18n::t($lang, 'fail_tls');
+                }
+                $ehlo = $this->smtpCmd($fp, 'EHLO qsl-mail');
+                if (!str_starts_with($ehlo, '250')) {
+                    return $this->targetFailure($lang, 'SMTP', $host, $port, 'no SMTP greeting');
+                }
+            }
+            if (($draft['smtp_username'] ?? '') !== '') {
+                $auth = $this->smtpCmd($fp, 'AUTH LOGIN');
+                if (!str_starts_with($auth, '334')) {
+                    return InstallI18n::t($lang, 'fail_smtp_login');
+                }
+                $user = $this->smtpCmd($fp, base64_encode((string) $draft['smtp_username']));
+                if (!str_starts_with($user, '334')) {
+                    return InstallI18n::t($lang, 'fail_smtp_login');
+                }
+                $pass = $this->smtpCmd($fp, base64_encode((string) ($draft['smtp_password'] ?? '')));
+                if (!str_starts_with($pass, '235')) {
+                    return InstallI18n::t($lang, 'fail_smtp_login');
+                }
+            }
+            $this->smtpCmd($fp, 'QUIT');
+        } finally {
+            fclose($fp);
+        }
+        return null;
+    }
+
+    /** @param resource $fp */
+    private function smtpCmd($fp, string $command): string
+    {
+        fwrite($fp, $command . "\r\n");
+        return $this->smtpRead($fp);
+    }
+
+    /** @param resource $fp */
+    private function smtpRead($fp): string
+    {
+        $response = '';
+        while (($line = fgets($fp, 1024)) !== false) {
+            $response .= $line;
+            if (isset($line[3]) && $line[3] === ' ') {
+                break;
+            }
+        }
+        return $response;
+    }
+
+    /** @param array<string,string> $draft */
+    private function checkImapLogin(array $draft, string $lang): ?string
+    {
+        $problem = $this->inboxDraftProblem($draft, $lang);
+        if ($problem !== null) {
+            return $problem;
+        }
+        $config = new Config(
+            inboxEnabled: true,
+            inboxReplyAddr: (string) ($draft['inbox_reply'] ?? ''),
+            inboxHost: (string) ($draft['inbox_host'] ?? ''),
+            inboxPort: (int) ($draft['inbox_port'] ?? 993),
+            inboxSecurity: $this->inboxSecurity($draft),
+            inboxUsername: (string) ($draft['inbox_username'] ?? ''),
+            inboxPassword: (string) ($draft['inbox_password'] ?? ''),
+            inboxFolder: $this->draftOr($draft, 'inbox_folder', 'INBOX'),
+            inboxProcessedFolder: $this->draftOr($draft, 'inbox_processed_folder', 'QSL-Verarbeitet'),
+            inboxReviewFolder: $this->draftOr($draft, 'inbox_review_folder', 'QSL-Pruefen'),
+        );
+        $client = new ImapClient($config, 8);
+        try {
+            $client->connect();
+            $client->close();
+        } catch (\Throwable $exc) {
+            $message = $exc->getMessage();
+            if (str_contains($message, 'Anmeldung')) {
+                return InstallI18n::t($lang, 'fail_imap_login');
+            }
+            if (str_contains($message, 'MOVE') || str_contains($message, 'UIDPLUS')) {
+                return InstallI18n::t($lang, 'fail_imap_caps');
+            }
+            if (str_contains($message, 'Begrüßung')) {
+                return 'IMAP ' . $config->inboxHost . ':' . $config->inboxPort . '. ' . InstallI18n::t($lang, 'fail_imap_greeting');
+            }
+            if (str_contains($message, 'STARTTLS')) {
+                return 'IMAP ' . $config->inboxHost . ':' . $config->inboxPort . '. ' . InstallI18n::t($lang, 'fail_tls');
+            }
+            if (str_contains($message, 'nicht erreichbar')) {
+                return $this->targetFailure($lang, 'IMAP', $config->inboxHost, $config->inboxPort, '');
+            }
+            return $this->targetFailure($lang, 'IMAP', $config->inboxHost, $config->inboxPort, $this->redact($message, $draft));
+        }
+        return null;
+    }
+
+    /** @param array<string,string> $draft */
+    private function inboxDraftProblem(array $draft, string $lang): ?string
+    {
+        $host = $draft['inbox_host'] ?? '';
+        $port = (int) ($draft['inbox_port'] ?? 0);
+        if ($host === '' || $port < 1 || ($draft['inbox_username'] ?? '') === '' || ($draft['inbox_password'] ?? '') === '' || filter_var($draft['inbox_reply'] ?? '', FILTER_VALIDATE_EMAIL) === false) {
+            return InstallI18n::t($lang, 'bad_input') . ' ' . InstallI18n::t($lang, 'inbox_help');
+        }
+        $folders = [
+            strtolower($this->draftOr($draft, 'inbox_folder', 'INBOX')),
+            strtolower($this->draftOr($draft, 'inbox_processed_folder', 'QSL-Verarbeitet')),
+            strtolower($this->draftOr($draft, 'inbox_review_folder', 'QSL-Pruefen')),
+        ];
+        if (count(array_unique($folders)) !== 3 || preg_match('/[\x00-\x1f*%]/', implode('', $folders)) === 1) {
+            return InstallI18n::t($lang, 'inbox_bad_folder');
+        }
+        $since = trim((string) ($draft['inbox_since'] ?? ''));
+        if ($since !== '') {
+            $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $since);
+            if ($date === false || $date->format('Y-m-d') !== $since) {
+                return InstallI18n::t($lang, 'inbox_bad_since');
+            }
+        }
+        $mb = (int) $this->draftOr($draft, 'inbox_max_message_mb', '25');
+        $run = (int) $this->draftOr($draft, 'inbox_max_per_run', '50');
+        $keepProcessed = $this->draftOr($draft, 'inbox_processed_retention_days', '90');
+        $keepReview = $this->draftOr($draft, 'inbox_review_retention_days', '0');
+        if ($mb < 1 || $mb > 50 || $run < 1 || $run > 500 || !ctype_digit($keepProcessed) || !ctype_digit($keepReview) || (int) $keepProcessed > 3650 || (int) $keepReview > 3650) {
+            return InstallI18n::t($lang, 'inbox_bad_number');
+        }
+        return null;
+    }
+
+    /**
+     * @param array<string,string> $draft
+     * @return array{fp:resource|null,error:string}
+     */
+    private function openImap(array $draft, int $timeout): array
+    {
+        $host = (string) ($draft['inbox_host'] ?? '');
+        $port = (int) ($draft['inbox_port'] ?? 993);
+        $security = $this->inboxSecurity($draft);
+        $remote = ($security === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port;
+        $fp = @stream_socket_client($remote, $errno, $errstr, $timeout);
+        if ($fp === false) {
+            return ['fp' => null, 'error' => (string) $errstr];
+        }
+        stream_set_timeout($fp, $timeout);
+        $greeting = (string) fgets($fp, 512);
+        if (!str_starts_with(strtoupper($greeting), '* OK')) {
+            fclose($fp);
+            return ['fp' => null, 'error' => 'no IMAP greeting'];
+        }
+        if ($security === 'starttls') {
+            fwrite($fp, "a1 STARTTLS\r\n");
+            $answer = (string) fgets($fp, 512);
+            if (!str_contains(strtoupper($answer), ' OK') || @stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT) !== true) {
+                fclose($fp);
+                return ['fp' => null, 'error' => 'STARTTLS failed'];
+            }
+        }
+        return ['fp' => $fp, 'error' => ''];
+    }
+
+    /** @param array<string,string> $draft */
+    private function redact(string $text, array $draft): string
+    {
+        foreach (['qrz_password', 'hamqth_password', 'smtp_password', 'inbox_password', 'wavelog_token'] as $key) {
+            $secret = (string) ($draft[$key] ?? '');
+            if ($secret === '') {
+                continue;
+            }
+            $text = str_replace([$secret, rawurlencode($secret), base64_encode($secret)], '…', $text);
+        }
+        return $text;
     }
 
     private function toml(string $value): string

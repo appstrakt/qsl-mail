@@ -766,3 +766,166 @@ check(
     && !$wlAttempt['wrong_wavelog'],
     'Im Modus Wavelog ist das neue lokale Passwort gespeichert und die Anmeldung als admin gelingt damit'
 );
+
+$_SESSION = [];
+$recvRoot = tempDir();
+$recvConfig = $recvRoot . '/config.toml';
+$recvData = $recvRoot . '/data';
+mkdir($recvData, 0775, true);
+$recv = new Installer($recvConfig, $recvData, $installHttp);
+$recv->handle('POST', '/install', ['lang' => 'de'], []);
+$recv->handle('POST', '/install', ['lang' => 'de'], []);
+$recv->handle('POST', '/install', ['lang' => 'de'], ['same_server' => 'no']);
+$recv->handle('POST', '/install', ['lang' => 'de'], ['wavelog_url' => 'https://log.example.org', 'wavelog_token' => 'wl2_test']);
+$recv->handle('POST', '/install', ['lang' => 'de'], ['users_from' => 'local']);
+$recv->handle('POST', '/install', ['lang' => 'de'], ['public_base_url' => 'https://qsl.example.org', 'language' => 'de', 'auth_mode' => 'local']);
+$recvForm = $recv->handle('GET', '/install', ['lang' => 'de'], []);
+check(
+    str_contains($recvForm->body, 'Gegenkarten per E-Mail empfangen?')
+    && str_contains($recvForm->body, 'name="inbox_security" value="ssl"')
+    && str_contains($recvForm->body, 'name="smtp_security" value="starttls"')
+    && str_contains($recvForm->body, 'name="inbox_folder"')
+    && str_contains($recvForm->body, 'name="inbox_processed_retention_days"')
+    && str_contains($recvForm->body, 'name="inbox_since"')
+    && str_contains($recvForm->body, 'name="inbox_max_message_mb"')
+    && str_contains($recvForm->body, 'name="check_qrz"')
+    && str_contains($recvForm->body, 'name="check_hamqth"')
+    && str_contains($recvForm->body, 'name="check_smtp"')
+    && str_contains($recvForm->body, 'name="check_imap"')
+    && str_contains($recvForm->body, 'value="993"')
+    && str_contains($recvForm->body, 'value="587"'),
+    'Empfangsseite fragt Verschlüsselung, Ordner, Aufbewahrung, Datum, Größe und die Prüfbuttons ab'
+);
+$recvStarttls = $recv->handle('POST', '/install', ['lang' => 'de'], [
+    'back' => '1',
+    'qrz_ask' => 'no',
+    'ham_ask' => 'no',
+    'smtp_ask' => 'yes',
+    'smtp_security' => 'ssl',
+    'smtp_port' => '587',
+    'inbox_ask' => 'yes',
+    'inbox_security' => 'starttls',
+    'inbox_port' => '993',
+    'inbox_folder' => 'Posteingang',
+    'inbox_processed_folder' => 'Fertig',
+    'inbox_review_folder' => 'Pruefen',
+    'inbox_max_message_mb' => '12',
+    'inbox_since' => '2026-01-15',
+    'inbox_processed_retention_days' => '30',
+    'inbox_review_retention_days' => '7',
+]);
+$recvAgain = $recv->handle('GET', '/install', ['lang' => 'de', 'step' => 'services'], []);
+check(
+    str_contains($recvAgain->body, 'name="smtp_security" value="ssl" checked')
+    && str_contains($recvAgain->body, 'name="smtp_port" value="465"')
+    && str_contains($recvAgain->body, 'name="inbox_security" value="starttls" checked')
+    && str_contains($recvAgain->body, 'name="inbox_port" value="143"')
+    && str_contains($recvAgain->body, 'Posteingang')
+    && str_contains($recvAgain->body, 'value="12"')
+    && str_contains($recvAgain->body, 'value="2026-01-15"')
+    && str_contains($recvAgain->body, 'value="30"')
+    && str_contains($recvAgain->body, 'value="7"')
+    && str_contains($recvStarttls->body, 'Öffentliche Adresse'),
+    'Verschlüsselungswechsel setzt den Standardport, eigene Empfangswerte bleiben nach Zurück erhalten'
+);
+$recvCustom = $recv->handle('POST', '/install', ['lang' => 'de'], [
+    'qrz_ask' => 'no',
+    'ham_ask' => 'no',
+    'smtp_ask' => 'no',
+    'smtp_security' => 'starttls',
+    'smtp_port' => '2525',
+    'inbox_ask' => 'yes',
+    'inbox_security' => 'ssl',
+    'inbox_port' => '1993',
+    'inbox_reply' => 'qsl@example.org',
+    'inbox_host' => '127.0.0.1',
+    'inbox_username' => 'qsl',
+    'inbox_password' => 'falsches-passwort',
+    'inbox_folder' => 'INBOX',
+    'inbox_processed_folder' => 'QSL-Verarbeitet',
+    'inbox_review_folder' => 'QSL-Pruefen',
+    'check_imap' => '1',
+]);
+check(
+    str_contains($recvCustom->body, 'name="inbox_port" value="1993"')
+    && str_contains($recvCustom->body, 'name="smtp_port" value="2525"')
+    && (str_contains($recvCustom->body, 'IMAP 127.0.0.1:1993') || str_contains($recvCustom->body, 'IMAP-Server'))
+    && preg_match('/<p class="error">([^<]*)<\\/p>/', $recvCustom->body, $recvImapError) === 1
+    && !str_contains($recvImapError[1], 'falsches-passwort')
+    && !str_contains($recvCustom->body, 'Write configuration')
+    && !is_file($recvConfig),
+    'Ein geänderter Port bleibt stehen, die IMAP-Prüfung scheitert ohne Passwort in der Antwort und ohne Installation'
+);
+$recvQrz = $recv->handle('POST', '/install', ['lang' => 'de'], [
+    'qrz_ask' => 'yes',
+    'qrz_username' => 'DL1ABC',
+    'qrz_password' => 'qrz-geheim',
+    'ham_ask' => 'no',
+    'smtp_ask' => 'no',
+    'inbox_ask' => 'no',
+    'check_qrz' => '1',
+]);
+$recvHam = $recv->handle('POST', '/install', ['lang' => 'de'], [
+    'qrz_ask' => 'no',
+    'ham_ask' => 'yes',
+    'hamqth_username' => 'dl1abc',
+    'hamqth_password' => 'ham-geheim',
+    'smtp_ask' => 'no',
+    'inbox_ask' => 'no',
+    'check_hamqth' => '1',
+]);
+$recvSmtp = $recv->handle('POST', '/install', ['lang' => 'de'], [
+    'qrz_ask' => 'no',
+    'ham_ask' => 'no',
+    'smtp_ask' => 'yes',
+    'smtp_host' => '127.0.0.1',
+    'smtp_port' => '1',
+    'smtp_from' => 'qsl@example.org',
+    'smtp_username' => 'mailer',
+    'smtp_password' => 'smtp-geheim',
+    'smtp_security' => 'starttls',
+    'inbox_ask' => 'no',
+    'check_smtp' => '1',
+]);
+check(
+    str_contains($recvQrz->body, 'QRZ')
+    && preg_match('/<p class="error">([^<]*)<\\/p>/', $recvQrz->body, $recvQrzError) === 1
+    && !str_contains($recvQrzError[1], 'qrz-geheim')
+    && str_contains($recvHam->body, 'HamQTH')
+    && preg_match('/<p class="error">([^<]*)<\\/p>/', $recvHam->body, $recvHamError) === 1
+    && !str_contains($recvHamError[1], 'ham-geheim')
+    && str_contains($recvSmtp->body, 'SMTP 127.0.0.1:1')
+    && preg_match('/<p class="error">([^<]*)<\\/p>/', $recvSmtp->body, $recvSmtpError) === 1
+    && !str_contains($recvSmtpError[1], 'smtp-geheim')
+    && str_contains($recvQrz->body, 'Optionale Dienste')
+    && !is_file($recvConfig),
+    'Prüfbuttons für QRZ, HamQTH und SMTP bleiben auf der Diensteseite und geben keine Passwörter aus'
+);
+$recvBlocked = $recv->handle('POST', '/install', ['lang' => 'de'], [
+    'qrz_ask' => 'no',
+    'ham_ask' => 'no',
+    'smtp_ask' => 'no',
+    'inbox_ask' => 'yes',
+    'inbox_security' => 'ssl',
+    'inbox_reply' => 'qsl@example.org',
+    'inbox_host' => '127.0.0.1',
+    'inbox_port' => '1',
+    'inbox_username' => 'qsl',
+    'inbox_password' => 'imap-geheim',
+    'inbox_folder' => 'INBOX',
+    'inbox_processed_folder' => 'Fertig',
+    'inbox_review_folder' => 'Pruefen',
+    'inbox_max_message_mb' => '12',
+    'inbox_max_per_run' => '20',
+    'inbox_since' => '2026-01-15',
+    'inbox_processed_retention_days' => '30',
+    'inbox_review_retention_days' => '7',
+    'inbox_plus' => '1',
+]);
+check(
+    str_contains($recvBlocked->body, 'IMAP 127.0.0.1:1')
+    && preg_match('/<p class="error">([^<]*)<\\/p>/', $recvBlocked->body, $recvBlockedError) === 1
+    && !str_contains($recvBlockedError[1], 'imap-geheim')
+    && !is_file($recvConfig),
+    'Weiter prüft den eingeschalteten Empfang weiter und schreibt die Installation nach einem Fehlschlag nicht'
+);
