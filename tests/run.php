@@ -7547,6 +7547,7 @@ check(str_contains(\QslMail\MailTemplates::thanksTemplate(['body' => '{{qsl_kart
     && str_contains($txApp->handle('GET', '/vorlagen')->body, 'QSL-Anfragen mit hochgeladener Karte')
     && str_contains($txApp->handle('GET', '/vorlagen', ['lang' => 'en'])->body, 'QSL requests with an uploaded card'), 'Vorlagenseite zeigt den festen Dankestext');
 
+require __DIR__ . '/installer_tests.php';
 require __DIR__ . '/backup_tests.php';
 
 echo "\n{$passed} bestanden, {$failures} fehlgeschlagen\n";

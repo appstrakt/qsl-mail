@@ -4,13 +4,19 @@ Begleit-App in PHP, die offene Papierkarten aus Wavelog als gestaltete QSL per E
 
 Wavelog wird nur über **API v2** angesprochen. Stationen, Logbücher und die Wavelog-Konfiguration werden nicht geschrieben. Nach erfolgreichem Versand setzt die App bei PSE QSL nur `qsl_sent=R`, sonst `qsl_sent=Y`, `qsl_sent_via=E` und `qslsdate` auf das heutige Datum. Nach der Bestätigung setzt sie `qsl_rcvd=Y`, `qsl_rcvd_via=E` und `qslrdate`. Hochgeladene Gegenkarten bleiben in dieser App, weil Wavelog dafür keine API hat.
 
-Es wird **Wavelog 3.2.6 oder neuer** benötigt. Die App braucht PHP 8.1 oder neuer mit den Erweiterungen `curl`, `gd`, `pdo_sqlite`, `mbstring` und `fileinfo`, für gespeicherte Wavelog-Token pro Konto außerdem `sodium` oder `openssl` (in PHP-Standardpaketen enthalten). Der ZIP-Export unter **Konto** braucht `zip`, der E-Mail-Empfang `openssl`.
+Es wird **Wavelog 3.2.6 oder neuer** benötigt. Die PHP-Mindestversion ist die von Wavelog, derzeit PHP 8.2 laut dessen Installer. Verlangt die lokale Wavelog-Installation eine höhere Version, gilt diese. Dazu kommen die Erweiterungen `curl`, `gd`, `pdo_sqlite`, `mbstring` und `fileinfo`, für gespeicherte Wavelog-Token pro Konto außerdem `sodium` oder `openssl` (in PHP-Standardpaketen enthalten). Der ZIP-Export unter **Konto** braucht `zip`, der E-Mail-Empfang `openssl`. Zum Lesen der Wavelog-Mail-Einstellungen braucht der Installer `mysqli`.
+
+Das Beta-Paket 0.8 enthält `tests/` und `docs/`.
 
 ## Einrichtung
+
+Neue Installationen öffnen den Installer im Browser. Er prüft die Voraussetzungen, übernimmt auf demselben Server Werte aus Wavelog nur lesend, schreibt `config.toml` und sperrt sich danach. Ohne `config.toml` zeigt die App den Installer. Eine bestehende `config.toml` bleibt beim Update erhalten.
 
 ```bash
 cp config.example.toml config.toml
 ```
+
+Die manuelle Kopie bleibt möglich, wenn der Installer nicht verwendet wird.
 
 `config.toml` lokal ausfüllen. Die Datei gehört nicht ins Repository. Alternativ dieselben Werte als Umgebungsvariablen setzen:
 
@@ -29,7 +35,7 @@ cp config.example.toml config.toml
 | Datenverzeichnis (Standard `data/`) | `data_dir` | `QSLMAIL_DATA` |
 | Schlüssel für gespeicherte Wavelog-Token (optional) | `[auth]` `secret_key` | `QSLMAIL_SECRET_KEY` |
 
-QRZ- und HamQTH-Zugänge sowie SMTP liegen in der Konfiguration **dieser App**. Sie werden nicht aus Wavelog gelesen.
+QRZ- und HamQTH-Zugänge sowie SMTP liegen danach in der Konfiguration **dieser App**. Der Installer darf sie auf demselben Server aus Wavelog nur lesen und als änderbare Vorgabe zeigen. Der laufende Betrieb liest sie nicht erneut aus Wavelog. QRZ, HamQTH und SMTP dürfen leer bleiben.
 
 `public_base_url` ist die öffentliche HTTPS-Adresse, unter der die App wirklich erreichbar ist, inklusive Unterordner und ohne abschließenden Schrägstrich. Liegt die App neben Wavelog unter `https://do4xy.de/qsl-mail/public/`, ist das `https://do4xy.de/qsl-mail/public`. Bestätigungslinks in den E-Mails verwenden genau diese Adresse. Auch die unter **QSL-Anfragen** angezeigte Adresse von `/request` baut darauf auf. Ist der Wert keine öffentliche HTTPS-Adresse, verwendet qsl-mail `https://do4xy.de/qsl-mail`.
 

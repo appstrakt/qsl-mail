@@ -2256,6 +2256,12 @@ final class Store
         $stmt->execute([$passwordHash, $mustChangePassword ? 1 : 0, $id]);
     }
 
+    public function renameUser(int $id, string $username): void
+    {
+        $stmt = $this->pdo->prepare('UPDATE users SET username = ? WHERE id = ?');
+        $stmt->execute([$username, $id]);
+    }
+
     public function updateUserRole(int $id, string $role): void
     {
         $stmt = $this->pdo->prepare('UPDATE users SET role = ? WHERE id = ?');
