@@ -88,7 +88,7 @@ function exportLayouts(Store $store, string $directory): void
     foreach ($store->listBlankCards() as $design) {
         $file = basename((string) $design['file_name']);
         $key = 'd:' . (string) $design['id'];
-        $layout = $store->adoptSharedLayout($key);
+        $layout = $store->adoptSharedLayout($key) ?? CardLayout::bundledFor($file, $store->cardsDir);
         $logoPath = $store->logoPath(Store::GLOBAL_ACCOUNT_ID, $key);
         $hasLogo = is_file($logoPath);
         if ($layout === null && !$hasLogo) {

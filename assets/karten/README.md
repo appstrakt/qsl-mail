@@ -4,6 +4,6 @@ In diesen Ordner gehören die Standardkarten, die qsl-mail allen Benutzern anbie
 
 Erlaubt sind PNG, JPEG und WebP im Seitenverhältnis von DIN A6, quer oder hoch. Die Orientierung folgt dem Bild. Andere Dateien und diese Beschreibung liest die App nicht als Karte.
 
-Nur ein Administrator legt hier Karten ab, benennt sie um oder entfernt sie. Normale Benutzer wählen die Karte und speichern nur ihr eigenes Layout. Eingedruckte Feldrahmen erzeugen kein automatisches Layout. Ohne gespeichertes Layout bleibt die bisherige Beschriftung.
+Nur ein Administrator legt hier Karten ab, benennt sie um oder entfernt sie. Normale Benutzer wählen die Karte und speichern nur ihr eigenes Layout. Eingedruckte Feldrahmen erzeugen kein automatisches Layout. `kartenlayouts.json` enthält das Vorgabelayout der genannten Dateien, derzeit Moon.png, Space.png und Vintage-Shack.png. Solange weder ein Benutzer noch ein Administrator ein eigenes Layout gespeichert hat, gilt dieses Vorgabelayout. Ohne Vorgabe und ohne gespeichertes Layout bleibt die bisherige Beschriftung. Die JSON-Datei selbst ist keine Karte.
 
 Kann der Server diesen Ordner nicht beschreiben, bleiben neue Uploads unter `data/designs/blanko/`. Die Dateien in diesem Ordner liest die App trotzdem.

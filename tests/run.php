@@ -7998,6 +7998,65 @@ check(
     'Systemmails gehen ohne Kartenanhang über denselben SMTP-Aufbau'
 );
 
+$bundledMoon = CardLayout::bundledFor('Moon.png');
+$bundledSpace = CardLayout::bundledFor('Space.png');
+$bundledVintage = CardLayout::bundledFor('Vintage-Shack.png');
+$bundledMissing = CardLayout::bundledFor('Leuchtturm.png');
+$moonPlain = Cards::render(QSLMAIL_ROOT . '/assets/karten/Moon.png', \QslMail\MailTemplates::sampleFields());
+$moonLaid = Cards::render(QSLMAIL_ROOT . '/assets/karten/Moon.png', \QslMail\MailTemplates::sampleFields(), $bundledMoon);
+$moonInfo = getimagesize(QSLMAIL_ROOT . '/assets/karten/Moon.png');
+$defaultData = tempDir();
+$defaultCards = $defaultData . '/karten';
+mkdir($defaultCards, 0775, true);
+copy(QSLMAIL_ROOT . '/assets/karten/Moon.png', $defaultCards . '/Moon.png');
+copy(QSLMAIL_ROOT . '/assets/karten/kartenlayouts.json', $defaultCards . '/kartenlayouts.json');
+$defaultConfig = new Config(
+    dataDir: $defaultData,
+    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    cardsDir: $defaultCards,
+);
+$defaultStore = new Store($defaultData, $defaultCards);
+$defaultApp = new Application($defaultConfig, null, null, null, null, $defaultStore);
+$defaultStore->syncSharedCards();
+$defaultCard = $defaultStore->blankCardByFile('Moon.png');
+$defaultKey = 'd:' . (string) ($defaultCard['id'] ?? 0);
+$defaultPage = $defaultApp->handle('GET', '/kartendesigner', ['design' => (string) ($defaultCard['id'] ?? 0)]);
+$defaultStore->useAccount(Store::LEGACY_ACCOUNT_ID);
+$ownMoon = CardLayout::normalize(['elements' => [[
+    'id' => 'eigenmond', 'type' => 'text', 'text' => 'eigenes-mondlayout', 'x' => 0.1, 'y' => 0.1, 'w' => 0.4,
+    'font' => 'mono', 'size' => 9, 'bold' => false, 'color' => '#0c1c5c', 'align' => 'left',
+]]]);
+$defaultStore->saveLayout($defaultKey, $ownMoon);
+$ownPage = $defaultApp->handle('GET', '/kartendesigner', ['design' => (string) ($defaultCard['id'] ?? 0)]);
+$defaultStore->clearLayout($defaultKey);
+$adminMoon = CardLayout::normalize(['elements' => [[
+    'id' => 'adminmond', 'type' => 'text', 'text' => 'admin-mondlayout', 'x' => 0.2, 'y' => 0.2, 'w' => 0.4,
+    'font' => 'mono', 'size' => 9, 'bold' => false, 'color' => '#0c1c5c', 'align' => 'left',
+]]]);
+$defaultStore->saveSharedLayout($defaultKey, $adminMoon);
+$adminPage = $defaultApp->handle('GET', '/kartendesigner', ['design' => (string) ($defaultCard['id'] ?? 0)]);
+check(
+    is_array($bundledMoon) && count($bundledMoon['elements']) === 10
+    && is_array($bundledSpace) && count($bundledSpace['elements']) === 9
+    && is_array($bundledVintage) && count($bundledVintage['elements']) === 10
+    && $bundledMissing === null
+    && ($bundledMoon['elements'][0]['field'] ?? '') === 'call'
+    && ($bundledSpace['elements'][0]['field'] ?? '') === 'call'
+    && ($bundledVintage['elements'][0]['field'] ?? '') === 'call'
+    && $moonLaid !== $moonPlain
+    && is_array($moonInfo) && (int) $moonInfo[0] > (int) $moonInfo[1]
+    && str_contains($defaultPage->body, 'Felder der Standardkarte')
+    && str_contains($defaultPage->body, '"field":"call"')
+    && !str_contains($defaultPage->body, 'Noch kein Layout')
+    && str_contains($ownPage->body, 'eigenes-mondlayout')
+    && !str_contains($ownPage->body, '"id":"evdtstl1i"')
+    && str_contains($adminPage->body, 'admin-mondlayout')
+    && !str_contains($adminPage->body, '"id":"evdtstl1i"')
+    && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/assets/karten/README.md'), 'kartenlayouts.json')
+    && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/docs/handbuch.md'), 'kartenlayouts.json'),
+    'Moon, Space und Vintage-Shack nutzen das Vorgabelayout, eigene und gespeicherte Admin-Layouts bleiben'
+);
+
 require __DIR__ . '/installer_tests.php';
 require __DIR__ . '/backup_tests.php';
 

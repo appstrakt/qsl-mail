@@ -84,6 +84,69 @@ final class CardLayout
         return json_encode(self::normalize($layout), JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     }
 
+    /**
+     * Shipped default layout for a standard card file, or null when the file has none.
+     * Looked up by file name in the cards folder, then in assets/karten/kartenlayouts.json.
+     *
+     * @return array{elements: list<array<string, mixed>>}|null
+     */
+    public static function bundledFor(string $fileName, string $cardsDir = ''): ?array
+    {
+        $file = strtolower(basename($fileName));
+        if ($file === '' || $file === '.' || $file === '..') {
+            return null;
+        }
+        $dirs = [];
+        if ($cardsDir !== '') {
+            $dirs[] = $cardsDir;
+        }
+        $shipped = QSLMAIL_ROOT . '/assets/karten';
+        if (!in_array($shipped, $dirs, true)) {
+            $dirs[] = $shipped;
+        }
+        foreach ($dirs as $dir) {
+            $layouts = self::bundledLayouts($dir);
+            if (isset($layouts[$file])) {
+                return $layouts[$file];
+            }
+        }
+        return null;
+    }
+
+    /** @return array<string, array{elements: list<array<string, mixed>>}> */
+    private static function bundledLayouts(string $cardsDir): array
+    {
+        static $cache = [];
+        $path = rtrim($cardsDir, '/') . '/kartenlayouts.json';
+        $stamp = is_file($path) ? (string) filemtime($path) . ':' . (string) filesize($path) : '';
+        $key = $path . ':' . $stamp;
+        if (isset($cache[$key])) {
+            return $cache[$key];
+        }
+        $layouts = [];
+        if ($stamp !== '') {
+            $raw = json_decode((string) file_get_contents($path), true);
+            if (is_array($raw) && is_array($raw['cards'] ?? null)) {
+                foreach ($raw['cards'] as $entry) {
+                    if (!is_array($entry) || !isset($entry['layout'])) {
+                        continue;
+                    }
+                    $name = strtolower(basename((string) ($entry['file'] ?? '')));
+                    if ($name === '' || $name !== strtolower((string) ($entry['file'] ?? ''))) {
+                        continue;
+                    }
+                    try {
+                        $layouts[$name] = self::normalize($entry['layout']);
+                    } catch (\InvalidArgumentException) {
+                        continue;
+                    }
+                }
+            }
+        }
+        $cache[$key] = $layouts;
+        return $layouts;
+    }
+
     /** @return array{elements: list<array<string, mixed>>}|null */
     public static function decode(?string $json): ?array
     {

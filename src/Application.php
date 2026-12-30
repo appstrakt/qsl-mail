@@ -1055,12 +1055,22 @@ final class Application
         $this->store->deleteLogo($this->store->accountId(), $key);
     }
 
+    /** Saved shared layout of a standard card, otherwise the shipped default for that file. */
+    private function sharedOrBundledLayout(array $design, string $key): ?array
+    {
+        $shared = $this->store->adoptSharedLayout($key);
+        if ($shared !== null) {
+            return $shared;
+        }
+        return CardLayout::bundledFor((string) ($design['file_name'] ?? ''), $this->config->cardsDir);
+    }
+
     private function layoutFor(array $design, int $stationId): ?array
     {
         $key = $this->layoutKey($design, $stationId);
         $layout = $this->store->getLayout($this->personalLayoutKey($design, $stationId));
         if ($layout === null && ($design['kind'] ?? '') === Store::DESIGN_BLANK) {
-            $layout = $this->store->adoptSharedLayout($key);
+            $layout = $this->sharedOrBundledLayout($design, $key);
         }
         if ($layout === null) {
             return null;
@@ -1182,7 +1192,7 @@ final class Application
             'layout' => $layoutView,
             'has_layout' => $layout !== null,
             'layout_personal' => $this->store->getLayout($this->personalLayoutKey($design, $currentStationId)) !== null
-                || ($this->isAdmin() && ($design['kind'] ?? '') === Store::DESIGN_BLANK && $layout !== null),
+                || ($this->isAdmin() && ($design['kind'] ?? '') === Store::DESIGN_BLANK && $this->store->getSharedLayout($this->layoutKey($design, $currentStationId)) !== null),
             'is_admin' => $this->isAdmin(),
             'logo_url' => is_file($logoPath)
                 ? $this->localUrl('/kartendesigner/logo?design=' . rawurlencode((string) $design['key']) . '&station_id=' . $currentStationId)
@@ -1322,9 +1332,9 @@ final class Application
             $shared = ($design['kind'] ?? '') === Store::DESIGN_BLANK && $this->isAdmin();
             $owner = $shared ? Store::GLOBAL_ACCOUNT_ID : $this->store->accountId();
             $layout = $shared ? $this->store->adoptSharedLayout($key) : $this->store->getLayout($personal);
-            if ($layout === null && !$shared && ($design['kind'] ?? '') === Store::DESIGN_BLANK) {
-                $layout = $this->store->adoptSharedLayout($key);
-                if ($layout !== null && CardLayout::hasLogo($layout)) {
+            if ($layout === null && ($design['kind'] ?? '') === Store::DESIGN_BLANK) {
+                $layout = $this->sharedOrBundledLayout($design, $key);
+                if (!$shared && $layout !== null && CardLayout::hasLogo($layout)) {
                     $this->store->copyLogo(Store::GLOBAL_ACCOUNT_ID, $owner, $key, $personal);
                 }
             }
@@ -4364,6 +4374,7 @@ final class Application
             'name' => $design['name'],
             'kind' => $design['scope'],
             'design_id' => $design['id'],
+            'file_name' => (string) $design['file_name'],
             'path' => $path,
         ];
     }
