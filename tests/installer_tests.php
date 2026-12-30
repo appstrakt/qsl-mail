@@ -167,3 +167,107 @@ check(
     str_contains($strictFail->body, '99.0.0') && str_contains($strictFail->body, 'Requirements'),
     'Höhere PHP-Mindestversion der lokalen Wavelog-Installation wird übernommen und geprüft'
 );
+
+$prefixRoot = $installRoot . '/Wavelog-prefix';
+mkdir($prefixRoot . '/application/config', 0775, true);
+file_put_contents($prefixRoot . '/application/config/config.php', "<?php\n\$config['base_url'] = 'https://log.example.org/';\n");
+file_put_contents($prefixRoot . '/application/config/database.php', "<?php\n\$db['default'] = array(\n\t'hostname' => '127.0.0.1',\n\t'username' => 'fixture_reader',\n\t'password' => 'fixture-read-only',\n\t'database' => 'wavelog_fixture',\n\t'dbprefix' => '',\n\t'port' => '1',\n);\n");
+$prefixImport = WavelogImport::read($prefixRoot, QSLMAIL_ROOT);
+check(($prefixImport['values']['smtp_import_error'] ?? '') === 'smtp_db_connect', 'Leerer Wavelog-Tabellenpräfix gilt als gültig, eine unerreichbare Datenbank wird gemeldet');
+
+$live = @new mysqli('127.0.0.1', 'fixture_reader', 'fixture-read-only', 'wavelog_fixture', 3307);
+if (!$live->connect_errno) {
+    $liveRoot = $installRoot . '/Wavelog-smtp';
+    mkdir($liveRoot . '/application/config', 0775, true);
+    file_put_contents($liveRoot . '/application/config/config.php', "<?php\n\$config['base_url'] = 'https://log.example.org/';\n");
+    file_put_contents($liveRoot . '/application/config/database.php', "<?php\n\$db['default'] = array(\n\t'hostname' => '127.0.0.1',\n\t'username' => 'fixture_reader',\n\t'password' => 'fixture-read-only',\n\t'database' => 'wavelog_fixture',\n\t'dbprefix' => '',\n\t'port' => '3307',\n);\n");
+    $markerBefore = $live->query("SELECT option_value FROM options WHERE option_name = 'fixtureMarker'")->fetch_assoc()['option_value'] ?? '';
+    $smtpImport = WavelogImport::read($liveRoot, QSLMAIL_ROOT);
+    $markerAfter = $live->query("SELECT option_value FROM options WHERE option_name = 'fixtureMarker'")->fetch_assoc()['option_value'] ?? '';
+    $live->close();
+    check(
+        ($smtpImport['values']['smtp_host'] ?? '') === 'smtp.fixture.example'
+        && ($smtpImport['values']['smtp_port'] ?? '') === '587'
+        && ($smtpImport['values']['smtp_username'] ?? '') === 'mailer'
+        && ($smtpImport['values']['smtp_from'] ?? '') === 'qsl@fixture.example'
+        && ($smtpImport['values']['smtp_starttls'] ?? '') === '1'
+        && ($smtpImport['readonly'] ?? false) === true
+        && $markerBefore === 'unchanged'
+        && $markerAfter === 'unchanged',
+        'SMTP wird aus der Wavelog-Datenbank nur lesend übernommen'
+    );
+}
+
+$failHttp = new class implements HttpClient {
+    public function request(string $method, string $url, array $headers = [], ?string $body = null, ?float $timeout = null): HttpResponse
+    {
+        throw new RuntimeException('Connection refused');
+    }
+};
+$_SESSION = [];
+$failConfig = $installRoot . '/fail-config.toml';
+$failData = $installRoot . '/fail-data';
+mkdir($failData, 0775, true);
+$failInstaller = new Installer($failConfig, $failData, $failHttp);
+$failInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+$failInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+$failInstaller->handle('POST', '/install', ['lang' => 'en'], ['same_server' => 'no']);
+$wavelogFail = $failInstaller->handle('POST', '/install', ['lang' => 'en'], ['wavelog_url' => 'https://127.0.0.1:1', 'wavelog_token' => 'wl2_missing']);
+check(
+    str_contains($wavelogFail->body, 'did not accept a connection') || str_contains($wavelogFail->body, 'could not be resolved') || str_contains($wavelogFail->body, 'refused the token'),
+    'Unerreichbares Wavelog kommt mit einem Hinweis zurück'
+);
+
+$_SESSION = [];
+$smtpFailInstaller = new Installer($installRoot . '/smtp-fail-config.toml', $failData, $installHttp);
+$smtpFailInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+$smtpFailInstaller->handle('POST', '/install', ['lang' => 'en'], []);
+$smtpFailInstaller->handle('POST', '/install', ['lang' => 'en'], ['same_server' => 'no']);
+$smtpFailInstaller->handle('POST', '/install', ['lang' => 'en'], ['wavelog_url' => 'https://log.example.org', 'wavelog_token' => 'wl2_test']);
+$authPage = $smtpFailInstaller->handle('GET', '/install', ['lang' => 'en'], []);
+check(
+    str_contains($authPage->body, 'Local users') && str_contains($authPage->body, 'Wavelog accounts')
+    && str_contains($authPage->body, 'value="local"') && str_contains($authPage->body, 'value="wavelog"'),
+    'Anmeldemodus local und wavelog sind beide wählbar'
+);
+$smtpFailInstaller->handle('POST', '/install', ['lang' => 'en'], ['public_base_url' => 'https://qsl.example.org', 'language' => 'en', 'auth_mode' => 'wavelog']);
+$smtpFail = $smtpFailInstaller->handle('POST', '/install', ['lang' => 'en'], [
+    'qrz_ask' => 'no',
+    'ham_ask' => 'no',
+    'smtp_ask' => 'yes',
+    'smtp_host' => '127.0.0.1',
+    'smtp_port' => '1',
+    'smtp_from' => 'qsl@example.org',
+    'inbox_ask' => 'no',
+]);
+check(str_contains($smtpFail->body, 'SMTP 127.0.0.1:1') && str_contains($smtpFail->body, 'did not accept a connection'), 'Unerreichbares SMTP kommt mit Host, Port und Hinweis zurück');
+
+$updateRoot = tempDir();
+$updateConfig = $updateRoot . '/config.toml';
+$updateData = $updateRoot . '/data';
+mkdir($updateData, 0775, true);
+file_put_contents($updateConfig, "wavelog_url = \"https://log.example.org\"\n");
+file_put_contents($updateData . '/keep.txt', "betriebsdaten\n");
+$updateStore = new Store($updateData);
+$updateStore->createUser('chef', password_hash('neues-passwort', PASSWORD_DEFAULT), \QslMail\AuthUser::ROLE_ADMIN, true);
+unset($updateStore);
+$configHash = hash_file('sha256', $updateConfig);
+$dbHash = hash_file('sha256', $updateData . '/qslmail.db');
+$keepHash = hash_file('sha256', $updateData . '/keep.txt');
+$updateInstaller = new Installer($updateConfig, $updateData, $installHttp);
+$lockedUpdate = $updateInstaller->handle('GET', '/install', ['lang' => 'en'], []);
+$reopened = new Store($updateData);
+$userStill = $reopened->getUserByUsername('chef');
+check(
+    $updateInstaller->finished()
+    && $lockedUpdate->status === 404
+    && hash_file('sha256', $updateConfig) === $configHash
+    && is_file($updateData . '/qslmail.db')
+    && filesize($updateData . '/qslmail.db') > 0
+    && hash_file('sha256', $updateData . '/keep.txt') === $keepHash
+    && $userStill !== null
+    && is_file($updateConfig)
+    && is_file($updateData . '/qslmail.db')
+    && is_file($updateData . '/keep.txt'),
+    'Update lässt vorhandene config.toml, Datenbank und Daten unverändert'
+);

@@ -63,7 +63,7 @@ final class WavelogImport
         $pass = self::dbString($text, 'password') ?? '';
         $name = self::dbString($text, 'database') ?? '';
         $prefix = self::dbString($text, 'dbprefix') ?? '';
-        if ($user === '' || $name === '' || preg_match('/^[A-Za-z0-9_]+$/', $prefix) !== 1) {
+        if ($user === '' || $name === '' || preg_match('/^[A-Za-z0-9_]*$/', $prefix) !== 1) {
             return ['values' => [], 'error' => 'smtp_db_incomplete'];
         }
         mysqli_report(MYSQLI_REPORT_OFF);

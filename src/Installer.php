@@ -124,6 +124,7 @@ final class Installer
                     }
                     if (($imported['values']['smtp_host'] ?? '') !== '') {
                         $draft['smtp_ask'] = 'yes';
+                        $draft['smtp_imported'] = '1';
                     }
                     if (($imported['values']['qrz_username'] ?? '') !== '') {
                         $draft['qrz_ask'] = 'yes';
@@ -480,6 +481,8 @@ final class Installer
             if (($draft['smtp_import_error'] ?? '') !== '') {
                 $code = (string) $draft['smtp_import_error'];
                 $html .= '<p class="help">' . $this->h($t($code)) . '</p>';
+            } elseif (($draft['smtp_imported'] ?? '') === '1') {
+                $html .= '<p class="help">' . $this->h($t('smtp_imported')) . '</p>';
             }
             $html .= $this->ask('qrz_ask', $t('qrz_ask'), $t('qrz_help'), (string) ($draft['qrz_ask'] ?? 'no'));
             $html .= $this->field('qrz_username', 'QRZ ' . $t('username'), (string) ($draft['qrz_username'] ?? ''), '');
