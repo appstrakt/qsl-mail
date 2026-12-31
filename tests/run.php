@@ -1451,7 +1451,7 @@ check(
     && str_contains($searchHome->body, 'class="auth-field-icon"')
     && str_contains($searchHome->body, 'aria-label="Rufzeichen"')
     && !preg_match('/class="filter-search">\s*Rufzeichen/', $searchHome->body)
-    && preg_match('/name="hide_electronic"[^>]*>.*?name="per_page".*?elektronisch bestätigt.*?name="callsign"/s', $searchHome->body) === 1
+    && preg_match('/name="hide_electronic"[^>]*>.*?elektronisch bestätigt.*?name="per_page".*?name="callsign"/s', $searchHome->body) === 1
     && str_contains($searchHome->body, '1 elektronisch bestätigt')
     && !str_contains($searchHome->body, '1 elektronisch bestätigt ausgeblendet')
     && str_contains($searchHome->body, 'DL1AAA')

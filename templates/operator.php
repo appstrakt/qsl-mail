@@ -144,17 +144,31 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
       <p class="muted">
         <?= $h(!empty($hide_paper_sent) ? $tr('overview.hide_sent_on') : $tr('overview.hide_sent_off')) ?>
       </p>
-      <form method="get" action="<?= $h($basePath) ?>/" class="filter-bar">
+      <form method="get" action="<?= $h($basePath) ?>/" class="filter-bar overview-filters">
         <input type="hidden" name="station_id" value="<?= $h($station['id']) ?>">
         <input type="hidden" name="filter_submitted" value="1">
-        <label class="inline-check filter-toggle">
-          <input type="checkbox" name="hide_paper_sent" value="1"<?= !empty($hide_paper_sent) ? ' checked' : '' ?> onchange="this.form.submit()">
-          <?= $h($tr('overview.hide_paper')) ?> <?= qsl_help_tip('hide_paper_sent') ?>
-        </label>
-        <label class="inline-check filter-toggle">
-          <input type="checkbox" name="hide_electronic" value="1"<?= !empty($hide_electronic) ? ' checked' : '' ?> onchange="this.form.submit()">
-          <?= $h($tr('overview.hide_electronic')) ?> <?= qsl_help_tip('hide_electronic') ?>
-        </label>
+        <div class="filter-group">
+          <label class="inline-check filter-toggle">
+            <input type="checkbox" name="hide_paper_sent" value="1"<?= !empty($hide_paper_sent) ? ' checked' : '' ?> onchange="this.form.submit()">
+            <?= $h($tr('overview.hide_paper')) ?> <?= qsl_help_tip('hide_paper_sent') ?>
+          </label>
+          <?php if (!empty($hide_paper_sent)): ?>
+            <span class="filter-badge">
+              <?= $h($tr('overview.hidden_paper', (int) ($hidden_paper_sent_count ?? 0))) ?>
+            </span>
+          <?php endif; ?>
+        </div>
+        <div class="filter-group">
+          <label class="inline-check filter-toggle">
+            <input type="checkbox" name="hide_electronic" value="1"<?= !empty($hide_electronic) ? ' checked' : '' ?> onchange="this.form.submit()">
+            <?= $h($tr('overview.hide_electronic')) ?> <?= qsl_help_tip('hide_electronic') ?>
+          </label>
+          <?php if (!empty($hide_electronic)): ?>
+            <span class="filter-badge">
+              <?= $h($tr('overview.hidden_electronic', (int) ($hidden_electronic_count ?? 0))) ?>
+            </span>
+          <?php endif; ?>
+        </div>
         <?php
           $currentPerPage = (int) ($per_page ?? 20);
           $pageSizes = is_array($allowed_page_sizes ?? null) ? $allowed_page_sizes : [10, 20, 50, 100];
@@ -168,16 +182,6 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
           </select>
         </label>
         <noscript><button type="submit" class="secondary"><?= $h($tr('overview.apply_filter')) ?></button></noscript>
-        <?php if (!empty($hide_paper_sent)): ?>
-          <span class="filter-badge">
-            <?= $h($tr('overview.hidden_paper', (int) ($hidden_paper_sent_count ?? 0))) ?>
-          </span>
-        <?php endif; ?>
-        <?php if (!empty($hide_electronic)): ?>
-          <span class="filter-badge">
-            <?= $h($tr('overview.hidden_electronic', (int) ($hidden_electronic_count ?? 0))) ?>
-          </span>
-        <?php endif; ?>
         <?php $currentCallsignSearch = (string) ($callsign_search ?? ''); ?>
         <label class="filter-search">
           <span class="auth-field">
@@ -187,6 +191,21 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
           <?= qsl_help_tip('callsign_search') ?>
         </label>
       </form>
+      <script>
+      (() => {
+        const bar = document.querySelector('.overview-filters');
+        const search = bar && bar.querySelector('.filter-search');
+        const first = bar && bar.querySelector('.filter-group');
+        if (!bar || !search || !first) {
+          return;
+        }
+        const sync = () => {
+          bar.classList.toggle('search-wrapped', search.offsetTop > first.offsetTop + 8);
+        };
+        sync();
+        window.addEventListener('resize', sync);
+      })();
+      </script>
       <?php if (!empty($rows)): ?>
       <form method="post" action="<?= $h($basePath) ?>/senden" id="qso-form" data-save-url="<?= $h($basePath) ?>/kartenfelder">
         <?= $csrfField ?? '' ?>
