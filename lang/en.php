@@ -952,6 +952,7 @@ return array (
     'popup.close' => 'Close',
     'popup.owner' => 'License holder',
     'popup.qso' => 'QSO data',
+    'popup.qsl' => 'QSL',
     'popup.status' => 'Status',
     'popup.email' => 'Email address',
     'popup.save_email' => 'Save address',

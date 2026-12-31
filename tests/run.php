@@ -8701,7 +8701,10 @@ check(
     && str_contains($popupHome->body, '<strong class="callsign">DL1POP</strong>')
     && str_contains($popupHome->body, 'id="callsign-popup"')
     && str_contains($popupHome->body, 'popup_status') === false
-    && str_contains($popupHome->body, 'Bestätigung und Upload stehen mit Datum'),
+    && str_contains($popupHome->body, 'Bestätigung und Upload stehen mit Datum')
+    && str_contains($popupHome->body, 'callsign-popup-section')
+    && str_contains($popupHome->body, 'callsign-popup-save')
+    && str_contains($popupHome->body, 'disabled'),
     'Übersicht macht das Rufzeichen klickbar und enthält das Popup'
 );
 $popupInfo = json_decode($popupApp->handle('GET', '/qso-info', ['qso_id' => '1201', 'station_id' => '1'])->body, true);
@@ -8711,6 +8714,9 @@ check(
     && ($popupInfo['email'] ?? '') === 'alt@example.org'
     && str_contains(json_encode($popupInfo['owner']), 'Anna Beispiel')
     && str_contains(json_encode($popupInfo['fields']), '57')
+    && str_contains(json_encode($popupInfo['fields']), 'RST empfangen')
+    && !str_contains(json_encode($popupInfo['fields']), 'QSL gesendet')
+    && str_contains(json_encode($popupInfo['fields_after_rst'] ?? []), 'QSL gesendet')
     && ($popupInfo['matches'] ?? 0) === 2,
     'Popup liefert QSO-Daten, Inhaber und die Trefferzahl'
 );
@@ -8837,6 +8843,19 @@ check(
     && str_contains($popupRecv->body, "document.documentElement.setAttribute('data-qsl-page'")
     && str_contains($popupReq->body, "document.documentElement.setAttribute('data-qsl-page'"),
     'Popup nutzt die Body-Farben des Themes, klickbare Rufzeichen sind blau und unterstrichen'
+);
+$popupJs = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/callsign-popup.js');
+check(
+    preg_match('/\.callsign-popup-dialog h3 \{[^}]*font-size: 1\.15rem;[^}]*font-weight: 700;/', $popupCss) === 1
+    && preg_match('/\.callsign-popup-sections \{[^}]*grid-template-columns: 1fr 1fr;/', $popupCss) === 1
+    && preg_match('/\.callsign-popup-section \{[^}]*border: 1px solid var\(--qsl-border-strong\);/', $popupCss) === 1
+    && preg_match('/@media \(max-width: 720px\) \{[^}]*\.callsign-popup-sections \{ grid-template-columns: 1fr; \}/', $popupCss) === 1
+    && str_contains($popupCss, '.callsign-popup-save:disabled')
+    && str_contains($popupHome->body, 'callsign-popup-qsl')
+    && str_contains($popupJs, 'savedEmail')
+    && str_contains($popupJs, 'saveBtn.disabled = emailInput.value.trim() === savedEmail.trim()')
+    && str_contains($popupJs, 'fields_after_rst'),
+    'Popup trennt Abschnitte, bleibt zweispaltig und speichert die Adresse erst nach einer Änderung'
 );
 
 require __DIR__ . '/installer_tests.php';

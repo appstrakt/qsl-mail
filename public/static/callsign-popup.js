@@ -8,6 +8,9 @@
   const title = root.querySelector('#callsign-popup-title .callsign');
   const ownerList = root.querySelector('.callsign-popup-owner');
   const qsoList = root.querySelector('.callsign-popup-qso');
+  const qslList = root.querySelector('.callsign-popup-qsl');
+  const qslSection = root.querySelector('.callsign-popup-qsl-section');
+  const saveBtn = root.querySelector('.callsign-popup-save');
   const confirmEl = root.querySelector('.callsign-popup-confirm');
   const uploadEl = root.querySelector('.callsign-popup-upload');
   const sendEl = root.querySelector('.callsign-popup-send');
@@ -29,6 +32,14 @@
   let current = null;
   let pendingStatus = '';
   let pendingEmail = '';
+  let savedEmail = '';
+
+  function syncSaveButton() {
+    if (!saveBtn || !emailInput) {
+      return;
+    }
+    saveBtn.disabled = emailInput.value.trim() === savedEmail.trim();
+  }
 
   const closedLock = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7V5.2a3.5 3.5 0 0 1 7 0V7H13v7H3V7h1.5zm1.6 0h3.8V5.2a1.9 1.9 0 0 0-3.8 0V7z"/></svg>';
   const openLock = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.5 7V5.2a3.5 3.5 0 0 0-6.7-1.4l1.5.6A1.9 1.9 0 0 1 9.9 5.2V7H13v7H3V7h8.5z"/></svg>';
@@ -133,6 +144,10 @@
     }
     fillList(ownerList, data.owner);
     fillList(qsoList, data.fields);
+    fillList(qslList, data.fields_after_rst);
+    if (qslSection) {
+      qslSection.hidden = !data.fields_after_rst || data.fields_after_rst.length === 0;
+    }
     const confirm = data.confirm || {};
     const upload = data.upload || {};
     const send = data.send || {};
@@ -181,7 +196,9 @@
       }
     }
     if (emailInput) {
-      emailInput.value = data.email || '';
+      savedEmail = data.email || '';
+      emailInput.value = savedEmail;
+      syncSaveButton();
     }
     setLockButton(lockBtn, !!data.locked);
     document.querySelectorAll('.email-lock[data-qso-id="' + data.qso_id + '"]').forEach((button) => {
@@ -275,9 +292,14 @@
     }).catch((err) => show(errorEl, err.message || root.dataset.failed));
   });
 
+  emailInput?.addEventListener('input', syncSaveButton);
   emailForm?.addEventListener('submit', (event) => {
     event.preventDefault();
     pendingEmail = emailInput ? emailInput.value : '';
+    if (!emailInput || emailInput.value.trim() === savedEmail.trim()) {
+      syncSaveButton();
+      return;
+    }
     post('/qso-info/email', { email: pendingEmail }).then(({ res, data }) => {
       if (data.ask_all) {
         if (allBox && allText) {

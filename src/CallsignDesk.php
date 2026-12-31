@@ -215,6 +215,7 @@ trait CallsignDesk
         $contact = $this->resolveContactNames($qso, false, null, false);
         [$email, $source, $pending, $locked] = $this->partnerEmail($qso);
         $callsign = Store::callsignKey((string) ($qso['call'] ?? ''));
+        $qsoRows = $this->qsoRows($qso);
         $status = $send !== null
             ? (string) ($send['status'] ?? (!empty($send['confirmed_at']) ? Store::STATUS_CONFIRMED : Store::STATUS_SENT))
             : '';
@@ -229,7 +230,8 @@ trait CallsignDesk
             'request_id' => $requestId,
             'callsign' => $callsign,
             'owner' => $this->ownerRows($qso, $contact, $email, $source),
-            'fields' => $this->qsoRows($qso),
+            'fields' => $qsoRows['core'],
+            'fields_after_rst' => $qsoRows['after'],
             'email' => $email,
             'email_source' => $source,
             'email_pending' => $pending,
@@ -372,23 +374,27 @@ trait CallsignDesk
         return $rows;
     }
 
-    /** @param array<string, mixed> $qso @return list<array{label:string,value:string}> */
+    /**
+     * @param array<string, mixed> $qso
+     * @return array{core:list<array{label:string,value:string}>,after:list<array{label:string,value:string}>}
+     */
     private function qsoRows(array $qso): array
     {
-        $rows = [];
-        $this->pushRow($rows, I18n::t('popup.qso_id'), (string) (int) ($qso['id'] ?? 0));
-        $this->pushRow($rows, I18n::t('popup.qso_call'), Store::callsignKey((string) ($qso['call'] ?? '')));
+        $core = [];
+        $after = [];
+        $this->pushRow($core, I18n::t('popup.qso_id'), (string) (int) ($qso['id'] ?? 0));
+        $this->pushRow($core, I18n::t('popup.qso_call'), Store::callsignKey((string) ($qso['call'] ?? '')));
         [$date, $time] = Mapping::parseQsoDatetime($qso['qso_date'] ?? '');
-        $this->pushRow($rows, I18n::t('popup.qso_date'), $date);
-        $this->pushRow($rows, I18n::t('popup.qso_time'), $time !== '' ? $time . ' UTC' : '');
-        $this->pushRow($rows, I18n::t('popup.qso_band'), Mapping::text($qso['band'] ?? ''));
-        $this->pushRow($rows, I18n::t('popup.qso_freq'), Mapping::formatBandMhz($qso['freq'] ?? '', $qso['band'] ?? ''));
+        $this->pushRow($core, I18n::t('popup.qso_date'), $date);
+        $this->pushRow($core, I18n::t('popup.qso_time'), $time !== '' ? $time . ' UTC' : '');
+        $this->pushRow($core, I18n::t('popup.qso_band'), Mapping::text($qso['band'] ?? ''));
+        $this->pushRow($core, I18n::t('popup.qso_freq'), Mapping::formatBandMhz($qso['freq'] ?? '', $qso['band'] ?? ''));
         $mode = Mapping::text($qso['submode'] ?? '') ?: Mapping::text($qso['mode'] ?? '');
-        $this->pushRow($rows, I18n::t('popup.qso_mode'), strtoupper($mode));
-        $this->pushRow($rows, I18n::t('popup.qso_rst_sent'), Mapping::text($qso['rst_sent'] ?? ''));
-        $this->pushRow($rows, I18n::t('popup.qso_rst_rcvd'), Mapping::text($qso['rst_rcvd'] ?? ''));
-        $this->pushRow($rows, I18n::t('popup.qso_sent'), Mapping::text($qso['qsl_sent'] ?? ''));
-        $this->pushRow($rows, I18n::t('popup.qso_rcvd'), Mapping::text($qso['qsl_rcvd'] ?? ''));
+        $this->pushRow($core, I18n::t('popup.qso_mode'), strtoupper($mode));
+        $this->pushRow($core, I18n::t('popup.qso_rst_sent'), Mapping::text($qso['rst_sent'] ?? ''));
+        $this->pushRow($core, I18n::t('popup.qso_rst_rcvd'), Mapping::text($qso['rst_rcvd'] ?? ''));
+        $this->pushRow($after, I18n::t('popup.qso_sent'), Mapping::text($qso['qsl_sent'] ?? ''));
+        $this->pushRow($after, I18n::t('popup.qso_rcvd'), Mapping::text($qso['qsl_rcvd'] ?? ''));
         $seen = array_fill_keys(array_merge(self::OWNER_QSO_KEYS, self::QSO_SKIP_KEYS, [
             'qso_date', 'band', 'freq', 'mode', 'submode', 'rst_sent', 'rst_rcvd', 'qsl_sent', 'qsl_rcvd',
         ]), true);
@@ -400,9 +406,9 @@ trait CallsignDesk
             if ($text === '') {
                 continue;
             }
-            $this->pushRow($rows, $key, $text);
+            $this->pushRow($after, $key, $text);
         }
-        return $rows;
+        return ['core' => $core, 'after' => $after];
     }
 
     /** @param list<array{label:string,value:string}> $rows */

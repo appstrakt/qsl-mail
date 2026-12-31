@@ -1963,7 +1963,7 @@ th .help-tip, label .help-tip, legend .help-tip { font-weight: 400; }
 .callsign-popup-dialog {
   position: relative;
   z-index: 1;
-  width: min(42rem, calc(100vw - 1.5rem));
+  width: min(58rem, calc(100vw - 1.5rem));
   max-height: calc(100vh - 2rem);
   overflow: auto;
   margin: 1rem auto;
@@ -1986,7 +1986,27 @@ th .help-tip, label .help-tip, legend .help-tip { font-weight: 400; }
   color: var(--bs-body-color, #ffffff);
 }
 .callsign-popup-head h2 { margin: 0; color: var(--bs-body-color, #ffffff); }
-.callsign-popup-dialog h3 { margin: 1rem 0 0.4rem; font-size: 1rem; color: var(--bs-body-color, #ffffff); }
+.callsign-popup-sections {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+.callsign-popup-section {
+  min-width: 0;
+  padding: 0.7rem 0.8rem 0.8rem;
+  border: 1px solid var(--qsl-border-strong);
+  border-radius: 0.4rem;
+  background: var(--bs-body-bg, #222222);
+  color: var(--bs-body-color, #ffffff);
+}
+.callsign-popup-section-wide { grid-column: 1 / -1; }
+.callsign-popup-dialog h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--bs-body-color, #ffffff);
+}
 .callsign-popup-dialog dl {
   display: grid;
   grid-template-columns: minmax(7rem, 11rem) 1fr;
@@ -2002,6 +2022,15 @@ th .help-tip, label .help-tip, legend .help-tip { font-weight: 400; }
 }
 .callsign-popup-dialog dd { margin: 0; overflow-wrap: anywhere; color: var(--bs-body-color, #ffffff); }
 .callsign-popup-email-form { display: flex; flex-direction: column; gap: 0.6rem; align-items: flex-start; }
+.callsign-popup-save:disabled,
+.callsign-popup-save:disabled:hover {
+  background-color: #495057;
+  border-color: #495057;
+  color: #f8f9fa;
+  opacity: 1;
+  filter: none;
+  cursor: not-allowed;
+}
 .callsign-popup-confirm-box,
 .callsign-popup-all-box,
 .callsign-popup-lock-box {
@@ -2009,6 +2038,10 @@ th .help-tip, label .help-tip, legend .help-tip { font-weight: 400; }
   padding: 0.7rem 0.8rem;
   border: 1px solid var(--qsl-border);
   border-radius: 0.35rem;
+}
+@media (max-width: 720px) {
+  .callsign-popup-sections { grid-template-columns: 1fr; }
+  .callsign-popup-section-wide { grid-column: auto; }
 }
 @media (max-width: 600px) {
   .callsign-popup-dialog { margin: 0.5rem auto; width: calc(100vw - 1rem); }
