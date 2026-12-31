@@ -689,12 +689,15 @@ final class Store
         if ($cleanName === '') {
             throw new \InvalidArgumentException(I18n::t('store.template_name'));
         }
-        $cleanSubject = trim((string) preg_replace('/[\r\n]+/', ' ', $subject));
+        $cleanSubject = MailTemplates::canonicalizePlaceholders(trim((string) preg_replace('/[\r\n]+/', ' ', $subject)));
         if ($cleanSubject === '') {
             throw new \InvalidArgumentException(I18n::t('store.template_subject'));
         }
-        $cleanBody = MailTemplates::normalizeLineEndings($body);
-        if (trim($cleanBody) === '') {
+        $cleanBody = MailTemplates::canonicalizePlaceholders(MailTemplates::normalizeLineEndings($body));
+        if (MailHtml::looksLikeHtml($cleanBody)) {
+            $cleanBody = MailHtml::sanitize($cleanBody);
+        }
+        if (MailHtml::isEmpty($cleanBody)) {
             throw new \InvalidArgumentException(I18n::t('store.template_body'));
         }
 
@@ -766,13 +769,97 @@ final class Store
             'INSERT INTO mail_templates (account_id, name, subject, body, is_default, updated_at)
              VALUES (?, ?, ?, ?, 1, ?)'
         );
+        $defaults = MailTemplates::defaultTemplate();
         $stmt->execute([
             $this->accountId,
-            MailTemplates::DEFAULT_NAME,
-            MailTemplates::DEFAULT_SUBJECT,
-            MailTemplates::DEFAULT_BODY,
+            $defaults['name'],
+            $defaults['subject'],
+            $defaults['body'],
             gmdate('c'),
         ]);
+    }
+
+    /** @return array{name:string,subject:string,body:string} */
+    public function thanksMail(): array
+    {
+        $shipped = MailTemplates::shippedTexts()['thanks'];
+        $name = trim((string) ($this->getSetting('thanks_mail_name', $shipped['name']) ?? $shipped['name']));
+        $subject = trim((string) ($this->getSetting('thanks_mail_subject', $shipped['subject']) ?? $shipped['subject']));
+        $body = (string) ($this->getSetting('thanks_mail_body', $shipped['body']) ?? $shipped['body']);
+        return [
+            'name' => $name !== '' ? $name : $shipped['name'],
+            'subject' => $subject !== '' ? $subject : $shipped['subject'],
+            'body' => $body !== '' ? $body : $shipped['body'],
+        ];
+    }
+
+    /** @return array{name:string,subject:string,body:string} */
+    public function saveThanksMail(string $name, string $subject, string $body): array
+    {
+        $cleanName = Mapping::text($name);
+        if ($cleanName === '') {
+            throw new \InvalidArgumentException(I18n::t('store.template_name'));
+        }
+        $cleanSubject = MailTemplates::canonicalizePlaceholders(trim((string) preg_replace('/[\r\n]+/', ' ', $subject)));
+        if ($cleanSubject === '') {
+            throw new \InvalidArgumentException(I18n::t('store.template_subject'));
+        }
+        $cleanBody = MailTemplates::canonicalizePlaceholders(MailTemplates::normalizeLineEndings($body));
+        if (MailHtml::looksLikeHtml($cleanBody)) {
+            $cleanBody = MailHtml::sanitize($cleanBody);
+        }
+        if (MailHtml::isEmpty($cleanBody)) {
+            throw new \InvalidArgumentException(I18n::t('store.template_body'));
+        }
+        $this->setSetting('thanks_mail_name', $cleanName);
+        $this->setSetting('thanks_mail_subject', $cleanSubject);
+        $this->setSetting('thanks_mail_body', $cleanBody);
+        return $this->thanksMail();
+    }
+
+    /**
+     * @return array{version:int,default:array{name:string,subject:string,body:string},thanks:array{name:string,subject:string,body:string}}
+     */
+    public function exportStandardMailTexts(): array
+    {
+        $default = $this->defaultMailTemplate();
+        return [
+            'version' => 1,
+            'default' => [
+                'name' => $default['name'],
+                'subject' => MailTemplates::canonicalizePlaceholders($default['subject']),
+                'body' => MailTemplates::canonicalizePlaceholders($default['body']),
+            ],
+            'thanks' => $this->thanksMail(),
+        ];
+    }
+
+    /** @param array<string, mixed> $payload */
+    public function importStandardMailTexts(array $payload): void
+    {
+        $default = is_array($payload['default'] ?? null) ? $payload['default'] : null;
+        $thanks = is_array($payload['thanks'] ?? null) ? $payload['thanks'] : null;
+        if ($default === null && $thanks === null) {
+            throw new \InvalidArgumentException(I18n::t('store.mail_texts_invalid'));
+        }
+        if ($default !== null) {
+            $current = $this->defaultMailTemplate();
+            $this->saveMailTemplate(
+                $current['id'],
+                (string) ($default['name'] ?? $current['name']),
+                (string) ($default['subject'] ?? $current['subject']),
+                (string) ($default['body'] ?? $current['body']),
+                true,
+            );
+        }
+        if ($thanks !== null) {
+            $currentThanks = $this->thanksMail();
+            $this->saveThanksMail(
+                (string) ($thanks['name'] ?? $currentThanks['name']),
+                (string) ($thanks['subject'] ?? $currentThanks['subject']),
+                (string) ($thanks['body'] ?? $currentThanks['body']),
+            );
+        }
     }
 
     /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,updated_at:string} */

@@ -166,6 +166,7 @@ final class Application
             || $path === '/app-logo'
             || $path === '/favicon.ico'
             || $path === '/static/app.css'
+            || $path === '/static/mail-editor.js'
             || preg_match('#^/static/flags/[a-z0-9-]{2,8}\.svg$#', $path) === 1
             || preg_match('#^/static/fonts/JetBrainsMono-(?:Regular|Bold)\.ttf$#', $path) === 1;
     }
@@ -254,8 +255,17 @@ final class Application
             if ($method === 'GET' && $path === '/vorlagen') {
                 return $this->mailTemplatesPage($query);
             }
+            if ($method === 'GET' && $path === '/vorlagen/export') {
+                return $this->exportMailTexts();
+            }
             if ($method === 'POST' && $path === '/vorlagen/speichern') {
                 return $this->saveMailTemplate($post);
+            }
+            if ($method === 'POST' && $path === '/vorlagen/dank') {
+                return $this->saveThanksMail($post);
+            }
+            if ($method === 'POST' && $path === '/vorlagen/import') {
+                return $this->importMailTexts($post, $files);
             }
             if ($method === 'POST' && $path === '/vorlagen/loeschen') {
                 return $this->deleteMailTemplate($post);
@@ -329,6 +339,10 @@ final class Application
             }
             if ($method === 'GET' && $path === '/static/kartendesigner.js') {
                 $js = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/kartendesigner.js');
+                return Response::bytes($js, 'text/javascript; charset=UTF-8');
+            }
+            if ($method === 'GET' && $path === '/static/mail-editor.js') {
+                $js = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/mail-editor.js');
                 return Response::bytes($js, 'text/javascript; charset=UTF-8');
             }
             if ($method === 'GET' && preg_match('#^/static/fonts/((?:DejaVu(?:Sans|Serif|SansMono)(?:-Bold)?|JetBrainsMono-(?:Regular|Bold))\.ttf)$#', $path, $match)) {
@@ -1606,7 +1620,7 @@ final class Application
                 if ($thanks) {
                     $fields['pse_qsl'] = false;
                     $fields['tnx_qsl'] = true;
-                    $template = MailTemplates::thanksTemplate($template);
+                    $template = MailTemplates::thanksTemplate($template, $this->store->thanksMail());
                 }
                 $png = Cards::renderBytes($designBytes, $fields, $layout, $qso);
                 $record = $this->store->createSend(
@@ -4204,11 +4218,12 @@ final class Application
         $requestedId = (int) ($query['id'] ?? 0);
 
         if ($isNew) {
+            $defaults = MailTemplates::defaultTemplate();
             $editing = [
                 'id' => 0,
                 'name' => '',
-                'subject' => MailTemplates::DEFAULT_SUBJECT,
-                'body' => MailTemplates::DEFAULT_BODY,
+                'subject' => $defaults['subject'],
+                'body' => $defaults['body'],
                 'is_default' => false,
                 'updated_at' => '',
             ];
@@ -4221,10 +4236,25 @@ final class Application
         $sampleConfirmUrl = $this->confirmUrl('vorschau');
         $sampleVariables = MailTemplates::variablesFromFields($sampleFields, $sampleConfirmUrl);
         $stationCall = $sampleVariables['{{station}}'] !== '' ? $sampleVariables['{{station}}'] : 'DO4XY';
-        $sampleAttachment = Store::cardFileName($stationCall, (string) $sampleVariables['{{rufzeichen}}'], null, '3f9a1c0b7d2e4a61');
+        $sampleAttachment = Store::cardFileName($stationCall, (string) $sampleVariables['{{callsign}}'], null, '3f9a1c0b7d2e4a61');
         $previewCardUrl = $this->localUrl('/design/' . max(0, $effectiveStationId));
+        $previewLogoUrl = $this->localUrl('/app-logo');
         $replyHint = $this->inboxActive() ? MailTemplates::REPLY_HINT : '';
-        $renderedPreview = MailTemplates::render($editing, $sampleVariables, $sampleAttachment, $previewCardUrl, $replyHint);
+        $editing['subject'] = MailTemplates::canonicalizePlaceholders((string) ($editing['subject'] ?? ''));
+        $editing['body'] = MailHtml::toEditorHtml((string) ($editing['body'] ?? ''));
+        $thanks = $this->store->thanksMail();
+        $thanks['subject'] = MailTemplates::canonicalizePlaceholders($thanks['subject']);
+        $thanksEditor = $thanks;
+        $thanksEditor['body'] = MailHtml::toEditorHtml($thanks['body']);
+        $renderedPreview = MailTemplates::render($editing, $sampleVariables, $sampleAttachment, $previewCardUrl, $replyHint, $previewLogoUrl);
+        $thanksPreview = MailTemplates::render(
+            MailTemplates::thanksTemplate(['body' => $editing['body']], $thanks),
+            $sampleVariables,
+            $sampleAttachment,
+            $previewCardUrl,
+            '',
+            $previewLogoUrl,
+        );
 
         return Response::html($this->render('mail_templates', [
             'templates' => $templates,
@@ -4237,8 +4267,10 @@ final class Application
             'sample_attachment' => $sampleAttachment,
             'reply_hint' => $replyHint,
             'preview_card_url' => $previewCardUrl,
+            'preview_logo_url' => $previewLogoUrl,
             'preview' => $renderedPreview,
-            'thanks_preview' => MailTemplates::render(MailTemplates::thanksTemplate(), $sampleVariables, $sampleAttachment),
+            'thanks' => $thanksEditor,
+            'thanks_preview' => $thanksPreview,
             'notice' => isset($query['notice']) ? (string) $query['notice'] : null,
             'error' => isset($query['error']) ? (string) $query['error'] : null,
         ]));
@@ -4303,6 +4335,68 @@ final class Application
             }
             $params['error'] = I18n::t('msg.template_last');
         }
+        return Response::redirect($this->localUrl('/vorlagen?' . http_build_query($params)));
+    }
+
+    private function saveThanksMail(array $post): Response
+    {
+        $stationId = (int) ($post['station_id'] ?? 0);
+        try {
+            $this->store->saveThanksMail(
+                (string) ($post['thanks_name'] ?? ''),
+                (string) ($post['thanks_subject'] ?? ''),
+                (string) ($post['thanks_body'] ?? ''),
+            );
+        } catch (\InvalidArgumentException $exc) {
+            $params = ['error' => $exc->getMessage()];
+            if ($stationId > 0) {
+                $params['station_id'] = $stationId;
+            }
+            return Response::redirect($this->localUrl('/vorlagen?' . http_build_query($params)));
+        }
+        $params = ['notice' => I18n::t('msg.thanks_saved')];
+        if ($stationId > 0) {
+            $params['station_id'] = $stationId;
+        }
+        return Response::redirect($this->localUrl('/vorlagen?' . http_build_query($params)));
+    }
+
+    private function exportMailTexts(): Response
+    {
+        $payload = $this->store->exportStandardMailTexts();
+        $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+        return new Response(200, (string) $json . "\n", [
+            'Content-Type' => 'application/json; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="mailtexte.json"',
+        ]);
+    }
+
+    /** @param array<string, mixed> $files */
+    private function importMailTexts(array $post, array $files): Response
+    {
+        $stationId = (int) ($post['station_id'] ?? 0);
+        $upload = is_array($files['mailtexte'] ?? null) ? $files['mailtexte'] : [];
+        $tmp = (string) ($upload['tmp_name'] ?? '');
+        $params = [];
+        if ($stationId > 0) {
+            $params['station_id'] = $stationId;
+        }
+        if ($tmp === '' || !is_file($tmp)) {
+            $params['error'] = I18n::t('msg.mail_texts_missing');
+            return Response::redirect($this->localUrl('/vorlagen?' . http_build_query($params)));
+        }
+        $raw = json_decode((string) file_get_contents($tmp), true);
+        if (!is_array($raw)) {
+            $params['error'] = I18n::t('store.mail_texts_invalid');
+            return Response::redirect($this->localUrl('/vorlagen?' . http_build_query($params)));
+        }
+        try {
+            $this->store->importStandardMailTexts($raw);
+        } catch (\InvalidArgumentException $exc) {
+            $params['error'] = $exc->getMessage();
+            return Response::redirect($this->localUrl('/vorlagen?' . http_build_query($params)));
+        }
+        $params['notice'] = I18n::t('msg.mail_texts_imported');
         return Response::redirect($this->localUrl('/vorlagen?' . http_build_query($params)));
     }
 

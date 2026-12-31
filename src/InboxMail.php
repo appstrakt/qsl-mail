@@ -117,6 +117,7 @@ final class InboxMail
                 continue;
             }
             if (strcasecmp($part['cid'], MailTemplates::INLINE_CARD_CID) === 0
+                || strcasecmp($part['cid'], MailTemplates::INLINE_LOGO_CID) === 0
                 || ($ownName !== '' && strcasecmp($part['name'], $ownName) === 0)
                 || ($ownCard !== '' && $data === $ownCard)) {
                 continue;

@@ -62,7 +62,7 @@ Administratoren brauchen die QSO-Übertragung nicht zwingend. Fehlt der Token, n
 
 Im Modus `wavelog` ist der persönliche Token für die Anmeldung nicht nötig. Man trägt ihn nach der Anmeldung unter **Konto** ein.
 
-Unter **Konto** lässt sich außerdem für jede Stations-ID ein eigenes QTH eintragen. Vorrang hat das QTH aus dem Wavelog-Stationsprofil. Das eigene QTH gilt nur für diese Station und nur, wenn in Wavelog keines steht oder **QTH aus Wavelog ersetzen** angehakt ist. Es erscheint auf der Standardkarte der Station, in der Fußzeile von Karten ohne eigenes Layout, im Designerfeld „Eigenes QTH“ und im Platzhalter `{{station_ort}}`. Freie Texte im Designer und bereits verschickte Karten bleiben unverändert. Erlaubt sind bis zu 80 Zeichen, ein leeres Feld stellt das QTH aus Wavelog wieder her.
+Unter **Konto** lässt sich außerdem für jede Stations-ID ein eigenes QTH eintragen. Vorrang hat das QTH aus dem Wavelog-Stationsprofil. Das eigene QTH gilt nur für diese Station und nur, wenn in Wavelog keines steht oder **QTH aus Wavelog ersetzen** angehakt ist. Es erscheint auf der Standardkarte der Station, in der Fußzeile von Karten ohne eigenes Layout, im Designerfeld „Eigenes QTH“ und im Platzhalter `{{station_city}}`. Freie Texte im Designer und bereits verschickte Karten bleiben unverändert. Erlaubt sind bis zu 80 Zeichen, ein leeres Feld stellt das QTH aus Wavelog wieder her.
 
 Unter Konto steht der erklärende Text links, Eingaben und Buttons rechts. Auf schmalen Bildschirmen stehen die Spalten untereinander. Längere Erklärungen stehen an den Fragezeichen. Unter Konto lädt Karten exportieren die verschickten Karten, die eingegangenen Antworten und die Bilder aus offenen QSL-Anfragen als ZIP-Datei herunter. Konto löschen bleibt gesperrt, bis das Häkchen gesetzt ist. Danach fragt die Seite, ob die Karten exportiert wurden und ob wirklich gelöscht werden soll. Gemeinsame Standardkarten und die Daten in Wavelog bleiben erhalten. Der letzte lokale Administrator kann sein Konto nicht löschen.
 
@@ -130,11 +130,13 @@ Moon.png, Space.png und Vintage-Shack.png bringen ein Vorgabelayout in `assets/k
 
 ## E-Mail-Vorlagen
 
-Unter **E-Mail-Vorlagen** legt man Name, Betreff und Text fest. Platzhalter wie `{{rufzeichen}}` oder `{{bestaetigungslink}}` werden beim Versand ersetzt. Die Karte hängt immer als PNG an. `{{qsl_karte}}` bettet sie zusätzlich in die Nachricht ein.
+Unter **E-Mail-Vorlagen** legt man Name, Betreff und Text fest. Der Text lässt sich im Editor formatieren. Platzhalter wie `{{callsign}}` oder `{{confirm_link}}` werden beim Versand ersetzt. Alte deutsche Platzhalter in gespeicherten Vorlagen bleiben beim Versand gültig. Die angezeigten Variablennamen folgen der Seitensprache. Die Variable `anrede` entfällt. Die Karte hängt immer als PNG an. `{{qsl_card}}` bettet sie zusätzlich in die Nachricht ein. `{{logo}}` setzt das QSL-Mail-Logo; das Bild geht als eingebettete Datei mit, damit Mailprogramme es anzeigen.
 
 Eine Vorlage kann als Standard für neue Versandläufe gelten. Die letzte Vorlage lässt sich nicht löschen. Welche Vorlage ein Lauf nutzt, wählt man auf der Übersicht.
 
-Nach einem Versand bleibt die dabei genutzte Vorlage ausgewählt. Für QSL-Anfragen mit hochgeladenem Bild gilt anstelle der Vorlagen ein fester deutsch-englischer Dankestext. Die Vorlagenseite zeigt ihn an.
+Nach einem Versand bleibt die dabei genutzte Vorlage ausgewählt. Für QSL-Anfragen mit hochgeladenem Bild gilt anstelle der Vorlagen der Dankestext auf derselben Seite. Er lässt sich bearbeiten.
+
+**Standardtexte exportieren** lädt `mailtexte.json` mit der Standardvorlage und dem Dankestext herunter. **Standardtexte importieren** liest dieselbe Datei ein. Von einer laufenden Installation schreibt `php bin/mailtexte.php export <verzeichnis>` diese Texte. Auf einer Zielinstallation, die schon einmal gestartet wurde, liest `php bin/mailtexte.php import <verzeichnis>` sie ein. Die mitgelieferte Vorgabe liegt in `assets/mailtexte.json`. Weitere Vorlagen, Konten und Token bleiben unberührt.
 
 ## Protokoll
 
@@ -146,7 +148,7 @@ Unter /request können andere Funkamateure ohne Anmeldung eine QSL-Karte anforde
 
 Verglichen werden die Rufzeichen, die Zeit innerhalb der Toleranz, das Band und die Gruppe der Betriebsart (Sprechfunk, CW, digital). Der RST-Wert wird nicht verglichen, weil Richtung und Schreibweise oft abweichen.
 
-Bei automatischem Versand geht die Voreinstellung der Station sofort hinaus, und eine hochgeladene Gegenkarte wird dem QSO zugeordnet. Ohne Voreinstellung gilt das zuletzt genutzte Design, sonst die Stationskarte. Je QSO ist eine Anfrage möglich. Wurde für das QSO schon eine Karte verschickt, wartet die Anfrage auf Freigabe. Wurde mit der Anfrage eine Karte oder ein Foto hochgeladen, trägt die gesendete Karte TNX QSL. Die E-Mail nutzt dann einen festen Dankestext ohne Bitte um Bestätigung oder Antwort. Auch nach einem fehlgeschlagenen Versand wartet sie auf Freigabe. Die E-Mail-Adresse wird nicht überprüft.
+Bei automatischem Versand geht die Voreinstellung der Station sofort hinaus, und eine hochgeladene Gegenkarte wird dem QSO zugeordnet. Ohne Voreinstellung gilt das zuletzt genutzte Design, sonst die Stationskarte. Je QSO ist eine Anfrage möglich. Wurde für das QSO schon eine Karte verschickt, wartet die Anfrage auf Freigabe. Wurde mit der Anfrage eine Karte oder ein Foto hochgeladen, trägt die gesendete Karte TNX QSL. Die E-Mail nutzt dann den Dankestext ohne Bitte um Bestätigung oder Antwort. Auch nach einem fehlgeschlagenen Versand wartet sie auf Freigabe. Die E-Mail-Adresse wird nicht überprüft.
 
 Jedes Konto kann den automatischen Versand unter QSL-Anfragen abschalten. Offene Anfragen werden auf der Übersicht gemeldet und unter QSL-Anfragen freigegeben oder abgelehnt. Administratoren schalten auf derselben Seite die Funktion für alle ein oder aus und stellen die Zeittoleranz ein. Die Funktion ist anfangs eingeschaltet. Die Toleranz reicht von 0 bis 120 Minuten, Vorgabe sind 15. Beim Ablehnen wird das hochgeladene Bild gelöscht.
 

@@ -1568,9 +1568,9 @@ check($nameSend->status === 303 && count($nameSent) === 2, 'Versand mit Vor- und
 check(
     ($nameSent[0]['first_name'] ?? '') === 'Thomas'
     && ($nameSent[0]['last_name'] ?? '') === 'Sachs'
-    && str_contains((string) ($nameSent[0]['text'] ?? ''), 'Hallo Thomas (DL1SEP),')
-    && str_contains((string) ($nameSent[0]['text'] ?? ''), 'Hello Thomas (DL1SEP),'),
-    'E-Mail übernimmt Vor- und Nachname und begrüßt mit Vornamen'
+    && str_contains((string) ($nameSent[0]['text'] ?? ''), 'Hallo DL1SEP,')
+    && str_contains((string) ($nameSent[0]['text'] ?? ''), 'Hello DL1SEP,'),
+    'E-Mail übernimmt Vor- und Nachname und begrüßt mit dem Rufzeichen'
 );
 check(
     ($nameSent[1]['first_name'] ?? '') === ''
@@ -1691,10 +1691,15 @@ $editorPage = $tplApp->handle('GET', '/vorlagen', ['station_id' => '1']);
 check(
     $editorPage->status === 200
     && str_contains($editorPage->body, 'E-Mail-Vorlagen')
-    && str_contains($editorPage->body, '{{vorname}}')
-    && str_contains($editorPage->body, '{{qsl_karte}}')
-    && str_contains($editorPage->body, '{{kommentar}}'),
-    'Vorlagen-Editor-Seite zeigt Variablen und Live-Vorschau'
+    && str_contains($editorPage->body, '{{first_name}}')
+    && str_contains($editorPage->body, '{{qsl_card}}')
+    && str_contains($editorPage->body, '{{comment}}')
+    && str_contains($editorPage->body, '{{logo}}')
+    && str_contains($editorPage->body, 'contenteditable="true"')
+    && str_contains($editorPage->body, '/vorlagen/export')
+    && !str_contains($editorPage->body, 'data-token="{{anrede}}"')
+    && !str_contains($editorPage->body, 'data-token="{{rufzeichen}}"'),
+    'Vorlagen-Editor-Seite zeigt englische Variablen, HTML-Editor, Logo und Export'
 );
 
 $createTplResp = $tplApp->handle('POST', '/vorlagen/speichern', [], [
@@ -3490,7 +3495,7 @@ $authApp->auth = new Auth($authApp->store, Auth::MODE_LOCAL, static function () 
 $sentBefore = count($authEnv->sent);
 
 $protectedGets = [
-    '/', '/index.php', '/erhaltene-karten', '/vorlagen', '/kartendesign', '/kartendesigner', '/protokoll', '/handbuch', '/design/1', '/kartendesign/bild',
+    '/', '/index.php', '/erhaltene-karten', '/vorlagen', '/vorlagen/export', '/kartendesign', '/kartendesigner', '/protokoll', '/handbuch', '/design/1', '/kartendesign/bild',
     '/vorschau/42', '/vorschau/42/karte', '/bestaetigen/vorschau', '/bestaetigen/vorschau/karte',
     '/benutzer', '/konto', '/gibt-es-nicht',
 ];
@@ -3513,7 +3518,7 @@ $protectedPosts = [
     '/senden', '/kartenfelder', '/kartendesign/hochladen', '/kartendesign/umbenennen', '/kartendesign/entfernen',
     '/kartendesign/kopie-loeschen', '/kartendesign/vorgabe',
     '/kartendesigner/speichern', '/kartendesigner/zuruecksetzen', '/kartendesigner/logo',
-    '/vorlagen/speichern', '/vorlagen/loeschen', '/erhaltene-karten/aktion',
+    '/vorlagen/speichern', '/vorlagen/loeschen', '/vorlagen/dank', '/vorlagen/import', '/erhaltene-karten/aktion',
     '/erhaltene-karten/status', '/bestaetigen/vorschau', '/abmelden', '/benutzer/anlegen', '/konto/passwort', '/konto/qth',
     '/anfragen/automatik', '/anfragen/system', '/anfragen/senden', '/anfragen/ablehnen',
 ];
@@ -3670,7 +3675,7 @@ check(
 $formPages = [
     '/' => ['/senden'],
     '/erhaltene-karten' => ['/erhaltene-karten/aktion'],
-    '/vorlagen' => ['/vorlagen/speichern'],
+    '/vorlagen' => ['/vorlagen/speichern', '/vorlagen/dank', '/vorlagen/import'],
     '/kartendesign' => ['/kartendesign/hochladen', '/kartendesign/umbenennen', '/kartendesign/entfernen', '/kartendesign/vorgabe'],
     '/bestaetigen/vorschau' => ['/bestaetigen/vorschau'],
     '/benutzer' => ['/benutzer/anlegen'],
@@ -7730,9 +7735,10 @@ foreach (array_slice($txEnv->sent, 2) as $txMail) {
 check(isset($txByDay['thanks'], $txByDay['usual']) && str_contains($txByDay['thanks']['text'], '2026-06-03') && $txMarks($txByDay['thanks']['attachment']) === [false, true]
     && str_contains($txByDay['usual']['text'], 'EIGENE VORLAGE') && str_contains($txByDay['usual']['text'], \QslMail\MailTemplates::REPLY_HINT) && $txMarks($txByDay['usual']['attachment']) === [true, false],
     'Freigabe mit Upload nutzt TNX QSL und Dankestext, ohne Upload bleibt die übliche Vorlage');
-check(str_contains(\QslMail\MailTemplates::thanksTemplate(['body' => '{{qsl_karte}}'])['body'], '{{qsl_karte}}')
+check(str_contains(\QslMail\MailTemplates::thanksTemplate(['body' => '{{qsl_karte}}'])['body'], '{{qsl_card}}')
     && str_contains($txApp->handle('GET', '/vorlagen')->body, 'QSL-Anfragen mit hochgeladener Karte')
-    && str_contains($txApp->handle('GET', '/vorlagen', ['lang' => 'en'])->body, 'QSL requests with an uploaded card'), 'Vorlagenseite zeigt den festen Dankestext');
+    && str_contains($txApp->handle('GET', '/vorlagen', ['lang' => 'en'])->body, 'QSL requests with an uploaded card')
+    && str_contains($txApp->handle('GET', '/vorlagen')->body, 'thanks-body-editor'), 'Vorlagenseite zeigt den bearbeitbaren Dankestext');
 
 $syncOffData = tempDir();
 $syncOffConfig = new Config(
@@ -8180,6 +8186,112 @@ check(
     && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/assets/karten/README.md'), 'kartenlayouts.json')
     && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/docs/handbuch.md'), 'kartenlayouts.json'),
     'Moon, Space und Vintage-Shack nutzen das Vorgabelayout, eigene und gespeicherte Admin-Layouts bleiben'
+);
+
+$mailHtmlSafe = QslMail\MailHtml::sanitize('<p>Hallo <strong>Welt</strong></p><script>alert(1)</script><img src="https://evil.example/x.png" onerror="alert(1)"><a href="javascript:alert(1)">x</a><a href="https://do4xy.de/qsl-mail">ok</a>');
+$mailHtmlLogo = QslMail\MailHtml::sanitize('<p><img src="%7B%7Blogo%7D%7D" alt="QSL-Mail"></p>');
+$legacyRendered = QslMail\MailTemplates::render(
+    ['subject' => 'QSL {{rufzeichen}}', 'body' => "Hallo {{anrede}},\n{{bestaetigungslink}}\n"],
+    QslMail\MailTemplates::variablesFromFields(QslMail\MailTemplates::sampleFields(), 'https://do4xy.de/qsl-mail/bestaetigen/tok'),
+    'qsl.png',
+);
+$logoRendered = QslMail\MailTemplates::render(
+    ['subject' => 'QSL {{callsign}}', 'body' => '<p>{{logo}}</p><p>Hallo {{callsign}},</p><script>alert(1)</script>'],
+    QslMail\MailTemplates::variablesFromFields(QslMail\MailTemplates::sampleFields(), ''),
+    'qsl.png',
+);
+$logoMime = (new SmtpMailer($tplConfig))->mime(SmtpMailer::build(
+    'qsl@example.org',
+    'dl1sep@example.org',
+    'DO4XY',
+    'DL1SEP',
+    '',
+    'PNGDATA',
+    'Thomas',
+    'Sachs',
+    ['id' => 3, 'name' => 'Logo', 'subject' => 'QSL {{callsign}}', 'body' => '<p>{{logo}}</p><p>{{qsl_card}}</p>'],
+    ['to_radio' => 'DL1SEP', 'station_callsign' => 'DO4XY'],
+    'qsl-DO4XY-DL1SEP.png',
+));
+$thanksSave = $tplApp->handle('POST', '/vorlagen/dank', [], [
+    'station_id' => '1',
+    'thanks_name' => 'Eigener Dank',
+    'thanks_subject' => 'Danke {{callsign}}',
+    'thanks_body' => '<p>Eigener Dankestext für {{callsign}}</p><script>alert(1)</script>',
+]);
+$thanksStored = $tplApp->store->thanksMail();
+$exportResp = $tplApp->handle('GET', '/vorlagen/export');
+$exportPayload = json_decode($exportResp->body, true);
+$importJson = json_encode([
+    'version' => 1,
+    'default' => ['name' => 'Importiert', 'subject' => 'Import {{callsign}}', 'body' => '<p>Import {{callsign}}</p>'],
+    'thanks' => ['name' => 'Import-Dank', 'subject' => 'Dank {{callsign}}', 'body' => '<p>Importierter Dank {{callsign}}</p>'],
+], JSON_UNESCAPED_UNICODE);
+$importResp = $tplApp->handle('POST', '/vorlagen/import', [], ['station_id' => '1'], ['mailtexte' => uploadFile((string) $importJson, 'mailtexte.json')]);
+$importedDefault = $tplApp->store->defaultMailTemplate();
+$mailTextDir = tempDir();
+$mailTextCli = static function (array $args, string $dataDir): array {
+    $process = proc_open(
+        array_merge([PHP_BINARY, QSLMAIL_ROOT . '/bin/mailtexte.php'], $args),
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        null,
+        ['QSLMAIL_CONFIG' => '/nonexistent/config.toml', 'QSLMAIL_DATA' => $dataDir, 'PATH' => (string) getenv('PATH')],
+    );
+    fclose($pipes[0]);
+    $out = stream_get_contents($pipes[1]) . stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    return [proc_close($process), $out];
+};
+$cliSource = tempDir();
+$cliSourceStore = new Store($cliSource);
+$cliSourceStore->saveMailTemplate($cliSourceStore->defaultMailTemplate()['id'], 'CLI Standard', 'CLI {{callsign}}', '<p>CLI {{logo}}</p>', true);
+$cliSourceStore->saveThanksMail('CLI Dank', 'CLI Dank {{callsign}}', '<p>CLI Dankestext</p>');
+$cliExportDir = $cliSource . '/export';
+[$cliExportCode, $cliExportOut] = $mailTextCli(['export', $cliExportDir], $cliSource);
+$cliTarget = tempDir();
+$cliTargetStore = new Store($cliTarget);
+$cliTargetStore->listMailTemplates();
+[$cliImportCode, $cliImportOut] = $mailTextCli(['import', $cliExportDir], $cliTarget);
+$cliTargetStore = new Store($cliTarget);
+check(
+    str_contains($mailHtmlSafe, '<strong>Welt</strong>')
+    && !str_contains($mailHtmlSafe, '<script>')
+    && !str_contains($mailHtmlSafe, 'evil.example')
+    && !str_contains($mailHtmlSafe, 'javascript:')
+    && str_contains($mailHtmlSafe, 'https://do4xy.de/qsl-mail')
+    && str_contains($mailHtmlLogo, '{{logo}}')
+    && !str_contains($mailHtmlLogo, '%7B%7Blogo%7D%7D')
+    && str_contains($legacyRendered['text'], 'Hallo Thomas (DL1SEP),')
+    && str_contains($legacyRendered['text'], 'https://do4xy.de/qsl-mail/bestaetigen/tok')
+    && $logoRendered['uses_logo'] === true
+    && str_contains((string) $logoRendered['html'], 'cid:qsl-logo@qsl-mail')
+    && !str_contains((string) $logoRendered['html'], '<script>')
+    && str_contains($logoMime, 'Content-ID: <qsl-logo@qsl-mail>')
+    && str_contains($logoMime, 'Content-ID: <qsl-card@qsl-mail>')
+    && str_contains($logoMime, 'multipart/related')
+    && $thanksSave->status === 303
+    && $thanksStored['name'] === 'Eigener Dank'
+    && str_contains($thanksStored['body'], 'Eigener Dankestext')
+    && !str_contains($thanksStored['body'], '<script>')
+    && $exportResp->status === 200
+    && str_contains((string) ($exportResp->headers['Content-Disposition'] ?? ''), 'mailtexte.json')
+    && is_array($exportPayload) && isset($exportPayload['default'], $exportPayload['thanks'])
+    && $importResp->status === 303
+    && $importedDefault['name'] === 'Importiert'
+    && str_contains($importedDefault['body'], 'Import {{callsign}}')
+    && $tplApp->store->thanksMail()['name'] === 'Import-Dank'
+    && $cliExportCode === 0
+    && str_contains($cliExportOut, 'Standardvorlage und Dankestext exportiert')
+    && is_file($cliExportDir . '/mailtexte.json')
+    && $cliImportCode === 0
+    && $cliTargetStore->defaultMailTemplate()['name'] === 'CLI Standard'
+    && $cliTargetStore->thanksMail()['name'] === 'CLI Dank'
+    && is_file(QSLMAIL_ROOT . '/assets/mailtexte.json')
+    && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/docs/handbuch.md'), 'php bin/mailtexte.php export')
+    && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/README.md'), 'php bin/mailtexte.php import'),
+    'HTML-Mail bleibt gefiltert, Logo geht per CID mit, alte Platzhalter gelten, Dankestext sowie Export und Import der Standardtexte funktionieren'
 );
 
 require __DIR__ . '/installer_tests.php';

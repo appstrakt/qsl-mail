@@ -57,6 +57,10 @@ final class SmtpMailer implements Mailer
             'text' => $rendered['text'],
             'html' => $rendered['html'],
             'inline_card_cid' => $rendered['inline_card_cid'],
+            'inline_logo_cid' => $rendered['inline_logo_cid'],
+            'uses_inline_card' => $rendered['uses_inline_card'],
+            'uses_logo' => $rendered['uses_logo'],
+            'inline_logo' => !empty($rendered['uses_logo']) ? MailTemplates::logoBytes() : '',
             'attachment_name' => $attachmentName,
             'attachment' => $cardPng,
         ];
@@ -192,9 +196,26 @@ final class SmtpMailer implements Mailer
 
         if (!empty($message['html'])) {
             $altBoundary = 'qslalt-' . bin2hex(random_bytes(8));
-            $relBoundary = 'qslrel-' . bin2hex(random_bytes(8));
-            $cid = self::sanitizeHeader((string) ($message['inline_card_cid'] ?? MailTemplates::INLINE_CARD_CID));
             $htmlText = str_replace(["\r\n", "\r"], "\n", (string) $message['html']);
+            $inlineParts = [];
+            if (!empty($message['uses_inline_card']) || str_contains($htmlText, 'cid:' . MailTemplates::INLINE_CARD_CID)) {
+                $inlineParts[] = [
+                    'cid' => self::sanitizeHeader((string) ($message['inline_card_cid'] ?? MailTemplates::INLINE_CARD_CID)),
+                    'name' => $attachmentName,
+                    'data' => $encodedPng,
+                ];
+            }
+            $logoBytes = (string) ($message['inline_logo'] ?? '');
+            if ($logoBytes === '' && (!empty($message['uses_logo']) || str_contains($htmlText, 'cid:' . MailTemplates::INLINE_LOGO_CID))) {
+                $logoBytes = MailTemplates::logoBytes();
+            }
+            if ($logoBytes !== '') {
+                $inlineParts[] = [
+                    'cid' => self::sanitizeHeader((string) ($message['inline_logo_cid'] ?? MailTemplates::INLINE_LOGO_CID)),
+                    'name' => 'qsl-mail-logo.png',
+                    'data' => chunk_split(base64_encode($logoBytes)),
+                ];
+            }
 
             $body .= '--' . $mixedBoundary . "\r\n";
             $body .= 'Content-Type: multipart/alternative; boundary="' . $altBoundary . "\"\r\n\r\n";
@@ -204,22 +225,32 @@ final class SmtpMailer implements Mailer
             $body .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
             $body .= str_replace("\n", "\r\n", $plainText) . "\r\n";
 
-            $body .= '--' . $altBoundary . "\r\n";
-            $body .= 'Content-Type: multipart/related; boundary="' . $relBoundary . "\"\r\n\r\n";
+            if ($inlineParts === []) {
+                $body .= '--' . $altBoundary . "\r\n";
+                $body .= "Content-Type: text/html; charset=UTF-8\r\n";
+                $body .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
+                $body .= str_replace("\n", "\r\n", $htmlText) . "\r\n";
+            } else {
+                $relBoundary = 'qslrel-' . bin2hex(random_bytes(8));
+                $body .= '--' . $altBoundary . "\r\n";
+                $body .= 'Content-Type: multipart/related; boundary="' . $relBoundary . "\"\r\n\r\n";
 
-            $body .= '--' . $relBoundary . "\r\n";
-            $body .= "Content-Type: text/html; charset=UTF-8\r\n";
-            $body .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
-            $body .= str_replace("\n", "\r\n", $htmlText) . "\r\n";
+                $body .= '--' . $relBoundary . "\r\n";
+                $body .= "Content-Type: text/html; charset=UTF-8\r\n";
+                $body .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
+                $body .= str_replace("\n", "\r\n", $htmlText) . "\r\n";
 
-            $body .= '--' . $relBoundary . "\r\n";
-            $body .= "Content-Type: image/png; name=\"{$attachmentName}\"\r\n";
-            $body .= "Content-Transfer-Encoding: base64\r\n";
-            $body .= "Content-ID: <{$cid}>\r\n";
-            $body .= "Content-Disposition: inline; filename=\"{$attachmentName}\"\r\n\r\n";
-            $body .= $encodedPng . "\r\n";
+                foreach ($inlineParts as $part) {
+                    $body .= '--' . $relBoundary . "\r\n";
+                    $body .= 'Content-Type: image/png; name="' . $part['name'] . "\"\r\n";
+                    $body .= "Content-Transfer-Encoding: base64\r\n";
+                    $body .= 'Content-ID: <' . $part['cid'] . ">\r\n";
+                    $body .= 'Content-Disposition: inline; filename="' . $part['name'] . "\"\r\n\r\n";
+                    $body .= $part['data'] . "\r\n";
+                }
 
-            $body .= '--' . $relBoundary . "--\r\n";
+                $body .= '--' . $relBoundary . "--\r\n";
+            }
             $body .= '--' . $altBoundary . "--\r\n";
         } else {
             $body .= '--' . $mixedBoundary . "\r\n";
