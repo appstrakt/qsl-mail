@@ -331,3 +331,9 @@ php tests/run.php
 ```
 
 Die Tests mocken Wavelog, QRZ und SMTP, nutzen einen lokalen simulierten IMAP-Server und rufen keine echten externen Dienste auf.
+
+## Lizenz
+
+QSL-Mail steht unter der GNU General Public License Version 3 (GPL-3.0). Der vollständige Lizenztext liegt in [`LICENSE`](LICENSE).
+
+Mitgelieferte Flaggen und Schriften behalten ihre eigenen Lizenzen. Die Flaggen stehen unter der MIT-Lizenz, siehe `public/static/flags/LICENSE.txt`. Die Schriften stehen unter den Lizenzen in `assets/fonts/`.
