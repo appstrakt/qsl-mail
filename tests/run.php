@@ -2785,7 +2785,10 @@ check(
     str_contains($navMenuCss, 'position: absolute;')
     && str_contains($navMenuCss, 'top: 100%;')
     && str_contains($navMenuCss, 'z-index: 2000;')
-    && str_contains($cssRule($appCss, '.top-nav .dropdown'), 'position: relative;'),
+    && str_contains($cssRule($appCss, '.top-nav .dropdown'), 'position: relative;')
+    && str_contains($cssRule($appCss, 'header.qsl-header'), 'position: relative;')
+    && str_contains($cssRule($appCss, 'header.qsl-header'), 'z-index: 2100;')
+    && str_contains($cssRule($appCss, 'main'), 'z-index: 0;'),
     'Geöffnetes Navigations-Dropdown schwebt absolut positioniert über dem Inhalt und vergrößert die Kopfzeile nicht'
 );
 check(
