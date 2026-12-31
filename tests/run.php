@@ -8541,6 +8541,8 @@ check(
     && str_contains($mailHtmlLogo, '{{logo}}') && !str_contains($mailHtmlLogo, '%7B%7Blogo%7D%7D')
     && str_contains($legacyRendered['text'], 'Hallo Thomas (DL1SEP),') && str_contains($legacyRendered['text'], 'https://do4xy.de/qsl-mail/bestaetigen/tok')
     && $logoRendered['uses_logo'] === true && str_contains((string) $logoRendered['html'], 'cid:qsl-logo@qsl-mail') && !str_contains((string) $logoRendered['html'], '<script>')
+    && str_contains((string) $logoRendered['html'], 'width="90" height="90"') && str_contains((string) $logoRendered['html'], 'width:90px;height:90px')
+    && !str_contains((string) $logoRendered['html'], 'max-width:180px')
     && str_contains($logoMime, 'Content-ID: <qsl-logo@qsl-mail>') && str_contains($logoMime, 'Content-ID: <qsl-card@qsl-mail>') && str_contains($logoMime, 'multipart/related')
     && $thanksSave->status === 303 && $thanksStored['name'] === 'Eigener Dank' && str_contains($thanksStored['body'], 'Eigener Dankestext') && !str_contains($thanksStored['body'], '<script>')
     && $exportResp->status === 200 && str_contains((string) ($exportResp->headers['Content-Disposition'] ?? ''), 'mailtexte.json') && is_array($exportPayload) && isset($exportPayload['default'], $exportPayload['tnx'], $exportPayload['thanks'])

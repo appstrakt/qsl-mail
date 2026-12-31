@@ -485,7 +485,7 @@ final class MailTemplates
     {
         $safeSrc = htmlspecialchars($imgSrc, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         return '<div style="margin:0 0 12px;"><img src="' . $safeSrc
-            . '" alt="QSL-Mail" style="display:block;max-width:180px;height:auto;"></div>';
+            . '" alt="QSL-Mail" width="90" height="90" style="display:block;width:90px;height:90px;"></div>';
     }
 
     private static function restoreConfirmLink(string $html, string $confirmUrl, string $linkSentinel): string

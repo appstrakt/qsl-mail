@@ -128,7 +128,7 @@
     const imgHtml = '<div style="margin:12px 0;"><img src="' + escapeHtml(cardUrl)
       + '" alt="' + escapeHtml(cardAlt) + '" style="display:block;max-width:100%;width:440px;height:auto;border:1px solid #d7d1c4;border-radius:6px;"></div>';
     const logoHtml = '<div style="margin:0 0 12px;"><img src="' + escapeHtml(logoUrl)
-      + '" alt="QSL-Mail" style="display:block;max-width:180px;height:auto;"></div>';
+      + '" alt="QSL-Mail" width="90" height="90" style="display:block;width:90px;height:90px;"></div>';
     html = html.split('src="' + cardSentinel + '"').join('src="' + escapeHtml(cardUrl) + '"');
     html = html.split('src="' + logoSentinel + '"').join('src="' + escapeHtml(logoUrl) + '"');
     html = html.split(cardSentinel).join(imgHtml);
