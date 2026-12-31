@@ -9,6 +9,8 @@ final class Config
     public const DEFAULT_MIN_PASSWORD_LENGTH = 8;
     public const MIN_PASSWORD_LENGTH_FLOOR = 6;
     public const MIN_PASSWORD_LENGTH_CEILING = 128;
+    public const DEFAULT_IDLE_TIMEOUT_MINUTES = 10;
+    public const IDLE_TIMEOUT_MINUTES_CEILING = 1440;
 
     public function __construct(
         public string $wavelogUrl = '',
@@ -29,6 +31,7 @@ final class Config
         public string $defaultDesign = '',
         public string $authMode = Auth::MODE_OFF,
         public int $minPasswordLength = self::DEFAULT_MIN_PASSWORD_LENGTH,
+        public int $idleTimeoutMinutes = self::DEFAULT_IDLE_TIMEOUT_MINUTES,
         public string $secretKey = '',
         public string $language = 'de',
         public string $cardsDir = '',
@@ -62,6 +65,7 @@ final class Config
         $this->inboxSince = trim($this->inboxSince);
         $this->authMode = self::normalizeAuthMode($this->authMode);
         $this->minPasswordLength = self::normalizeMinPasswordLength($this->minPasswordLength);
+        $this->idleTimeoutMinutes = self::normalizeIdleTimeoutMinutes($this->idleTimeoutMinutes);
         $this->publicBaseUrl = self::resolvePublicBaseUrl($this->publicBaseUrl);
         $this->language = self::normalizeLanguage($this->language);
         if ($this->dataDir === '') {
@@ -142,6 +146,15 @@ final class Config
     public static function normalizeMinPasswordLength(int $length): int
     {
         return max(self::MIN_PASSWORD_LENGTH_FLOOR, min(self::MIN_PASSWORD_LENGTH_CEILING, $length));
+    }
+
+    /** Missing, zero or negative values keep the default of 10 minutes. */
+    public static function normalizeIdleTimeoutMinutes(int $minutes): int
+    {
+        if ($minutes < 1) {
+            return self::DEFAULT_IDLE_TIMEOUT_MINUTES;
+        }
+        return min(self::IDLE_TIMEOUT_MINUTES_CEILING, $minutes);
     }
 
     /** Missing or unknown values stay German, matching installations without the key. */
@@ -242,6 +255,7 @@ final class Config
             dataDir: self::env('QSLMAIL_DATA', (string) ($data['data_dir'] ?? (QSLMAIL_ROOT . '/data'))),
             authMode: self::env('QSLMAIL_AUTH_MODE', (string) ($auth['mode'] ?? Auth::MODE_OFF)),
             minPasswordLength: (int) self::env('QSLMAIL_MIN_PASSWORD_LENGTH', (string) ($auth['min_password_length'] ?? self::DEFAULT_MIN_PASSWORD_LENGTH)),
+            idleTimeoutMinutes: (int) self::env('QSLMAIL_IDLE_TIMEOUT_MINUTES', (string) ($auth['idle_timeout_minutes'] ?? self::DEFAULT_IDLE_TIMEOUT_MINUTES)),
             secretKey: self::env('QSLMAIL_SECRET_KEY', (string) ($auth['secret_key'] ?? '')),
             language: self::env('QSLMAIL_LANGUAGE', (string) ($data['language'] ?? 'de')),
             inboxEnabled: self::envBool('INBOX_ENABLED', (bool) ($inbox['enabled'] ?? false)),

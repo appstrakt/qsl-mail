@@ -86,6 +86,11 @@ mode = "off"
 # gültig. Erlaubt 6 bis 128 (Umgebungsvariable: QSLMAIL_MIN_PASSWORD_LENGTH).
 min_password_length = 8
 
+# Nach so vielen Minuten ohne Seiten- oder Formularanfrage wird die Sitzung ungültig.
+# Fehlt der Schlüssel, gelten 10 Minuten. Erlaubt 1 bis 1440
+# (Umgebungsvariable: QSLMAIL_IDLE_TIMEOUT_MINUTES).
+idle_timeout_minutes = 10
+
 # Schlüssel, mit dem die Wavelog-Token der Konten verschlüsselt in der Datenbank liegen
 # (Umgebungsvariable: QSLMAIL_SECRET_KEY). Leer lassen: qsl-mail legt data/secret.key an.
 # Ändert sich der Schlüssel, muss jedes Konto seinen Token neu hinterlegen.

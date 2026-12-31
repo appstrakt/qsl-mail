@@ -575,6 +575,7 @@ final class Installer
             '[auth]',
             'mode = ' . $this->toml($draft['auth_mode'] ?? Auth::MODE_LOCAL),
             'min_password_length = 8',
+            'idle_timeout_minutes = 10',
             '',
         ];
         if (!is_dir($this->dataDir)) {

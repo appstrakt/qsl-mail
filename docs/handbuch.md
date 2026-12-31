@@ -18,7 +18,7 @@ Der Anmeldemodus steht in der Konfiguration unter `[auth]` `mode`.
 
 In den Modi `local` und `wavelog` sind die Betreiberseiten geschützt. Bestätigungslinks der Gegenstationen, das Kartenbild und hochgeladene Karten bleiben ohne Anmeldung erreichbar. Auch die Anfrageseite /request ist ohne Anmeldung erreichbar.
 
-Eine Sitzung gilt 12 Stunden. Nach 5 Fehlversuchen für einen Namen oder 50 insgesamt innerhalb von 15 Minuten ist die Anmeldung vorübergehend gesperrt.
+Eine Sitzung gilt höchstens 12 Stunden. Ohne Seiten- oder Formularanfrage endet sie nach der Inaktivitätsfrist. Die Dauer steht in der `config.toml` unter `[auth]` `idle_timeout_minutes`. Fehlt der Schlüssel, gelten 10 Minuten. Hintergrundaufrufe, die der Browser von selbst schickt, verlängern die Frist nicht. Nach 5 Fehlversuchen für einen Namen oder 50 insgesamt innerhalb von 15 Minuten ist die Anmeldung vorübergehend gesperrt.
 
 Die Betreiberseiten gibt es auf Deutsch und Englisch. Die Auswahl steht im Menü oben rechts unter den Menüpunkten, bei Anmeldung unter Konto. Auf der Anmeldeseite und in der Vorschau steht sie oben auf der Seite. Dauerhaft gemerkt wird die Wahl nur, wenn das Sprach-Cookie erlaubt ist. Die Cookie-Wahl lässt sich über den Link Cookies in der Fußzeile ändern. Ohne eigene Wahl gilt die Sprache des Browsers, sonst die der Installation.
 

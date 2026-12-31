@@ -171,6 +171,7 @@ check(
     && str_contains($done->body, '15 7 * * *')
     && str_contains($configText, 'https://log.example.org')
     && str_contains($configText, 'mode = "local"')
+    && str_contains($configText, 'idle_timeout_minutes = 10')
     && str_contains($configText, 'language = "en"')
     && is_file($installData . '/install.lock')
     && is_file($installData . '/secret.key')

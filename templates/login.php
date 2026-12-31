@@ -10,6 +10,9 @@ $langSwitchQuery = [];
 if (!empty($weiter) && $weiter !== '/') {
     $langSwitchQuery['weiter'] = (string) $weiter;
 }
+foreach (is_array($login_notice_flags ?? null) ? $login_notice_flags : [] as $noticeFlag) {
+    $langSwitchQuery[(string) $noticeFlag] = '1';
+}
 ?>
 <!DOCTYPE html>
 <html lang="<?= $h($htmlLang) ?>">

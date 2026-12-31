@@ -229,9 +229,12 @@ final class Store
                 user_ref TEXT NOT NULL,
                 csrf_token TEXT NOT NULL,
                 created_at INTEGER NOT NULL,
-                expires_at INTEGER NOT NULL
+                expires_at INTEGER NOT NULL,
+                last_activity_at INTEGER NOT NULL DEFAULT 0
             )'
         );
+        $this->ensureColumn('sessions', 'last_activity_at', 'INTEGER NOT NULL DEFAULT 0');
+        $this->pdo->exec('UPDATE sessions SET last_activity_at = created_at WHERE last_activity_at = 0');
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS login_failures (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2823,15 +2826,15 @@ final class Store
         return $counts;
     }
 
-    public function createSession(string $idHash, string $authSource, string $userRef, string $csrfToken, int $createdAt, int $expiresAt): void
+    public function createSession(string $idHash, string $authSource, string $userRef, string $csrfToken, int $createdAt, int $expiresAt, int $lastActivityAt = 0): void
     {
         $stmt = $this->pdo->prepare(
-            'INSERT INTO sessions (id_hash, auth_source, user_ref, csrf_token, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)'
+            'INSERT INTO sessions (id_hash, auth_source, user_ref, csrf_token, created_at, expires_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
         );
-        $stmt->execute([$idHash, $authSource, $userRef, $csrfToken, $createdAt, $expiresAt]);
+        $stmt->execute([$idHash, $authSource, $userRef, $csrfToken, $createdAt, $expiresAt, $lastActivityAt > 0 ? $lastActivityAt : $createdAt]);
     }
 
-    /** @return array{id_hash:string,auth_source:string,user_ref:string,csrf_token:string,created_at:int,expires_at:int}|null */
+    /** @return array{id_hash:string,auth_source:string,user_ref:string,csrf_token:string,created_at:int,expires_at:int,last_activity_at:int}|null */
     public function findSession(string $idHash, int $now): ?array
     {
         $stmt = $this->pdo->prepare('SELECT * FROM sessions WHERE id_hash = ? AND expires_at > ?');
@@ -2840,14 +2843,23 @@ final class Store
         if ($row === false) {
             return null;
         }
+        $createdAt = (int) $row['created_at'];
+        $lastActivity = (int) ($row['last_activity_at'] ?? 0);
         return [
             'id_hash' => (string) $row['id_hash'],
             'auth_source' => (string) $row['auth_source'],
             'user_ref' => (string) $row['user_ref'],
             'csrf_token' => (string) $row['csrf_token'],
-            'created_at' => (int) $row['created_at'],
+            'created_at' => $createdAt,
             'expires_at' => (int) $row['expires_at'],
+            'last_activity_at' => $lastActivity > 0 ? $lastActivity : $createdAt,
         ];
+    }
+
+    public function touchSession(string $idHash, int $now): void
+    {
+        $stmt = $this->pdo->prepare('UPDATE sessions SET last_activity_at = ? WHERE id_hash = ?');
+        $stmt->execute([$now, $idHash]);
     }
 
     public function deleteSession(string $idHash): void
@@ -2866,6 +2878,12 @@ final class Store
     {
         $stmt = $this->pdo->prepare('DELETE FROM sessions WHERE expires_at <= ?');
         $stmt->execute([$now]);
+    }
+
+    public function purgeIdleSessions(int $now, int $idleSeconds): void
+    {
+        $stmt = $this->pdo->prepare('DELETE FROM sessions WHERE last_activity_at > 0 AND last_activity_at <= ?');
+        $stmt->execute([$now - $idleSeconds]);
     }
 
     public function addLoginFailure(string $usernameKey, int $timestamp): void

@@ -36,6 +36,7 @@ Die manuelle Kopie bleibt möglich, wenn der Installer nicht verwendet wird.
 | Gegenkarten per E-Mail-Antwort (optional) | `[inbox]` | `INBOX_ENABLED`, `INBOX_REPLY_ADDR`, `INBOX_IMAP_HOST`, `INBOX_IMAP_USERNAME`, `INBOX_IMAP_PASSWORD` usw. |
 | Anmeldung (`off`, `local`, `wavelog`) | `[auth]` `mode` | `QSLMAIL_AUTH_MODE` |
 | Mindestlänge neuer Passwörter (Standard 8) | `[auth]` `min_password_length` | `QSLMAIL_MIN_PASSWORD_LENGTH` |
+| Abmeldung nach Inaktivität in Minuten (Standard 10) | `[auth]` `idle_timeout_minutes` | `QSLMAIL_IDLE_TIMEOUT_MINUTES` |
 | Datenverzeichnis (Standard `data/`) | `data_dir` | `QSLMAIL_DATA` |
 | Schlüssel für gespeicherte Wavelog-Token (optional) | `[auth]` `secret_key` | `QSLMAIL_SECRET_KEY` |
 
@@ -147,7 +148,7 @@ Ohne Einstellung (`[auth] mode = "off"`) sind die Betreiberseiten wie bisher ohn
 
 Für beide Modi gilt:
 
-- Eine Sitzung gilt 12 Stunden. Nach 5 Fehlversuchen für einen Namen (oder 50 insgesamt) innerhalb von 15 Minuten wird die Anmeldung vorübergehend gesperrt.
+- Eine Sitzung gilt höchstens 12 Stunden. Ohne Seiten- oder Formularanfrage endet sie nach `idle_timeout_minutes` (Vorgabe 10). Nach 5 Fehlversuchen für einen Namen (oder 50 insgesamt) innerhalb von 15 Minuten wird die Anmeldung vorübergehend gesperrt.
 - Das Anmeldeprotokoll unter **Benutzer** speichert Ereignis, Name, Grund und Zeit, keine IP-Adressen, Passwörter oder Token.
 - Das Sitzungs-Cookie ist `Secure`. Lokal mit dem PHP-Built-in-Server funktioniert die Anmeldung daher nur über `http://localhost`.
 - Beim Umschalten auf `local` gelten bestehende Wavelog-Sitzungen nicht mehr. Im Modus `wavelog` bleibt die Sitzung des lokalen Administrators gültig.

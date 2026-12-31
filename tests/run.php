@@ -4045,7 +4045,8 @@ for ($i = 0; $i < 50; $i++) {
 check($globalThrottled->status === 429, 'Nach 50 Fehlversuchen insgesamt wird die Anmeldung für alle Namen gedrosselt');
 
 $throttleNow += 15 * 60 + 1;
-$expiryCookies = [Auth::SESSION_COOKIE => $afterWindowCookie];
+[, $expiryCookie] = loginAs($throttleApp, 'dk0abc', 'richtiges-passwort');
+$expiryCookies = [Auth::SESSION_COOKIE => $expiryCookie];
 $beforeExpiry = $throttleApp->handle('GET', '/konto', [], [], [], null, $expiryCookies);
 $throttleNow += 12 * 3600;
 $afterExpiry = $throttleApp->handle('GET', '/konto', [], [], [], null, $expiryCookies);
@@ -4065,6 +4066,90 @@ check(
     && str_contains($logoutHeader, 'Max-Age=0') && $afterLogout->status === 303
     && str_contains($throttleApp->handle('GET', '/anmelden', ['abgemeldet' => '1'])->body, 'Erfolgreich abgemeldet.'),
     'Abmelden per POST mit CSRF beendet die Sitzung serverseitig und löscht das Cookie'
+);
+
+$idleNow = 1_800_000_000;
+$idleApp = (new Harness(sampleQso()))->app;
+$idleApp->auth = new Auth($idleApp->store, Auth::MODE_LOCAL, static function () use (&$idleNow): int {
+    return $idleNow;
+}, null, Config::DEFAULT_MIN_PASSWORD_LENGTH, null, 10);
+$idleApp->store->createUser('dk0idle', LocalUserDirectory::hashPassword('richtiges-passwort'), AuthUser::ROLE_ADMIN, false);
+[, $idleCookie] = loginAs($idleApp, 'dk0idle', 'richtiges-passwort');
+$idleCookies = [Auth::SESSION_COOKIE => $idleCookie];
+$idleNow += 9 * 60;
+$idleActive = $idleApp->handle('GET', '/konto', [], [], [], null, $idleCookies);
+$idleAfterActivity = $idleApp->store->findSession(hash('sha256', (string) $idleCookie), $idleNow);
+$idleNow += 9 * 60;
+$idleStillActive = $idleApp->handle('GET', '/konto', [], [], [], null, $idleCookies);
+$idleNow += 10 * 60;
+$idleExpired = $idleApp->handle('GET', '/konto', [], [], [], null, $idleCookies);
+$idleLogin = $idleApp->handle('GET', '/anmelden', ['inaktiv' => '1']);
+$idleLoginEn = $idleApp->handle('GET', '/anmelden', ['inaktiv' => '1'], [], [], 'en');
+[, $idleCookieAgain] = loginAs($idleApp, 'dk0idle', 'richtiges-passwort');
+$idleRelogin = $idleApp->handle('GET', '/konto', [], [], [], null, [Auth::SESSION_COOKIE => $idleCookieAgain]);
+check(
+    $idleActive->status === 200 && ($idleAfterActivity['last_activity_at'] ?? 0) === 1_800_000_000 + 9 * 60
+    && $idleStillActive->status === 200
+    && $idleExpired->status === 303 && str_starts_with((string) ($idleExpired->headers['Location'] ?? ''), '/anmelden?inaktiv=1')
+    && str_contains((string) setCookieHeader($idleExpired, Auth::SESSION_COOKIE), 'Max-Age=0')
+    && $idleApp->store->findSession(hash('sha256', (string) $idleCookie), $idleNow) === null
+    && str_contains($idleLogin->body, 'Sie wurden wegen Inaktivität abgemeldet.')
+    && str_contains($idleLogin->body, 'inaktiv=1')
+    && str_contains($idleLoginEn->body, 'You were signed out because of inactivity.')
+    && str_contains($idleLoginEn->body, 'inaktiv=1')
+    && $idleRelogin->status === 200,
+    'Aktivität verlängert die Inaktivitätsfrist; danach ist die Sitzung serverseitig ungültig und die Anmeldung zeigt den Hinweis'
+);
+
+[, $idleBgCookie] = loginAs($idleApp, 'dk0idle', 'richtiges-passwort');
+$idleBgCookies = [Auth::SESSION_COOKIE => $idleBgCookie];
+$idleBgStart = $idleNow;
+$idleNow += 9 * 60;
+$idlePrefetch = $idleApp->handle('GET', '/konto', [], [], [], null, $idleBgCookies, ['Sec-Purpose' => 'prefetch', 'Sec-Fetch-Dest' => 'document']);
+$idleImage = $idleApp->handle('GET', '/konto', [], [], [], null, $idleBgCookies, ['Sec-Fetch-Dest' => 'image']);
+$idleBgRow = $idleApp->store->findSession(hash('sha256', (string) $idleBgCookie), $idleNow);
+$idleNow = $idleBgStart + 10 * 60;
+$idleBgExpired = $idleApp->handle('GET', '/konto', [], [], [], null, $idleBgCookies);
+check(
+    $idlePrefetch->status === 200 && $idleImage->status === 200
+    && ($idleBgRow['last_activity_at'] ?? 0) === $idleBgStart
+    && $idleBgExpired->status === 303 && str_contains((string) ($idleBgExpired->headers['Location'] ?? ''), 'inaktiv=1'),
+    'Prefetch und Bildabruf verlängern die Inaktivitätsfrist nicht'
+);
+
+[, $idlePostCookie] = loginAs($idleApp, 'dk0idle', 'richtiges-passwort');
+$idlePostCookies = [Auth::SESSION_COOKIE => $idlePostCookie];
+$idlePostCsrf = csrfFrom($idleApp->handle('GET', '/konto', [], [], [], null, $idlePostCookies)->body);
+$idleNow += 10 * 60;
+$idlePostExpired = $idleApp->handle('POST', '/konto/email', [], ['csrf_token' => $idlePostCsrf, 'email' => ''], [], null, $idlePostCookies);
+check(
+    $idlePostExpired->status === 303 && str_starts_with((string) ($idlePostExpired->headers['Location'] ?? ''), '/anmelden?inaktiv=1')
+    && $idleApp->store->findSession(hash('sha256', (string) $idlePostCookie), $idleNow) === null,
+    'Nach der Inaktivitätsfrist führt auch eine Formularanfrage zur Anmeldung'
+);
+
+$idleTomlDir = tempDir();
+file_put_contents($idleTomlDir . '/config.toml', "[auth]\nmode = \"local\"\nidle_timeout_minutes = 3\n");
+$idleTomlNone = tempDir();
+file_put_contents($idleTomlNone . '/config.toml', "[auth]\nmode = \"local\"\n");
+$idleTomlZero = tempDir();
+file_put_contents($idleTomlZero . '/config.toml', "[auth]\nidle_timeout_minutes = 0\n");
+$loadIdle = static function (string $path): int {
+    $previous = getenv('QSLMAIL_CONFIG');
+    putenv('QSLMAIL_CONFIG=' . $path);
+    try {
+        return Config::load()->idleTimeoutMinutes;
+    } finally {
+        putenv($previous === false ? 'QSLMAIL_CONFIG' : 'QSLMAIL_CONFIG=' . $previous);
+    }
+};
+check(
+    $loadIdle($idleTomlDir . '/config.toml') === 3
+    && $loadIdle($idleTomlNone . '/config.toml') === 10
+    && $loadIdle($idleTomlZero . '/config.toml') === 10
+    && Config::normalizeIdleTimeoutMinutes(2000) === 1440
+    && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/config.example.toml'), 'idle_timeout_minutes = 10'),
+    'idle_timeout_minutes wird aus config.toml gelesen; fehlt der Schlüssel, gelten 10 Minuten'
 );
 
 $subAuthApp = (new Harness(sampleQso()))->app;

@@ -33,6 +33,9 @@ final class Application
     /** Null in auth mode "off": operator pages stay open as before. */
     public ?Auth $auth = null;
     private ?AuthSession $session = null;
+    private bool $idleLogout = false;
+    /** @var array<string,string> */
+    private array $requestHeaders = [];
     /** @var callable(string):(?string)|null */
     private $qrzLookup;
     /** @var callable(string):(?string)|null */
@@ -91,7 +94,7 @@ final class Application
                 ? new WavelogUserDirectory($this->store, $this->appWavelog, $this->appTokenConfigured)
                 : null;
             $localAlso = $directory instanceof WavelogUserDirectory ? new LocalUserDirectory($this->store) : null;
-            $this->auth = new Auth($this->store, $config->authMode, null, $directory, $config->minPasswordLength, $localAlso);
+            $this->auth = new Auth($this->store, $config->authMode, null, $directory, $config->minPasswordLength, $localAlso, $config->idleTimeoutMinutes);
         }
         if ($this->mailer === null) {
             $this->mailer = new SmtpMailer($config);
@@ -122,10 +125,13 @@ final class Application
         array $files = [],
         ?string $acceptLanguage = null,
         array $cookies = [],
+        array $headers = [],
     ): Response {
         $method = strtoupper($method);
         $path = self::normalizePath($path);
         $this->session = null;
+        $this->idleLogout = false;
+        $this->requestHeaders = self::normalizeRequestHeaders($headers);
         $this->prepareLanguage($path, $query, $acceptLanguage, $cookies);
         $this->cookieConsent = I18n::consentChoice(isset($cookies[I18n::CONSENT_COOKIE]) && is_string($cookies[I18n::CONSENT_COOKIE]) ? $cookies[I18n::CONSENT_COOKIE] : null);
         $this->consentReturn = $path;
@@ -501,7 +507,50 @@ final class Application
         $this->clientIp = (string) ($_SERVER['REMOTE_ADDR'] ?? '');
         $this->crossSite = in_array($_SERVER['HTTP_SEC_FETCH_SITE'] ?? '', ['cross-site', 'same-site'], true);
         $this->postTooLarge = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && $_POST === [] && $_FILES === [] && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0;
-        return $this->handle($_SERVER['REQUEST_METHOD'] ?? 'GET', $path, $_GET, $_POST, $_FILES, $acceptLanguage, $_COOKIE);
+        return $this->handle($_SERVER['REQUEST_METHOD'] ?? 'GET', $path, $_GET, $_POST, $_FILES, $acceptLanguage, $_COOKIE, self::headersFromGlobals());
+    }
+
+    /** @return array<string,string> */
+    private static function headersFromGlobals(): array
+    {
+        $headers = [];
+        foreach ($_SERVER as $key => $value) {
+            if (str_starts_with((string) $key, 'HTTP_') && is_string($value)) {
+                $headers[strtolower(str_replace('_', '-', substr((string) $key, 5)))] = $value;
+            }
+        }
+        return $headers;
+    }
+
+    /**
+     * @param array<string,mixed> $headers
+     * @return array<string,string>
+     */
+    private static function normalizeRequestHeaders(array $headers): array
+    {
+        $normalized = [];
+        foreach ($headers as $name => $value) {
+            if (is_string($name) && is_string($value)) {
+                $normalized[strtolower($name)] = $value;
+            }
+        }
+        return $normalized;
+    }
+
+    /**
+     * Page navigations and form posts count as activity. Browser-initiated fetches do not.
+     */
+    private function requestCountsAsActivity(string $method): bool
+    {
+        if ($method === 'POST') {
+            return true;
+        }
+        $purpose = strtolower(($this->requestHeaders['sec-purpose'] ?? '') . ' ' . ($this->requestHeaders['purpose'] ?? '') . ' ' . ($this->requestHeaders['x-moz'] ?? ''));
+        if (str_contains($purpose, 'prefetch') || str_contains($purpose, 'prerender')) {
+            return false;
+        }
+        $dest = strtolower($this->requestHeaders['sec-fetch-dest'] ?? '');
+        return !in_array($dest, ['image', 'style', 'script', 'font', 'audio', 'video', 'track', 'manifest', 'object', 'embed', 'worker', 'sharedworker', 'serviceworker', 'report'], true);
     }
 
     /**
@@ -2766,7 +2815,8 @@ final class Application
             return null;
         }
         $cookie = $cookies[Auth::SESSION_COOKIE] ?? null;
-        $this->session = $auth->sessionFromCookie(is_string($cookie) ? $cookie : null);
+        $this->session = $auth->sessionFromCookie(is_string($cookie) ? $cookie : null, $this->requestCountsAsActivity($method));
+        $this->idleLogout = $auth->endedForInactivity;
         if ($path === '/anmelden') {
             if ($method === 'POST') {
                 return $this->loginSubmit($post, $cookies);
@@ -2774,7 +2824,10 @@ final class Application
             if ($this->session !== null) {
                 return Response::redirect($this->basePath . self::safeReturnPath((string) ($query['weiter'] ?? '')));
             }
-            return $this->loginPage($query);
+            $page = $this->loginPage($query);
+            return $this->idleLogout
+                ? $page->withCookie(Auth::cookieHeader(Auth::SESSION_COOKIE, '', $this->cookiePath(), 0))
+                : $page;
         }
         if ($path === '/passwort-vergessen') {
             return $method === 'POST' ? $this->forgotSubmit($post, $cookies) : $this->forgotPage();
@@ -2792,6 +2845,12 @@ final class Application
             return $this->registerPage();
         }
         if ($this->session === null) {
+            if ($this->idleLogout) {
+                $target = $path . ($query !== [] ? '?' . http_build_query($query) : '');
+                $login = '/anmelden?inaktiv=1' . ($method === 'GET' && $target !== '/' ? '&weiter=' . rawurlencode($target) : '');
+                return Response::redirect($this->basePath . $login)
+                    ->withCookie(Auth::cookieHeader(Auth::SESSION_COOKIE, '', $this->cookiePath(), 0));
+            }
             if ($method === 'GET') {
                 $target = $path . ($query !== [] ? '?' . http_build_query($query) : '');
                 return Response::redirect($this->basePath . '/anmelden' . ($target !== '/' ? '?weiter=' . rawurlencode($target) : ''));
@@ -2885,7 +2944,7 @@ final class Application
         $token = Auth::randomToken();
         $response = Response::html($this->render('login', [
             'error' => $error,
-            'notice' => isset($query['abgemeldet']) ? I18n::t('msg.logged_out') : (isset($query['wiederhergestellt']) ? I18n::t('backup.restored_login') : (isset($query['registriert']) ? I18n::t('msg.registered') : (isset($query['zurueckgesetzt']) ? I18n::t('reset.done') : null))),
+            'notice' => isset($query['abgemeldet']) ? I18n::t('msg.logged_out') : ((isset($query['inaktiv']) || $this->idleLogout) ? I18n::t('msg.idle_logout') : (isset($query['wiederhergestellt']) ? I18n::t('backup.restored_login') : (isset($query['registriert']) ? I18n::t('msg.registered') : (isset($query['zurueckgesetzt']) ? I18n::t('reset.done') : null)))),
             'login_csrf' => $token,
             'weiter' => self::safeReturnPath((string) ($query['weiter'] ?? '')),
             'login_available' => $directory !== null,
@@ -2895,6 +2954,10 @@ final class Application
             'min_length' => $this->minPasswordLength(),
             'username' => $username,
             'forgot_password' => $this->forgotPasswordAvailable(),
+            'login_notice_flags' => array_values(array_filter(
+                ['abgemeldet', 'inaktiv', 'wiederhergestellt', 'registriert', 'zurueckgesetzt'],
+                fn(string $flag): bool => isset($query[$flag]) || ($flag === 'inaktiv' && $this->idleLogout),
+            )),
         ]), $status);
         return $response->withCookie(Auth::cookieHeader(Auth::LOGIN_CSRF_COOKIE, $token, $this->cookiePath(), Auth::LOGIN_FORM_LIFETIME));
     }

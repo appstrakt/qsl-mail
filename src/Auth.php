@@ -17,6 +17,8 @@ final class Auth
     public const THROTTLE_MAX_PER_USER = 5;
     public const THROTTLE_MAX_TOTAL = 50;
 
+    public bool $endedForInactivity = false;
+
     /** @var \Closure():int */
     private \Closure $clock;
 
@@ -27,8 +29,10 @@ final class Auth
         private ?UserDirectory $directory = null,
         public int $minPasswordLength = Config::DEFAULT_MIN_PASSWORD_LENGTH,
         private ?LocalUserDirectory $localAlso = null,
+        public int $idleTimeoutMinutes = Config::DEFAULT_IDLE_TIMEOUT_MINUTES,
     ) {
         $this->minPasswordLength = Config::normalizeMinPasswordLength($minPasswordLength);
+        $this->idleTimeoutMinutes = Config::normalizeIdleTimeoutMinutes($idleTimeoutMinutes);
         $this->clock = $clock !== null ? \Closure::fromCallable($clock) : static fn(): int => time();
         if ($this->directory === null && $mode === self::MODE_LOCAL) {
             $this->directory = new LocalUserDirectory($store);
@@ -79,14 +83,22 @@ final class Auth
         return $this->directory instanceof WavelogUserDirectory ? $this->directory : null;
     }
 
-    public function sessionFromCookie(?string $cookieValue): ?AuthSession
+    public function sessionFromCookie(?string $cookieValue, bool $countsAsActivity = true): ?AuthSession
     {
+        $this->endedForInactivity = false;
         if ($this->directory === null || $cookieValue === null || preg_match('/^[A-Za-z0-9_-]{43}$/', $cookieValue) !== 1) {
             return null;
         }
         $idHash = self::hashToken($cookieValue);
-        $row = $this->store->findSession($idHash, $this->now());
+        $now = $this->now();
+        $row = $this->store->findSession($idHash, $now);
         if ($row === null) {
+            return null;
+        }
+        $lastActivity = $row['last_activity_at'] > 0 ? $row['last_activity_at'] : $row['created_at'];
+        if ($now - $lastActivity >= $this->idleTimeoutMinutes * 60) {
+            $this->store->deleteSession($idHash);
+            $this->endedForInactivity = true;
             return null;
         }
         $refresher = match ($row['auth_source']) {
@@ -101,6 +113,9 @@ final class Auth
             $this->store->deleteSession($idHash);
             return null;
         }
+        if ($countsAsActivity) {
+            $this->store->touchSession($idHash, $now);
+        }
         return new AuthSession($idHash, $row['csrf_token'], $user, $row['expires_at']);
     }
 
@@ -109,9 +124,10 @@ final class Auth
     {
         $now = $this->now();
         $this->store->purgeExpiredSessions($now);
+        $this->store->purgeIdleSessions($now, $this->idleTimeoutMinutes * 60);
         $cookieValue = self::randomToken();
         $session = new AuthSession(self::hashToken($cookieValue), self::randomToken(), $user, $now + self::SESSION_LIFETIME);
-        $this->store->createSession($session->idHash, $user->source, $user->ref, $session->csrfToken, $now, $session->expiresAt);
+        $this->store->createSession($session->idHash, $user->source, $user->ref, $session->csrfToken, $now, $session->expiresAt, $now);
         if ($user->source === LocalUserDirectory::SOURCE && ctype_digit($user->ref)) {
             $this->store->touchUserLogin((int) $user->ref, $now);
         } elseif ($user->source === WavelogUserDirectory::SOURCE && ctype_digit($user->ref)) {
