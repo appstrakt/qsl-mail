@@ -5,8 +5,8 @@ declare(strict_types=1);
 //   php bin/mailtexte.php export <verzeichnis>
 //   php bin/mailtexte.php import <verzeichnis>
 // Als derselbe Systembenutzer ausführen, unter dem PHP für die Website läuft.
-// Export schreibt mailtexte.json mit der Standardvorlage und dem Dankestext für Anfragen mit Karte.
-// Konten, Token und weitere Vorlagen sind nicht enthalten.
+// Export schreibt mailtexte.json mit den Admin-Vorgaben für PSE QSL und TNX QSL sowie dem Dankestext.
+// Konten, Token und eigene Vorlagen der Konten sind nicht enthalten.
 
 use QslMail\Config;
 use QslMail\Store;
@@ -20,16 +20,16 @@ require dirname(__DIR__) . '/src/bootstrap.php';
 
 const USAGE = <<<TXT
 Verwendung:
-  php bin/mailtexte.php export <verzeichnis>  Standardvorlage und Dankestext schreiben
+  php bin/mailtexte.php export <verzeichnis>  Admin-Vorgaben und Dankestext schreiben
   php bin/mailtexte.php import <verzeichnis>  Diese Texte auf dieser Installation einlesen
 
 <verzeichnis> ist ein frei gewählter Ordner, zum Beispiel /tmp/qsl-mailtexte, nicht assets/ und nicht data/.
 Export legt den Ordner an, falls er fehlt. Ein vorhandener Ordner muss leer sein.
-Export schreibt mailtexte.json.
+Export schreibt mailtexte.json mit PSE QSL, TNX QSL und dem Dankestext.
 Diesen Ordner auf die Zielinstallation kopieren. Import braucht den vorhandenen Ordner mit mailtexte.json.
 Beide Befehle im Installationsordner von qsl-mail ausführen, als derselbe Systembenutzer wie die Website.
 Import erst, nachdem die Seite einmal geöffnet wurde.
-Weitere Vorlagen, Konten und Token bleiben unberührt.
+Eigene Vorlagen der Konten, Konten und Token bleiben unberührt.
 
 TXT;
 
@@ -72,8 +72,8 @@ function exportMailTexts(Store $store, string $directory): void
     if (file_put_contents($directory . '/mailtexte.json', $json . "\n") === false) {
         fail('Die Textdatei lässt sich nicht schreiben.');
     }
-    fwrite(STDOUT, "Standardvorlage und Dankestext exportiert.\n");
-    fwrite(STDOUT, "Weitere Vorlagen, Konten und Token sind nicht enthalten.\n");
+    fwrite(STDOUT, "Admin-Vorgaben und Dankestext exportiert.\n");
+    fwrite(STDOUT, "Eigene Vorlagen der Konten, Konten und Token sind nicht enthalten.\n");
 }
 
 function importMailTexts(Store $store, string $directory): void
@@ -86,14 +86,12 @@ function importMailTexts(Store $store, string $directory): void
     if (!is_array($raw)) {
         fail('mailtexte.json ist ungültig.');
     }
-    if ($store->listMailTemplates() === []) {
-        fail('Keine E-Mail-Vorlage ist angelegt. Die Zielinstallation zuerst einmal starten.');
-    }
+    $store->listAdminMailTemplates();
     try {
         $store->importStandardMailTexts($raw);
     } catch (\InvalidArgumentException $exc) {
         fail($exc->getMessage());
     }
-    fwrite(STDOUT, "Standardvorlage und Dankestext eingelesen.\n");
-    fwrite(STDOUT, "Weitere Vorlagen der Konten bleiben unverändert.\n");
+    fwrite(STDOUT, "Admin-Vorgaben und Dankestext eingelesen.\n");
+    fwrite(STDOUT, "Eigene Vorlagen der Konten bleiben unverändert.\n");
 }

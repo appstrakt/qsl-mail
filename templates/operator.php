@@ -361,18 +361,14 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
           </div>
         </fieldset>
         <div class="send-bar">
-          <?php $mailTemplates = is_array($mail_templates ?? null) ? $mail_templates : []; ?>
-          <?php $selectedTemplateId = (int) ($selected_template_id ?? 0); ?>
-          <?php if ($mailTemplates !== []): ?>
-          <label class="template-select-label"><?= $h($tr('overview.template')) ?> <?= qsl_help_tip('mail_template') ?>
-            <select name="template_id" id="send-template-id">
-              <?php foreach ($mailTemplates as $tpl): ?>
-              <option value="<?= $h($tpl['id']) ?>"<?= (int) $tpl['id'] === $selectedTemplateId ? ' selected' : '' ?>>
-                <?= $h($tpl['name']) ?><?= !empty($tpl['is_default']) ? $h($tr('overview.template_default')) : '' ?>
-              </option>
-              <?php endforeach; ?>
-            </select>
-          </label>
+          <?php $pseTemplate = is_array($pse_template ?? null) ? $pse_template : null; ?>
+          <?php $tnxTemplate = is_array($tnx_template ?? null) ? $tnx_template : null; ?>
+          <?php if ($pseTemplate !== null && $tnxTemplate !== null): ?>
+          <p class="template-select-label"><?= $h($tr('overview.template')) ?> <?= qsl_help_tip('mail_template') ?></p>
+          <p class="template-select-label template-send-names">
+            <span><?= $h($tr('overview.template_pse', (string) $pseTemplate['name'])) ?></span>
+            <span><?= $h($tr('overview.template_tnx', (string) $tnxTemplate['name'])) ?></span>
+          </p>
           <?php endif; ?>
           <div class="row actions">
             <button type="submit" id="send-selected-button" disabled><?= $h($tr('overview.send', 0)) ?></button>

@@ -1009,6 +1009,8 @@ h2 .callsign,
   gap: 1rem;
   align-items: start;
 }
+.template-group { margin: 0.9rem 0 0.4rem; font-size: 0.92rem; }
+.template-select-label > span:not(.help-tip) { display: block; }
 
 @media (max-width: 960px) {
   .template-layout { grid-template-columns: 1fr; }

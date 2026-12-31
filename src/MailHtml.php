@@ -42,7 +42,8 @@ final class MailHtml
         foreach ($root->childNodes as $child) {
             $out .= $dom->saveHTML($child);
         }
-        return trim($out);
+        // DOMDocument percent-encodes braces in attribute values such as img src.
+        return MailTemplates::canonicalizePlaceholders(trim($out));
     }
 
     public static function toEditorHtml(string $body): string

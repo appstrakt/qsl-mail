@@ -189,6 +189,7 @@ final class Store
                 subject TEXT NOT NULL,
                 body TEXT NOT NULL,
                 is_default INTEGER NOT NULL DEFAULT 0,
+                kind TEXT NOT NULL DEFAULT \'\',
                 updated_at TEXT NOT NULL
             )'
         );
@@ -317,7 +318,8 @@ final class Store
             )'
         );
         $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_notify_queue_open ON notify_queue (account_id, sent_at)');
-        $this->ensureDefaultMailTemplate();
+        $this->ensureColumn('mail_templates', 'kind', 'TEXT NOT NULL DEFAULT \'\'');
+        $this->ensureAdminMailTemplates();
     }
 
     /** Tables whose primary key includes the account; old single-operator versions are rebuilt by the migration. */
@@ -636,12 +638,12 @@ final class Store
         $stmt->execute([$accountId, $key, $value, gmdate('c')]);
     }
 
-    /** @return list<array{id:int,name:string,subject:string,body:string,is_default:bool,updated_at:string}> */
+    /** @return list<array{id:int,name:string,subject:string,body:string,is_default:bool,kind:string,updated_at:string}> */
     public function listMailTemplates(): array
     {
-        $this->ensureDefaultMailTemplate();
+        $this->ensureAdminMailTemplates();
         $stmt = $this->pdo->prepare(
-            'SELECT id, name, subject, body, is_default, updated_at
+            'SELECT id, name, subject, body, is_default, kind, updated_at
              FROM mail_templates
              WHERE account_id = ?
              ORDER BY is_default DESC, id ASC'
@@ -651,83 +653,135 @@ final class Store
         return array_map([self::class, 'hydrateMailTemplate'], $rows);
     }
 
-    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,updated_at:string}|null */
+    /** @return list<array{id:int,name:string,subject:string,body:string,is_default:bool,kind:string,updated_at:string}> */
+    public function listAdminMailTemplates(): array
+    {
+        $this->ensureAdminMailTemplates();
+        $stmt = $this->pdo->prepare(
+            'SELECT id, name, subject, body, is_default, kind, updated_at
+             FROM mail_templates
+             WHERE account_id = ? AND kind IN (?, ?)
+             ORDER BY CASE kind WHEN ? THEN 0 ELSE 1 END, id ASC'
+        );
+        $stmt->execute([self::GLOBAL_ACCOUNT_ID, MailTemplates::KIND_PSE, MailTemplates::KIND_TNX, MailTemplates::KIND_PSE]);
+        return array_map([self::class, 'hydrateMailTemplate'], $stmt->fetchAll(\PDO::FETCH_ASSOC));
+    }
+
+    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,kind:string,updated_at:string}|null */
     public function getMailTemplate(int $id): ?array
     {
         if ($id <= 0) {
             return null;
         }
         $stmt = $this->pdo->prepare(
-            'SELECT id, name, subject, body, is_default, updated_at FROM mail_templates WHERE id = ? AND account_id = ?'
+            'SELECT id, name, subject, body, is_default, kind, updated_at FROM mail_templates WHERE id = ? AND account_id = ?'
         );
         $stmt->execute([$id, $this->accountId]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);
         return $row === false ? null : self::hydrateMailTemplate($row);
     }
 
-    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,updated_at:string} */
-    public function defaultMailTemplate(): array
+    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,kind:string,updated_at:string} */
+    public function adminMailTemplate(string $kind): array
     {
-        $templates = $this->listMailTemplates();
-        foreach ($templates as $template) {
-            if ($template['is_default']) {
-                return $template;
-            }
-        }
-        return $templates[0];
+        $this->ensureAdminMailTemplates();
+        $kind = $kind === MailTemplates::KIND_TNX ? MailTemplates::KIND_TNX : MailTemplates::KIND_PSE;
+        $stmt = $this->pdo->prepare(
+            'SELECT id, name, subject, body, is_default, kind, updated_at
+             FROM mail_templates WHERE account_id = ? AND kind = ? ORDER BY id ASC LIMIT 1'
+        );
+        $stmt->execute([self::GLOBAL_ACCOUNT_ID, $kind]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? MailTemplates::shippedTemplate($kind) + ['updated_at' => ''] : self::hydrateMailTemplate($row);
     }
 
-    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,updated_at:string} */
+    /** Own copy for this kind, otherwise the administrator default. */
+    public function sendMailTemplate(string $kind): array
+    {
+        $kind = $kind === MailTemplates::KIND_TNX ? MailTemplates::KIND_TNX : MailTemplates::KIND_PSE;
+        $stmt = $this->pdo->prepare(
+            'SELECT id, name, subject, body, is_default, kind, updated_at
+             FROM mail_templates
+             WHERE account_id = ? AND kind = ?
+             ORDER BY is_default DESC, id DESC LIMIT 1'
+        );
+        $stmt->execute([$this->accountId, $kind]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? $this->adminMailTemplate($kind) : self::hydrateMailTemplate($row);
+    }
+
+    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,kind:string,updated_at:string} */
+    public function defaultMailTemplate(): array
+    {
+        return $this->sendMailTemplate(MailTemplates::KIND_PSE);
+    }
+
+    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,kind:string,updated_at:string} */
     public function saveMailTemplate(
         ?int $id,
         string $name,
         string $subject,
         string $body,
         bool $makeDefault = false,
+        string $kind = '',
     ): array {
-        $cleanName = Mapping::text($name);
-        if ($cleanName === '') {
-            throw new \InvalidArgumentException(I18n::t('store.template_name'));
-        }
-        $cleanSubject = MailTemplates::canonicalizePlaceholders(trim((string) preg_replace('/[\r\n]+/', ' ', $subject)));
-        if ($cleanSubject === '') {
-            throw new \InvalidArgumentException(I18n::t('store.template_subject'));
-        }
-        $cleanBody = MailTemplates::canonicalizePlaceholders(MailTemplates::normalizeLineEndings($body));
-        if (MailHtml::looksLikeHtml($cleanBody)) {
-            $cleanBody = MailHtml::sanitize($cleanBody);
-        }
-        if (MailHtml::isEmpty($cleanBody)) {
-            throw new \InvalidArgumentException(I18n::t('store.template_body'));
-        }
-
+        [$cleanName, $cleanSubject, $cleanBody] = $this->cleanMailTemplate($name, $subject, $body);
+        $kind = $this->normalizeTemplateKind($kind);
         $now = gmdate('c');
         $existing = ($id !== null && $id > 0) ? $this->getMailTemplate($id) : null;
+        if ($existing !== null && $kind === '') {
+            $kind = $existing['kind'];
+        }
 
-        if ($makeDefault) {
-            $this->pdo->prepare('UPDATE mail_templates SET is_default = 0 WHERE account_id = ?')->execute([$this->accountId]);
+        if ($makeDefault && $kind !== '') {
+            $clear = $this->pdo->prepare('UPDATE mail_templates SET is_default = 0 WHERE account_id = ? AND kind = ?');
+            $clear->execute([$this->accountId, $kind]);
         }
 
         if ($existing !== null) {
             $isDefault = $makeDefault || $existing['is_default'];
             $stmt = $this->pdo->prepare(
                 'UPDATE mail_templates
-                 SET name = ?, subject = ?, body = ?, is_default = ?, updated_at = ?
+                 SET name = ?, subject = ?, body = ?, is_default = ?, kind = ?, updated_at = ?
                  WHERE id = ? AND account_id = ?'
             );
-            $stmt->execute([$cleanName, $cleanSubject, $cleanBody, $isDefault ? 1 : 0, $now, $existing['id'], $this->accountId]);
+            $stmt->execute([$cleanName, $cleanSubject, $cleanBody, $isDefault ? 1 : 0, $kind, $now, $existing['id'], $this->accountId]);
             $savedId = $existing['id'];
         } else {
-            $isDefault = $makeDefault || $this->countMailTemplates() === 0;
+            $isDefault = $makeDefault || ($kind !== '' && $this->ownTemplateForKind($kind) === null);
             $stmt = $this->pdo->prepare(
-                'INSERT INTO mail_templates (account_id, name, subject, body, is_default, updated_at)
-                 VALUES (?, ?, ?, ?, ?, ?)'
+                'INSERT INTO mail_templates (account_id, name, subject, body, is_default, kind, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)'
             );
-            $stmt->execute([$this->accountId, $cleanName, $cleanSubject, $cleanBody, $isDefault ? 1 : 0, $now]);
+            $stmt->execute([$this->accountId, $cleanName, $cleanSubject, $cleanBody, $isDefault ? 1 : 0, $kind, $now]);
             $savedId = (int) $this->pdo->lastInsertId();
         }
 
         return $this->getMailTemplate($savedId) ?? $this->defaultMailTemplate();
+    }
+
+    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,kind:string,updated_at:string} */
+    public function saveAdminMailTemplate(string $kind, string $name, string $subject, string $body): array
+    {
+        $kind = $kind === MailTemplates::KIND_TNX ? MailTemplates::KIND_TNX : MailTemplates::KIND_PSE;
+        [$cleanName, $cleanSubject, $cleanBody] = $this->cleanMailTemplate($name, $subject, $body);
+        $current = $this->adminMailTemplate($kind);
+        $now = gmdate('c');
+        if (($current['id'] ?? 0) > 0) {
+            $stmt = $this->pdo->prepare(
+                'UPDATE mail_templates
+                 SET name = ?, subject = ?, body = ?, is_default = 1, kind = ?, updated_at = ?
+                 WHERE id = ? AND account_id = ?'
+            );
+            $stmt->execute([$cleanName, $cleanSubject, $cleanBody, $kind, $now, $current['id'], self::GLOBAL_ACCOUNT_ID]);
+        } else {
+            $stmt = $this->pdo->prepare(
+                'INSERT INTO mail_templates (account_id, name, subject, body, is_default, kind, updated_at)
+                 VALUES (?, ?, ?, ?, 1, ?, ?)'
+            );
+            $stmt->execute([self::GLOBAL_ACCOUNT_ID, $cleanName, $cleanSubject, $cleanBody, $kind, $now]);
+        }
+        return $this->adminMailTemplate($kind);
     }
 
     public function deleteMailTemplate(int $id): bool
@@ -736,65 +790,37 @@ final class Store
         if ($existing === null) {
             return false;
         }
-        if ($this->countMailTemplates() <= 1) {
-            return false;
-        }
         $stmt = $this->pdo->prepare('DELETE FROM mail_templates WHERE id = ? AND account_id = ?');
         $stmt->execute([$id, $this->accountId]);
-        if ($existing['is_default']) {
-            $first = $this->pdo->prepare('SELECT id FROM mail_templates WHERE account_id = ? ORDER BY id ASC LIMIT 1');
-            $first->execute([$this->accountId]);
-            $firstId = $first->fetchColumn();
-            if ($firstId !== false) {
-                $promote = $this->pdo->prepare('UPDATE mail_templates SET is_default = 1 WHERE id = ?');
-                $promote->execute([(int) $firstId]);
-            }
-        }
         return true;
     }
 
-    private function countMailTemplates(): int
+    private function ensureAdminMailTemplates(): void
     {
-        $stmt = $this->pdo->prepare('SELECT COUNT(*) FROM mail_templates WHERE account_id = ?');
-        $stmt->execute([$this->accountId]);
-        return (int) $stmt->fetchColumn();
-    }
-
-    private function ensureDefaultMailTemplate(): void
-    {
-        if ($this->countMailTemplates() > 0) {
-            return;
+        foreach ([MailTemplates::KIND_PSE, MailTemplates::KIND_TNX] as $kind) {
+            $stmt = $this->pdo->prepare('SELECT id FROM mail_templates WHERE account_id = ? AND kind = ? LIMIT 1');
+            $stmt->execute([self::GLOBAL_ACCOUNT_ID, $kind]);
+            if ($stmt->fetchColumn() !== false) {
+                continue;
+            }
+            $shipped = MailTemplates::shippedTemplate($kind);
+            $insert = $this->pdo->prepare(
+                'INSERT INTO mail_templates (account_id, name, subject, body, is_default, kind, updated_at)
+                 VALUES (?, ?, ?, ?, 1, ?, ?)'
+            );
+            $insert->execute([
+                self::GLOBAL_ACCOUNT_ID,
+                $shipped['name'],
+                $shipped['subject'],
+                $shipped['body'],
+                $kind,
+                gmdate('c'),
+            ]);
         }
-        $stmt = $this->pdo->prepare(
-            'INSERT INTO mail_templates (account_id, name, subject, body, is_default, updated_at)
-             VALUES (?, ?, ?, ?, 1, ?)'
-        );
-        $defaults = MailTemplates::defaultTemplate();
-        $stmt->execute([
-            $this->accountId,
-            $defaults['name'],
-            $defaults['subject'],
-            $defaults['body'],
-            gmdate('c'),
-        ]);
     }
 
-    /** @return array{name:string,subject:string,body:string} */
-    public function thanksMail(): array
-    {
-        $shipped = MailTemplates::shippedTexts()['thanks'];
-        $name = trim((string) ($this->getSetting('thanks_mail_name', $shipped['name']) ?? $shipped['name']));
-        $subject = trim((string) ($this->getSetting('thanks_mail_subject', $shipped['subject']) ?? $shipped['subject']));
-        $body = (string) ($this->getSetting('thanks_mail_body', $shipped['body']) ?? $shipped['body']);
-        return [
-            'name' => $name !== '' ? $name : $shipped['name'],
-            'subject' => $subject !== '' ? $subject : $shipped['subject'],
-            'body' => $body !== '' ? $body : $shipped['body'],
-        ];
-    }
-
-    /** @return array{name:string,subject:string,body:string} */
-    public function saveThanksMail(string $name, string $subject, string $body): array
+    /** @return array{0:string,1:string,2:string} */
+    private function cleanMailTemplate(string $name, string $subject, string $body): array
     {
         $cleanName = Mapping::text($name);
         if ($cleanName === '') {
@@ -811,26 +837,95 @@ final class Store
         if (MailHtml::isEmpty($cleanBody)) {
             throw new \InvalidArgumentException(I18n::t('store.template_body'));
         }
-        $this->setSetting('thanks_mail_name', $cleanName);
-        $this->setSetting('thanks_mail_subject', $cleanSubject);
-        $this->setSetting('thanks_mail_body', $cleanBody);
+        return [$cleanName, $cleanSubject, $cleanBody];
+    }
+
+    private function normalizeTemplateKind(string $kind): string
+    {
+        return in_array($kind, [MailTemplates::KIND_PSE, MailTemplates::KIND_TNX], true) ? $kind : '';
+    }
+
+    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,kind:string,updated_at:string}|null */
+    private function ownTemplateForKind(string $kind): ?array
+    {
+        $stmt = $this->pdo->prepare(
+            'SELECT id, name, subject, body, is_default, kind, updated_at
+             FROM mail_templates WHERE account_id = ? AND kind = ? LIMIT 1'
+        );
+        $stmt->execute([$this->accountId, $kind]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        return $row === false ? null : self::hydrateMailTemplate($row);
+    }
+
+    /** @return array{name:string,subject:string,body:string} */
+    public function adminThanksMail(): array
+    {
+        return $this->thanksFromSettings(self::GLOBAL_ACCOUNT_ID, MailTemplates::shippedTexts()['thanks']);
+    }
+
+    /** @return array{name:string,subject:string,body:string} */
+    public function thanksMail(): array
+    {
+        $ownBody = $this->readSetting($this->accountId, 'thanks_mail_body', null);
+        if ($this->accountId !== self::GLOBAL_ACCOUNT_ID && is_string($ownBody) && trim($ownBody) !== '') {
+            return $this->thanksFromSettings($this->accountId, $this->adminThanksMail());
+        }
+        return $this->adminThanksMail();
+    }
+
+    /** @param array{name:string,subject:string,body:string} $fallback
+     *  @return array{name:string,subject:string,body:string} */
+    private function thanksFromSettings(int $accountId, array $fallback): array
+    {
+        $name = trim((string) ($this->readSetting($accountId, 'thanks_mail_name', $fallback['name']) ?? $fallback['name']));
+        $subject = trim((string) ($this->readSetting($accountId, 'thanks_mail_subject', $fallback['subject']) ?? $fallback['subject']));
+        $body = (string) ($this->readSetting($accountId, 'thanks_mail_body', $fallback['body']) ?? $fallback['body']);
+        return [
+            'name' => $name !== '' ? $name : $fallback['name'],
+            'subject' => $subject !== '' ? $subject : $fallback['subject'],
+            'body' => $body !== '' ? $body : $fallback['body'],
+        ];
+    }
+
+    /** @return array{name:string,subject:string,body:string} */
+    public function saveThanksMail(string $name, string $subject, string $body): array
+    {
+        $this->writeThanksMail($this->accountId, $name, $subject, $body);
         return $this->thanksMail();
     }
 
+    /** @return array{name:string,subject:string,body:string} */
+    public function saveAdminThanksMail(string $name, string $subject, string $body): array
+    {
+        $this->writeThanksMail(self::GLOBAL_ACCOUNT_ID, $name, $subject, $body);
+        return $this->adminThanksMail();
+    }
+
+    private function writeThanksMail(int $accountId, string $name, string $subject, string $body): void
+    {
+        [$cleanName, $cleanSubject, $cleanBody] = $this->cleanMailTemplate($name, $subject, $body);
+        $this->writeSetting($accountId, 'thanks_mail_name', $cleanName);
+        $this->writeSetting($accountId, 'thanks_mail_subject', $cleanSubject);
+        $this->writeSetting($accountId, 'thanks_mail_body', $cleanBody);
+    }
+
     /**
-     * @return array{version:int,default:array{name:string,subject:string,body:string},thanks:array{name:string,subject:string,body:string}}
+     * @return array{version:int,default:array{name:string,subject:string,body:string},tnx:array{name:string,subject:string,body:string},thanks:array{name:string,subject:string,body:string}}
      */
     public function exportStandardMailTexts(): array
     {
-        $default = $this->defaultMailTemplate();
+        $pse = $this->adminMailTemplate(MailTemplates::KIND_PSE);
+        $tnx = $this->adminMailTemplate(MailTemplates::KIND_TNX);
+        $pack = static fn(array $template): array => [
+            'name' => $template['name'],
+            'subject' => MailTemplates::canonicalizePlaceholders($template['subject']),
+            'body' => MailTemplates::canonicalizePlaceholders($template['body']),
+        ];
         return [
             'version' => 1,
-            'default' => [
-                'name' => $default['name'],
-                'subject' => MailTemplates::canonicalizePlaceholders($default['subject']),
-                'body' => MailTemplates::canonicalizePlaceholders($default['body']),
-            ],
-            'thanks' => $this->thanksMail(),
+            'default' => $pack($pse),
+            'tnx' => $pack($tnx),
+            'thanks' => $this->adminThanksMail(),
         ];
     }
 
@@ -838,23 +933,32 @@ final class Store
     public function importStandardMailTexts(array $payload): void
     {
         $default = is_array($payload['default'] ?? null) ? $payload['default'] : null;
+        $tnx = is_array($payload['tnx'] ?? null) ? $payload['tnx'] : null;
         $thanks = is_array($payload['thanks'] ?? null) ? $payload['thanks'] : null;
-        if ($default === null && $thanks === null) {
+        if ($default === null && $tnx === null && $thanks === null) {
             throw new \InvalidArgumentException(I18n::t('store.mail_texts_invalid'));
         }
         if ($default !== null) {
-            $current = $this->defaultMailTemplate();
-            $this->saveMailTemplate(
-                $current['id'],
+            $current = $this->adminMailTemplate(MailTemplates::KIND_PSE);
+            $this->saveAdminMailTemplate(
+                MailTemplates::KIND_PSE,
                 (string) ($default['name'] ?? $current['name']),
                 (string) ($default['subject'] ?? $current['subject']),
                 (string) ($default['body'] ?? $current['body']),
-                true,
+            );
+        }
+        if ($tnx !== null) {
+            $current = $this->adminMailTemplate(MailTemplates::KIND_TNX);
+            $this->saveAdminMailTemplate(
+                MailTemplates::KIND_TNX,
+                (string) ($tnx['name'] ?? $current['name']),
+                (string) ($tnx['subject'] ?? $current['subject']),
+                (string) ($tnx['body'] ?? $current['body']),
             );
         }
         if ($thanks !== null) {
-            $currentThanks = $this->thanksMail();
-            $this->saveThanksMail(
+            $currentThanks = $this->adminThanksMail();
+            $this->saveAdminThanksMail(
                 (string) ($thanks['name'] ?? $currentThanks['name']),
                 (string) ($thanks['subject'] ?? $currentThanks['subject']),
                 (string) ($thanks['body'] ?? $currentThanks['body']),
@@ -862,15 +966,17 @@ final class Store
         }
     }
 
-    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,updated_at:string} */
+    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,kind:string,updated_at:string} */
     private static function hydrateMailTemplate(array $row): array
     {
+        $kind = (string) ($row['kind'] ?? '');
         return [
             'id' => (int) $row['id'],
             'name' => (string) ($row['name'] ?? ''),
             'subject' => (string) ($row['subject'] ?? ''),
             'body' => (string) ($row['body'] ?? ''),
             'is_default' => ((int) ($row['is_default'] ?? 0)) !== 0,
+            'kind' => in_array($kind, [MailTemplates::KIND_PSE, MailTemplates::KIND_TNX], true) ? $kind : '',
             'updated_at' => (string) ($row['updated_at'] ?? ''),
         ];
     }

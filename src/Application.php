@@ -352,7 +352,6 @@ final class Application
             if ($this->adminSyncDisabled()) {
                 return $this->adminStatsOverview($query);
             }
-            $templates = $this->store->listMailTemplates();
             return Response::html($this->render('operator', [
                 'stations' => [],
                 'station' => null,
@@ -370,8 +369,8 @@ final class Application
                 'page_start' => 0,
                 'page_end' => 0,
                 'allowed_page_sizes' => self::ALLOWED_PAGE_SIZES,
-                'mail_templates' => $templates,
-                'selected_template_id' => $this->resolveSelectedTemplateId($query),
+                'pse_template' => $this->store->sendMailTemplate(MailTemplates::KIND_PSE),
+                'tnx_template' => $this->store->sendMailTemplate(MailTemplates::KIND_TNX),
             ]), 200);
         }
 
@@ -643,8 +642,8 @@ final class Application
         $hideElectronic = $this->resolveHideElectronicFilter($query);
         $perPage = $this->resolvePerPage($query, self::SETTING_OPERATOR_PER_PAGE);
         $requestedPage = (int) ($query['page'] ?? 1);
-        $mailTemplates = $this->store->listMailTemplates();
-        $selectedTemplateId = $this->resolveSelectedTemplateId($query);
+        $pseTemplate = $this->store->sendMailTemplate(MailTemplates::KIND_PSE);
+        $tnxTemplate = $this->store->sendMailTemplate(MailTemplates::KIND_TNX);
         try {
             $context = $this->loadStationContext($stationId, $hideElectronic, $hidePaperSent, $requestedPage, $perPage);
         } catch (WavelogError $exc) {
@@ -665,15 +664,15 @@ final class Application
                 'page_start' => 0,
                 'page_end' => 0,
                 'allowed_page_sizes' => self::ALLOWED_PAGE_SIZES,
-                'mail_templates' => $mailTemplates,
-                'selected_template_id' => $selectedTemplateId,
+                'pse_template' => $pseTemplate,
+                'tnx_template' => $tnxTemplate,
             ]));
         }
         $notes = array_values(array_filter([$notice, $context['notice'] ?? null], static fn($value) => is_string($value) && $value !== ''));
         $context['notice'] = $notes === [] ? null : implode(' ', $notes);
         $context['error'] = $error ?: ($context['error'] ?? null);
-        $context['mail_templates'] = $mailTemplates;
-        $context['selected_template_id'] = $selectedTemplateId;
+        $context['pse_template'] = $pseTemplate;
+        $context['tnx_template'] = $tnxTemplate;
         $currentStation = is_array($context['station'] ?? null) ? $context['station'] : null;
         $currentStationId = $currentStation !== null ? (int) $currentStation['id'] : 0;
         $context['design_choices'] = $currentStation !== null ? $this->designChoices($currentStationId, $currentStation) : [];
@@ -1561,7 +1560,7 @@ final class Application
         $sent = 0;
         $skipped = [];
         $failed = [];
-        $template = $this->resolveSendTemplate($post);
+        $template = $this->store->sendMailTemplate(MailTemplates::KIND_PSE);
         $runId = $this->store->startRun($stationId, $design['design_id'], $design['name']);
         $layout = $this->layoutFor($design, $stationId);
         try {
@@ -1617,6 +1616,8 @@ final class Application
                 $contact = $this->resolveContactNames($qso, true, null);
                 $fields = $this->cardFieldsFor($qso, $station, $contact);
                 $thanks = $request !== null && $request['received'];
+                $kind = MailTemplates::kindForFields($fields);
+                $template = $this->store->sendMailTemplate($kind);
                 if ($thanks) {
                     $fields['pse_qsl'] = false;
                     $fields['tnx_qsl'] = true;
@@ -1642,7 +1643,7 @@ final class Application
                     (string) ($station['callsign'] ?? ''),
                 );
                 $recordToken = (string) $record['token'];
-                $confirmUrl = $thanks ? '' : $this->confirmUrl($recordToken);
+                $confirmUrl = ($thanks || !empty($fields['tnx_qsl'])) ? '' : $this->confirmUrl($recordToken);
                 $reply = !$thanks && $this->inboxActive()
                     ? SmtpMailer::replyHeaders($this->config, $this->store->assignReplyKey($recordToken))
                     : null;
@@ -3141,8 +3142,8 @@ final class Application
             'page_start' => 0,
             'page_end' => 0,
             'allowed_page_sizes' => self::ALLOWED_PAGE_SIZES,
-            'mail_templates' => [],
-            'selected_template_id' => 0,
+            'pse_template' => null,
+            'tnx_template' => null,
             'pending_requests' => $this->store->countPendingQslRequests(),
         ]));
     }
@@ -4211,29 +4212,48 @@ final class Application
     private function mailTemplatesPage(array $query): Response
     {
         $templates = $this->store->listMailTemplates();
+        $adminTemplates = $this->store->listAdminMailTemplates();
         $stationId = (int) ($query['station_id'] ?? 0);
         $station = $this->tryLoadStation($stationId);
         $effectiveStationId = $station !== null ? (int) ($station['id'] ?? $stationId) : $stationId;
         $isNew = self::toBool($query['neu'] ?? false);
         $requestedId = (int) ($query['id'] ?? 0);
+        $requestedKind = (string) ($query['vorgabe'] ?? '');
+        $adminKind = in_array($requestedKind, [MailTemplates::KIND_PSE, MailTemplates::KIND_TNX], true) ? $requestedKind : '';
+        $editingAdmin = false;
+        $copyKind = '';
 
         if ($isNew) {
-            $defaults = MailTemplates::defaultTemplate();
+            $copyKind = in_array((string) ($query['art'] ?? ''), [MailTemplates::KIND_PSE, MailTemplates::KIND_TNX], true)
+                ? (string) $query['art']
+                : MailTemplates::KIND_PSE;
+            $defaults = $this->store->adminMailTemplate($copyKind);
             $editing = [
                 'id' => 0,
                 'name' => '',
                 'subject' => $defaults['subject'],
                 'body' => $defaults['body'],
                 'is_default' => false,
+                'kind' => $copyKind,
                 'updated_at' => '',
             ];
+        } elseif ($requestedId > 0) {
+            $editing = $this->store->getMailTemplate($requestedId);
+            $editing ??= $this->store->adminMailTemplate(MailTemplates::KIND_PSE);
+            $editingAdmin = $editing !== null && $this->store->getMailTemplate($requestedId) === null;
+        } elseif ($adminKind !== '') {
+            $editing = $this->store->adminMailTemplate($adminKind);
+            $editingAdmin = true;
         } else {
-            $editing = $requestedId > 0 ? $this->store->getMailTemplate($requestedId) : null;
-            $editing ??= $this->store->defaultMailTemplate();
+            $editing = $this->store->adminMailTemplate(MailTemplates::KIND_PSE);
+            $editingAdmin = true;
         }
 
+        $editKind = (string) ($editing['kind'] ?? MailTemplates::KIND_PSE);
         $sampleFields = MailTemplates::sampleFields($station);
-        $sampleConfirmUrl = $this->confirmUrl('vorschau');
+        $sampleFields['pse_qsl'] = $editKind !== MailTemplates::KIND_TNX;
+        $sampleFields['tnx_qsl'] = $editKind === MailTemplates::KIND_TNX;
+        $sampleConfirmUrl = $editKind === MailTemplates::KIND_TNX ? '' : $this->confirmUrl('vorschau');
         $sampleVariables = MailTemplates::variablesFromFields($sampleFields, $sampleConfirmUrl);
         $stationCall = $sampleVariables['{{station}}'] !== '' ? $sampleVariables['{{station}}'] : 'DO4XY';
         $sampleAttachment = Store::cardFileName($stationCall, (string) $sampleVariables['{{callsign}}'], null, '3f9a1c0b7d2e4a61');
@@ -4241,7 +4261,7 @@ final class Application
         $previewLogoUrl = $this->localUrl('/app-logo');
         $editing['subject'] = MailTemplates::canonicalizePlaceholders((string) ($editing['subject'] ?? ''));
         $editing['body'] = MailHtml::toEditorHtml((string) ($editing['body'] ?? ''));
-        $thanks = $this->store->thanksMail();
+        $thanks = $this->isAdmin() ? $this->store->adminThanksMail() : $this->store->thanksMail();
         $thanks['subject'] = MailTemplates::canonicalizePlaceholders($thanks['subject']);
         $thanksEditor = $thanks;
         $thanksEditor['body'] = MailHtml::toEditorHtml($thanks['body']);
@@ -4254,10 +4274,15 @@ final class Application
             '',
             $previewLogoUrl,
         );
+        $canEdit = !$editingAdmin || $this->isAdmin();
 
         return Response::html($this->render('mail_templates', [
             'templates' => $templates,
+            'admin_templates' => $adminTemplates,
             'editing' => $editing,
+            'editing_admin' => $editingAdmin,
+            'can_edit' => $canEdit,
+            'is_admin' => $this->isAdmin(),
             'is_new' => $isNew,
             'station_id' => $effectiveStationId,
             'station' => $station,
@@ -4269,6 +4294,7 @@ final class Application
             'preview' => $renderedPreview,
             'thanks' => $thanksEditor,
             'thanks_preview' => $thanksPreview,
+            'thanks_own' => !$this->isAdmin(),
             'notice' => isset($query['notice']) ? (string) $query['notice'] : null,
             'error' => isset($query['error']) ? (string) $query['error'] : null,
         ]));
@@ -4278,38 +4304,50 @@ final class Application
     {
         $stationId = (int) ($post['station_id'] ?? 0);
         $saveAsNew = self::toBool($post['save_as_new'] ?? false);
-        $id = $saveAsNew ? null : ((int) ($post['id'] ?? 0) ?: null);
+        $adminKind = (string) ($post['vorgabe'] ?? '');
+        $saveAdmin = !$saveAsNew && $this->isAdmin() && in_array($adminKind, [MailTemplates::KIND_PSE, MailTemplates::KIND_TNX], true);
+        $id = $saveAsNew || $saveAdmin ? null : ((int) ($post['id'] ?? 0) ?: null);
         $name = (string) ($post['name'] ?? '');
         $subject = (string) ($post['subject'] ?? '');
         $body = (string) ($post['body'] ?? '');
+        $kind = (string) ($post['kind'] ?? '');
         $makeDefault = self::toBool($post['is_default'] ?? false);
 
+        if (!$saveAdmin && !$saveAsNew && $id === null && in_array($adminKind, [MailTemplates::KIND_PSE, MailTemplates::KIND_TNX], true) && !$this->isAdmin()) {
+            return $this->templateRedirect($stationId, ['vorgabe' => $adminKind, 'error' => I18n::t('msg.template_admin_only')]);
+        }
+
         try {
-            $saved = $this->store->saveMailTemplate($id, $name, $subject, $body, $makeDefault);
+            if ($saveAdmin) {
+                $saved = $this->store->saveAdminMailTemplate($adminKind, $name, $subject, $body);
+            } else {
+                if ($saveAsNew && $kind === '' && in_array($adminKind, [MailTemplates::KIND_PSE, MailTemplates::KIND_TNX], true)) {
+                    $kind = $adminKind;
+                    $makeDefault = true;
+                }
+                $saved = $this->store->saveMailTemplate($id, $name, $subject, $body, $makeDefault, $kind);
+            }
         } catch (\InvalidArgumentException $exc) {
             $params = ['error' => $exc->getMessage()];
-            if ($stationId > 0) {
-                $params['station_id'] = $stationId;
-            }
-            if ($id !== null) {
+            if ($saveAdmin) {
+                $params['vorgabe'] = $adminKind;
+            } elseif ($id !== null) {
                 $params['id'] = $id;
             } else {
                 $params['neu'] = '1';
             }
-            return Response::redirect($this->localUrl('/vorlagen?' . http_build_query($params)));
+            return $this->templateRedirect($stationId, $params);
         }
 
-        if ($makeDefault) {
-            $this->store->setSetting(self::SETTING_SELECTED_TEMPLATE, (string) $saved['id']);
-        }
         $params = [
-            'id' => $saved['id'],
-            'notice' => $id === null ? I18n::t('msg.template_created') : I18n::t('msg.template_saved'),
+            'notice' => $id === null && !$saveAdmin ? I18n::t('msg.template_created') : I18n::t('msg.template_saved'),
         ];
-        if ($stationId > 0) {
-            $params['station_id'] = $stationId;
+        if ($saveAdmin) {
+            $params['vorgabe'] = $adminKind;
+        } else {
+            $params['id'] = $saved['id'];
         }
-        return Response::redirect($this->localUrl('/vorlagen?' . http_build_query($params)));
+        return $this->templateRedirect($stationId, $params);
     }
 
     private function deleteMailTemplate(array $post): Response
@@ -4317,42 +4355,33 @@ final class Application
         $stationId = (int) ($post['station_id'] ?? 0);
         $id = (int) ($post['id'] ?? 0);
         $deleted = $this->store->deleteMailTemplate($id);
-        $params = [];
-        if ($stationId > 0) {
-            $params['station_id'] = $stationId;
-        }
-        if ($deleted) {
-            $selected = (int) ($this->store->getSetting(self::SETTING_SELECTED_TEMPLATE, '0') ?? '0');
-            if ($selected === $id) {
-                $this->store->setSetting(self::SETTING_SELECTED_TEMPLATE, (string) $this->store->defaultMailTemplate()['id']);
-            }
-            $params['notice'] = I18n::t('msg.template_deleted');
-        } else {
-            if ($id > 0) {
-                $params['id'] = $id;
-            }
-            $params['error'] = I18n::t('msg.template_last');
-        }
-        return Response::redirect($this->localUrl('/vorlagen?' . http_build_query($params)));
+        $params = $deleted
+            ? ['notice' => I18n::t('msg.template_deleted')]
+            : ['error' => I18n::t('msg.template_missing')];
+        return $this->templateRedirect($stationId, $params);
     }
 
     private function saveThanksMail(array $post): Response
     {
         $stationId = (int) ($post['station_id'] ?? 0);
         try {
-            $this->store->saveThanksMail(
+            $save = $this->isAdmin()
+                ? $this->store->saveAdminThanksMail(...)
+                : $this->store->saveThanksMail(...);
+            $save(
                 (string) ($post['thanks_name'] ?? ''),
                 (string) ($post['thanks_subject'] ?? ''),
                 (string) ($post['thanks_body'] ?? ''),
             );
         } catch (\InvalidArgumentException $exc) {
-            $params = ['error' => $exc->getMessage()];
-            if ($stationId > 0) {
-                $params['station_id'] = $stationId;
-            }
-            return Response::redirect($this->localUrl('/vorlagen?' . http_build_query($params)));
+            return $this->templateRedirect($stationId, ['error' => $exc->getMessage()]);
         }
-        $params = ['notice' => I18n::t('msg.thanks_saved')];
+        return $this->templateRedirect($stationId, ['notice' => I18n::t('msg.thanks_saved')]);
+    }
+
+    /** @param array<string, scalar> $params */
+    private function templateRedirect(int $stationId, array $params): Response
+    {
         if ($stationId > 0) {
             $params['station_id'] = $stationId;
         }
@@ -4361,6 +4390,9 @@ final class Application
 
     private function exportMailTexts(): Response
     {
+        if (!$this->isAdmin()) {
+            return $this->accessDenied(I18n::t('msg.template_admin_only'), 403);
+        }
         $payload = $this->store->exportStandardMailTexts();
         $json = json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
         return new Response(200, (string) $json . "\n", [
@@ -4372,6 +4404,9 @@ final class Application
     /** @param array<string, mixed> $files */
     private function importMailTexts(array $post, array $files): Response
     {
+        if (!$this->isAdmin()) {
+            return $this->accessDenied(I18n::t('msg.template_admin_only'), 403);
+        }
         $stationId = (int) ($post['station_id'] ?? 0);
         $upload = is_array($files['mailtexte'] ?? null) ? $files['mailtexte'] : [];
         $tmp = (string) ($upload['tmp_name'] ?? '');

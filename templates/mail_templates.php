@@ -6,9 +6,15 @@ $assetBase = (string) ($assetBase ?? '');
 $stationId = (int) ($station_id ?? 0);
 $stationQuery = $stationId > 0 ? '?station_id=' . $stationId : '';
 $templates = is_array($templates ?? null) ? $templates : [];
+$adminTemplates = is_array($admin_templates ?? null) ? $admin_templates : [];
 $editing = is_array($editing ?? null) ? $editing : \QslMail\MailTemplates::defaultTemplate();
 $thanks = is_array($thanks ?? null) ? $thanks : \QslMail\MailTemplates::thanksTemplate();
 $isNew = !empty($is_new);
+$editingAdmin = !empty($editing_admin);
+$canEdit = !isset($can_edit) || !empty($can_edit);
+$isAdmin = !empty($is_admin);
+$thanksOwn = !empty($thanks_own);
+$editKind = (string) ($editing['kind'] ?? '');
 $variables = is_array($variables ?? null) ? $variables : [];
 $sampleVariables = is_array($sample_variables ?? null) ? $sample_variables : [];
 $sampleAttachment = (string) ($sample_attachment ?? 'qsl-DO4XY-DL1SEP.png');
@@ -24,6 +30,11 @@ if ($stationId > 0) {
 }
 if ($isNew) {
     $langSwitchQuery['neu'] = '1';
+    if ($editKind !== '') {
+        $langSwitchQuery['art'] = $editKind;
+    }
+} elseif ($editingAdmin && $editKind !== '') {
+    $langSwitchQuery['vorgabe'] = $editKind;
 } elseif (!empty($editing['id'])) {
     $langSwitchQuery['id'] = (string) (int) $editing['id'];
 }
@@ -81,14 +92,34 @@ $editorToolbar = static function (string $target) use ($h, $tr): void {
           <h2><?= $h($tr('templates.heading')) ?></h2>
           <a class="button" href="<?= $h($basePath) ?>/vorlagen?neu=1<?= $stationId > 0 ? '&amp;station_id=' . $h($stationId) : '' ?>"><?= $h($tr('templates.new')) ?></a>
         </div>
+        <h3 class="template-group"><?= $h($tr('templates.admin_heading')) ?></h3>
         <ul class="template-list">
+          <?php foreach ($adminTemplates as $item): ?>
+          <?php $active = $editingAdmin && (string) ($item['kind'] ?? '') === $editKind; ?>
+          <li>
+            <a class="template-item<?= $active ? ' active' : '' ?>" href="<?= $h($basePath) ?>/vorlagen?vorgabe=<?= $h($item['kind']) ?><?= $stationId > 0 ? '&amp;station_id=' . $h($stationId) : '' ?>">
+              <span class="template-item-title">
+                <strong><?= $h($item['name']) ?></strong>
+                <span class="filter-badge"><?= $h(($item['kind'] ?? '') === 'tnx' ? $tr('templates.tnx_badge') : $tr('templates.pse_badge')) ?></span>
+              </span>
+              <span class="muted template-item-sub"><?= $h($item['subject']) ?></span>
+            </a>
+          </li>
+          <?php endforeach; ?>
+        </ul>
+        <h3 class="template-group"><?= $h($tr('templates.own_heading')) ?></h3>
+        <ul class="template-list">
+          <?php if ($templates === []): ?>
+          <li class="muted"><?= $h($tr('templates.own_empty')) ?></li>
+          <?php endif; ?>
           <?php foreach ($templates as $item): ?>
-          <?php $active = !$isNew && (int) $item['id'] === (int) ($editing['id'] ?? 0); ?>
+          <?php $active = !$isNew && !$editingAdmin && (int) $item['id'] === (int) ($editing['id'] ?? 0); ?>
           <li>
             <a class="template-item<?= $active ? ' active' : '' ?>" href="<?= $h($basePath) ?>/vorlagen?id=<?= $h($item['id']) ?><?= $stationId > 0 ? '&amp;station_id=' . $h($stationId) : '' ?>">
               <span class="template-item-title">
                 <strong><?= $h($item['name']) ?></strong>
-                <?php if (!empty($item['is_default'])): ?><span class="filter-badge"><?= $h($tr('templates.default_badge')) ?></span><?php endif; ?>
+                <?php if (($item['kind'] ?? '') === 'pse'): ?><span class="filter-badge"><?= $h($tr('templates.own_pse_badge')) ?></span><?php endif; ?>
+                <?php if (($item['kind'] ?? '') === 'tnx'): ?><span class="filter-badge"><?= $h($tr('templates.own_tnx_badge')) ?></span><?php endif; ?>
               </span>
               <span class="muted template-item-sub"><?= $h($item['subject']) ?></span>
             </a>
@@ -99,6 +130,7 @@ $editorToolbar = static function (string $target) use ($h, $tr): void {
           <?= $h($tr('templates.pick_on_overview')) ?>
           <a href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>"><?= $h($tr('nav.overview')) ?></a>
         </p>
+        <?php if ($isAdmin): ?>
         <div class="mail-texts-io">
           <h3><?= $h($tr('templates.io_heading')) ?></h3>
           <p class="muted"><?= $h($tr('templates.io_help')) ?></p>
@@ -117,24 +149,30 @@ $editorToolbar = static function (string $target) use ($h, $tr): void {
             <button type="submit"><?= $h($tr('templates.import')) ?></button>
           </form>
         </div>
+        <?php endif; ?>
       </aside>
 
       <div class="template-main">
         <section class="panel card">
-          <h2><?= $isNew ? $h($tr('templates.create')) : $h($tr('templates.edit', (string) ($editing['name'] ?? ''))) ?></h2>
+          <h2><?= $isNew ? $h($tr('templates.create')) : $h($tr($editingAdmin ? 'templates.edit_admin' : 'templates.edit', (string) ($editing['name'] ?? ''))) ?></h2>
+          <?php if ($editingAdmin && !$canEdit): ?><p class="muted"><?= $h($tr('templates.admin_readonly')) ?></p><?php endif; ?>
           <form method="post" action="<?= $h($basePath) ?>/vorlagen/speichern" id="template-editor-form">
             <?= $csrfField ?? '' ?>
             <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
-            <?php if (!$isNew && !empty($editing['id'])): ?>
+            <?php if ($editingAdmin && $editKind !== ''): ?>
+            <input type="hidden" name="vorgabe" value="<?= $h($editKind) ?>">
+            <?php endif; ?>
+            <?php if (!$isNew && !$editingAdmin && !empty($editing['id'])): ?>
             <input type="hidden" name="id" value="<?= $h($editing['id']) ?>">
             <?php endif; ?>
+            <input type="hidden" name="kind" value="<?= $h($editKind) ?>">
 
             <div class="editor-grid">
               <label><?= $h($tr('templates.name')) ?>
-                <input type="text" name="name" id="tpl-name" class="text-input" value="<?= $h($editing['name'] ?? '') ?>" placeholder="<?= $h($tr('templates.name_placeholder')) ?>" maxlength="80" required>
+                <input type="text" name="name" id="tpl-name" class="text-input" value="<?= $h($editing['name'] ?? '') ?>" placeholder="<?= $h($tr('templates.name_placeholder')) ?>" maxlength="80" required<?= $canEdit ? '' : ' readonly' ?>>
               </label>
               <label><?= $h($tr('templates.subject')) ?>
-                <input type="text" name="subject" id="tpl-subject" class="text-input" value="<?= $h($editing['subject'] ?? '') ?>" placeholder="QSL {{station}} &lt;&gt; {{callsign}}" maxlength="180" required>
+                <input type="text" name="subject" id="tpl-subject" class="text-input" value="<?= $h($editing['subject'] ?? '') ?>" placeholder="QSL {{station}} &lt;&gt; {{callsign}}" maxlength="180" required<?= $canEdit ? '' : ' readonly' ?>>
               </label>
             </div>
 
@@ -161,25 +199,29 @@ $editorToolbar = static function (string $target) use ($h, $tr): void {
             <div class="mail-editor-block">
               <span class="mail-editor-label"><?= $h($tr('templates.body')) ?></span>
               <?php $editorToolbar('tpl-body-editor'); ?>
-              <div class="mail-editor" id="tpl-body-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="<?= $h($tr('templates.body')) ?>"><?= $editing['body'] ?? '' ?></div>
+              <div class="mail-editor" id="tpl-body-editor" contenteditable="<?= $canEdit ? 'true' : 'false' ?>" role="textbox" aria-multiline="true" aria-label="<?= $h($tr('templates.body')) ?>"><?= $editing['body'] ?? '' ?></div>
               <textarea name="body" id="tpl-body" class="template-textarea mail-editor-source" hidden required><?= $h($editing['body'] ?? '') ?></textarea>
             </div>
             <p class="muted" style="margin:0.4rem 0 0.85rem;font-size:0.84rem;">
               <?= $h($tr('templates.card_tip')) ?>
             </p>
 
+            <?php if (!$editingAdmin): ?>
             <label class="inline-check" style="margin-bottom:1rem;">
-              <input type="checkbox" name="is_default" value="1"<?= !empty($editing['is_default']) ? ' checked' : '' ?>>
-              <?= $h($tr('templates.default')) ?> <?= qsl_help_tip('template_default') ?>
+              <input type="checkbox" name="is_default" value="1"<?= !empty($editing['is_default']) || $isNew ? ' checked' : '' ?>>
+              <?= $h($editKind === 'tnx' ? $tr('templates.default_tnx') : $tr('templates.default_pse')) ?> <?= qsl_help_tip('template_default') ?>
             </label>
+            <?php endif; ?>
 
             <div class="row actions">
+              <?php if ($canEdit): ?>
               <button type="submit"><?= $h($tr('templates.save')) ?></button>
-              <?php if (!$isNew && !empty($editing['id'])): ?>
-              <button type="submit" class="secondary" name="save_as_new" value="1"><?= $h($tr('templates.copy')) ?></button>
-              <?php if (count($templates) > 1): ?>
-              <button type="submit" class="danger" formaction="<?= $h($basePath) ?>/vorlagen/loeschen" formnovalidate onclick="return confirm(<?= $h(json_encode($tr('templates.delete_confirm'), JSON_UNESCAPED_UNICODE)) ?>);"><?= $h($tr('templates.delete')) ?></button>
               <?php endif; ?>
+              <?php if (!$isNew): ?>
+              <button type="submit" class="secondary" name="save_as_new" value="1"><?= $h($tr('templates.copy')) ?></button>
+              <?php endif; ?>
+              <?php if (!$isNew && !$editingAdmin && !empty($editing['id'])): ?>
+              <button type="submit" class="danger" formaction="<?= $h($basePath) ?>/vorlagen/loeschen" formnovalidate onclick="return confirm(<?= $h(json_encode($tr('templates.delete_confirm'), JSON_UNESCAPED_UNICODE)) ?>);"><?= $h($tr('templates.delete')) ?></button>
               <?php endif; ?>
               <a class="button secondary" href="<?= $h($basePath) ?>/<?= $h($stationQuery) ?>"><?= $h($tr('templates.back')) ?></a>
             </div>
@@ -219,7 +261,7 @@ $editorToolbar = static function (string $target) use ($h, $tr): void {
 
         <section class="panel card" id="thanks-mail-panel">
           <h2><?= $h($tr('templates.thanks')) ?></h2>
-          <p class="muted" style="margin-top:0"><?= $h($tr('templates.thanks_help')) ?></p>
+          <p class="muted" style="margin-top:0"><?= $h($tr($thanksOwn ? 'templates.thanks_help_own' : 'templates.thanks_help')) ?></p>
           <form method="post" action="<?= $h($basePath) ?>/vorlagen/dank" id="thanks-editor-form">
             <?= $csrfField ?? '' ?>
             <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">

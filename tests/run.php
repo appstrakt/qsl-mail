@@ -1147,11 +1147,12 @@ check(
     && $optStored['comment'] === 'Direkt beim Versand geändert',
     'Beim Versand übergebene Kartenfelder bleiben lokal gespeichert'
 );
-preg_match('#/bestaetigen/([A-Za-z0-9_-]+)#', (string) ($optSent[0]['text'] ?? ''), $optTokenMatch);
-$optConfirmCard = $optReloadedApp->handle('GET', '/bestaetigen/' . ($optTokenMatch[1] ?? '') . '/karte');
+$optSentRow = $optReloadedApp->store->latestByQso(101);
+$optConfirmCard = $optReloadedApp->handle('GET', '/bestaetigen/' . (string) ($optSentRow['token'] ?? '') . '/karte');
 check(
-    $optConfirmCard->status === 200 && $optConfirmCard->body === $optAttachment,
-    'Bestätigungskarte entspricht exakt dem versendeten E-Mail-Anhang'
+    !str_contains((string) ($optSent[0]['text'] ?? ''), '/bestaetigen/')
+    && $optConfirmCard->status === 200 && $optConfirmCard->body === $optAttachment,
+    'TNX-Versand enthält keinen Bestätigungslink; die gespeicherte Karte bleibt über den Token erreichbar'
 );
 
 check(
@@ -1568,14 +1569,13 @@ check($nameSend->status === 303 && count($nameSent) === 2, 'Versand mit Vor- und
 check(
     ($nameSent[0]['first_name'] ?? '') === 'Thomas'
     && ($nameSent[0]['last_name'] ?? '') === 'Sachs'
-    && str_contains((string) ($nameSent[0]['text'] ?? ''), 'Hallo DL1SEP,')
-    && str_contains((string) ($nameSent[0]['text'] ?? ''), 'Hello DL1SEP,'),
+    && str_contains((string) ($nameSent[0]['text'] ?? ''), 'Dear DL1SEP,'),
     'E-Mail übernimmt Vor- und Nachname und begrüßt mit dem Rufzeichen'
 );
 check(
     ($nameSent[1]['first_name'] ?? '') === ''
     && ($nameSent[1]['last_name'] ?? '') === ''
-    && str_contains((string) ($nameSent[1]['text'] ?? ''), 'Hallo DL2COMB,'),
+    && str_contains((string) ($nameSent[1]['text'] ?? ''), 'Dear DL2COMB,'),
     'E-Mail ohne getrennte Namensfelder bleibt bei der Rufzeichen-Anrede'
 );
 $sendRecordSep = $nameReloaded->store->latestByQso(401);
@@ -1683,9 +1683,15 @@ $tplApp = new Application(
         $tplSent[] = $message;
     }),
 );
-$defaultTemplates = $tplApp->store->listMailTemplates();
-check(count($defaultTemplates) === 1 && $defaultTemplates[0]['is_default'] === true, 'Standard-E-Mail-Vorlage wird automatisch angelegt');
-check($tplApp->store->deleteMailTemplate($defaultTemplates[0]['id']) === false, 'Letzte E-Mail-Vorlage lässt sich nicht löschen');
+$adminTemplates = $tplApp->store->listAdminMailTemplates();
+check(
+    count($adminTemplates) === 2
+    && $adminTemplates[0]['kind'] === 'pse'
+    && $adminTemplates[1]['kind'] === 'tnx'
+    && $tplApp->store->listMailTemplates() === [],
+    'Admin-Vorgaben für PSE QSL und TNX QSL werden angelegt, ohne eine Kontovorlage zu erzeugen'
+);
+check($tplApp->store->adminMailTemplate('pse')['name'] === 'Standard (EN)', 'PSE-Vorgabe kommt aus der ersetzten mailtexte.json');
 
 $editorPage = $tplApp->handle('GET', '/vorlagen', ['station_id' => '1']);
 check(
@@ -1709,10 +1715,12 @@ $createTplResp = $tplApp->handle('POST', '/vorlagen/speichern', [], [
     'body' => "Lieber {{vorname}} {{nachname}},\n"
         . "danke für das {{mode}}-QSO auf {{band}} MHz (RST {{rst}}, {{pse_tnx}})!\n"
         . "{{kommentar}}\n{{qsl_karte}}\n{{bestaetigungslink}}\n",
+    'kind' => 'pse',
+    'is_default' => '1',
 ]);
 check($createTplResp->status === 303, 'Neue alternative E-Mail-Vorlage wird gespeichert');
 $allTemplates = $tplApp->store->listMailTemplates();
-check(count($allTemplates) === 2, 'Alternative E-Mail-Vorlage ist zusätzlich zur Standard-Vorlage gespeichert');
+check(count($allTemplates) === 1, 'Eigene PSE-Vorlage ist zusätzlich zur Admin-Vorgabe gespeichert');
 $customTpl = null;
 foreach ($allTemplates as $item) {
     if ($item['name'] === 'Persönlich mit Karte') {
@@ -1723,11 +1731,10 @@ check($customTpl !== null, 'Neu angelegte Vorlage ist im Speicher auffindbar');
 
 $overviewWithTemplates = $tplApp->handle('GET', '/', ['station_id' => '1']);
 check(
-    str_contains($overviewWithTemplates->body, 'name="template_id"')
-    && str_contains($overviewWithTemplates->body, 'Standard (DE/EN)')
-    && str_contains($overviewWithTemplates->body, 'Persönlich mit Karte')
+    str_contains($overviewWithTemplates->body, 'PSE QSL: Persönlich mit Karte')
+    && str_contains($overviewWithTemplates->body, 'TNX QSL:')
     && str_contains($overviewWithTemplates->body, '<strong class="callsign">DL1SEP</strong>'),
-    'Übersicht bietet Vorlagenauswahl vor dem Versandlauf bei unveränderter Tabelle'
+    'Übersicht nennt die PSE- und TNX-Vorlage vor dem Versandlauf bei unveränderter Tabelle'
 );
 
 $tplApp->handle('POST', '/kartenfelder', [], [
@@ -1738,7 +1745,7 @@ $tplApp->handle('POST', '/kartenfelder', [], [
 ]);
 $sendWithCustom = $tplApp->handle('POST', '/senden', [], withDesign([
     'station_id' => '1',
-    'template_id' => (string) $customTpl['id'],
+    'pse_qsl' => ['501' => '1'],
     'qso_id' => ['501'],
 ]));
 check($sendWithCustom->status === 303 && count($tplSent) === 1, 'Versand mit ausgewählter alternativer Vorlage klappt');
@@ -1759,9 +1766,10 @@ $editTplResp = $tplApp->handle('POST', '/vorlagen/speichern', [], [
     'name' => 'Persönlich bearbeitet',
     'subject' => 'QSL {{station}} <> {{rufzeichen}}',
     'body' => "Hallo {{anrede}},\n{{bestaetigungslink}}\n",
+    'kind' => 'pse',
     'is_default' => '1',
 ]);
-check($editTplResp->status === 303 && $tplApp->store->defaultMailTemplate()['name'] === 'Persönlich bearbeitet', 'Vorlage lässt sich bearbeiten und als Standard setzen');
+check($editTplResp->status === 303 && $tplApp->store->sendMailTemplate('pse')['name'] === 'Persönlich bearbeitet', 'Eigene PSE-Vorlage lässt sich bearbeiten und für den Versand setzen');
 
 $delTplResp = $tplApp->handle('POST', '/vorlagen/loeschen', [], [
     'station_id' => '1',
@@ -1769,9 +1777,9 @@ $delTplResp = $tplApp->handle('POST', '/vorlagen/loeschen', [], [
 ]);
 check(
     $delTplResp->status === 303
-    && count($tplApp->store->listMailTemplates()) === 1
-    && $tplApp->store->defaultMailTemplate()['name'] === 'Standard (DE/EN)',
-    'Löschen einer alternativen Standard-Vorlage befördert die verbleibende Vorlage sauber zurück zum Standard'
+    && $tplApp->store->listMailTemplates() === []
+    && $tplApp->store->sendMailTemplate('pse')['name'] === 'Standard (EN)',
+    'Löschen der eigenen PSE-Vorlage lässt wieder die Admin-Vorgabe gelten'
 );
 
 check(
@@ -7241,7 +7249,7 @@ check(
 $qthApp->store->useAccount($qthIdA);
 $qthFixed = QslMail\CardLayout::normalize(['elements' => [['id' => 't1', 'type' => 'text', 'text' => 'Fester Ort', 'x' => 0.1, 'y' => 0.2, 'w' => 0.5, 'size' => 12]]]);
 $qthApp->store->saveLayout('station:1', $qthFixed);
-$qthApp->store->saveMailTemplate(null, 'QTH', 'QTH', 'Aus {{station_ort}} {{bestaetigungslink}}', true);
+$qthApp->store->saveMailTemplate(null, 'QTH', 'QTH', 'Aus {{station_ort}} {{bestaetigungslink}}', true, 'pse');
 $qthApp->handle('POST', '/senden', [], withDesign(['csrf_token' => $qthCsrf, 'station_id' => '1', 'qso_id' => ['42']], 'station'), [], null, $qthA);
 $qthApp->handle('POST', '/senden', [], withDesign(['csrf_token' => $qthCsrf, 'station_id' => '2', 'qso_id' => ['43']], 'station'), [], null, $qthA);
 $qthApp->store->useAccount($qthIdA);
@@ -7708,15 +7716,18 @@ check(str_contains($txPage, 'name="pse_qsl[45]" value="1">') && str_contains($tx
     'Früher doppelt gespeicherte Häkchen ergeben überall nur TNX QSL');
 $txApp->handle('POST', '/senden', [], withDesign(['station_id' => '1', 'qso_id' => ['45'], 'card_present' => ['45' => '1'], 'pse_qsl' => ['45' => '1'], 'tnx_qsl' => ['45' => '1']]));
 check(count($txEnv->sent) === 1 && $txMarks($txEnv->sent[0]['attachment']) === [false, true] && $txTicks(45) === [false, true]
-    && str_contains($txEnv->sent[0]['text'], '/bestaetigen/'), 'Manueller Versand mit beiden Häkchen sendet nur TNX QSL');
+    && !str_contains($txEnv->sent[0]['text'], '/bestaetigen/')
+    && !str_contains($txEnv->sent[0]['text'], 'upload')
+    && !str_contains(strtolower($txEnv->sent[0]['text']), 'confirm receipt'),
+    'Manueller Versand mit beiden Häkchen sendet nur TNX QSL ohne Bestätigung und ohne Upload');
 
 $txAsk = static function (string $date, ?string $img) use ($txApp, $rqForm): void {
     $hit = $txApp->handle('POST', '/request', [], ['target' => 'DO4XY', 'date' => $date, 'time' => '14:05'] + $rqForm);
     $txApp->handle('POST', (string) parse_url($hit->headers['Location'] ?? '', PHP_URL_PATH), [], [], $img === null ? [] : ['card' => uploadFile($img, 'foto.png')]);
 };
-$txIsThanks = static fn(array $m): bool => str_contains($m['text'] ?? '', 'vielen Dank für das QSO') && str_contains($m['text'] ?? '', 'no further reply is needed')
+$txIsThanks = static fn(array $m): bool => str_contains($m['text'] ?? '', 'thank you for the QSO') && str_contains($m['text'] ?? '', 'no further reply is needed')
     && !str_contains($m['text'], '/bestaetigen/') && !str_contains($m['text'], 'EIGENE VORLAGE') && !str_contains($m['text'], 'Antwort auf diese E-Mail') && !str_contains($m['text'], 'replying to this e-mail') && !isset($m['reply_to']);
-$txStore->saveMailTemplate(null, 'Eigene', 'Eigen', 'EIGENE VORLAGE {{bestaetigungslink}}', true);
+$txStore->saveMailTemplate(null, 'Eigene', 'Eigen', 'EIGENE VORLAGE {{bestaetigungslink}}', true, 'pse');
 $txStore->saveCardOptions(42, true, false, 'Gruß');
 $txStore->saveCardOptions(43, true, false, '');
 $txAsk('2026-06-01', pngBytes(300, 200));
@@ -8249,52 +8260,133 @@ $mailTextCli = static function (array $args, string $dataDir): array {
 };
 $cliSource = tempDir();
 $cliSourceStore = new Store($cliSource);
-$cliSourceStore->saveMailTemplate($cliSourceStore->defaultMailTemplate()['id'], 'CLI Standard', 'CLI {{callsign}}', '<p>CLI {{logo}}</p>', true);
-$cliSourceStore->saveThanksMail('CLI Dank', 'CLI Dank {{callsign}}', '<p>CLI Dankestext</p>');
+$cliSourceStore->saveAdminMailTemplate('pse', 'CLI Standard', 'CLI {{callsign}}', '<p>CLI {{logo}}</p>');
+$cliSourceStore->saveAdminThanksMail('CLI Dank', 'CLI Dank {{callsign}}', '<p>CLI Dankestext</p>');
 $cliExportDir = $cliSource . '/export';
 [$cliExportCode, $cliExportOut] = $mailTextCli(['export', $cliExportDir], $cliSource);
 $cliTarget = tempDir();
 $cliTargetStore = new Store($cliTarget);
-$cliTargetStore->listMailTemplates();
+$cliTargetStore->listAdminMailTemplates();
 [$cliImportCode, $cliImportOut] = $mailTextCli(['import', $cliExportDir], $cliTarget);
 $cliTargetStore = new Store($cliTarget);
 check(
-    str_contains($mailHtmlSafe, '<strong>Welt</strong>')
-    && !str_contains($mailHtmlSafe, '<script>')
-    && !str_contains($mailHtmlSafe, 'evil.example')
-    && !str_contains($mailHtmlSafe, 'javascript:')
-    && str_contains($mailHtmlSafe, 'https://do4xy.de/qsl-mail')
-    && str_contains($mailHtmlLogo, '{{logo}}')
-    && !str_contains($mailHtmlLogo, '%7B%7Blogo%7D%7D')
-    && str_contains($legacyRendered['text'], 'Hallo Thomas (DL1SEP),')
-    && str_contains($legacyRendered['text'], 'https://do4xy.de/qsl-mail/bestaetigen/tok')
-    && $logoRendered['uses_logo'] === true
-    && str_contains((string) $logoRendered['html'], 'cid:qsl-logo@qsl-mail')
-    && !str_contains((string) $logoRendered['html'], '<script>')
-    && str_contains($logoMime, 'Content-ID: <qsl-logo@qsl-mail>')
-    && str_contains($logoMime, 'Content-ID: <qsl-card@qsl-mail>')
-    && str_contains($logoMime, 'multipart/related')
-    && $thanksSave->status === 303
-    && $thanksStored['name'] === 'Eigener Dank'
-    && str_contains($thanksStored['body'], 'Eigener Dankestext')
-    && !str_contains($thanksStored['body'], '<script>')
-    && $exportResp->status === 200
-    && str_contains((string) ($exportResp->headers['Content-Disposition'] ?? ''), 'mailtexte.json')
-    && is_array($exportPayload) && isset($exportPayload['default'], $exportPayload['thanks'])
-    && $importResp->status === 303
-    && $importedDefault['name'] === 'Importiert'
-    && str_contains($importedDefault['body'], 'Import {{callsign}}')
-    && $tplApp->store->thanksMail()['name'] === 'Import-Dank'
-    && $cliExportCode === 0
-    && str_contains($cliExportOut, 'Standardvorlage und Dankestext exportiert')
-    && is_file($cliExportDir . '/mailtexte.json')
-    && $cliImportCode === 0
-    && $cliTargetStore->defaultMailTemplate()['name'] === 'CLI Standard'
-    && $cliTargetStore->thanksMail()['name'] === 'CLI Dank'
-    && is_file(QSLMAIL_ROOT . '/assets/mailtexte.json')
-    && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/docs/handbuch.md'), 'php bin/mailtexte.php export')
-    && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/README.md'), 'php bin/mailtexte.php import'),
+    str_contains($mailHtmlSafe, '<strong>Welt</strong>') && !str_contains($mailHtmlSafe, '<script>') && !str_contains($mailHtmlSafe, 'evil.example') && !str_contains($mailHtmlSafe, 'javascript:') && str_contains($mailHtmlSafe, 'https://do4xy.de/qsl-mail')
+    && str_contains($mailHtmlLogo, '{{logo}}') && !str_contains($mailHtmlLogo, '%7B%7Blogo%7D%7D')
+    && str_contains($legacyRendered['text'], 'Hallo Thomas (DL1SEP),') && str_contains($legacyRendered['text'], 'https://do4xy.de/qsl-mail/bestaetigen/tok')
+    && $logoRendered['uses_logo'] === true && str_contains((string) $logoRendered['html'], 'cid:qsl-logo@qsl-mail') && !str_contains((string) $logoRendered['html'], '<script>')
+    && str_contains($logoMime, 'Content-ID: <qsl-logo@qsl-mail>') && str_contains($logoMime, 'Content-ID: <qsl-card@qsl-mail>') && str_contains($logoMime, 'multipart/related')
+    && $thanksSave->status === 303 && $thanksStored['name'] === 'Eigener Dank' && str_contains($thanksStored['body'], 'Eigener Dankestext') && !str_contains($thanksStored['body'], '<script>')
+    && $exportResp->status === 200 && str_contains((string) ($exportResp->headers['Content-Disposition'] ?? ''), 'mailtexte.json') && is_array($exportPayload) && isset($exportPayload['default'], $exportPayload['tnx'], $exportPayload['thanks'])
+    && $importResp->status === 303 && $importedDefault['name'] === 'Importiert' && str_contains($importedDefault['body'], 'Import {{callsign}}') && $tplApp->store->adminThanksMail()['name'] === 'Import-Dank'
+    && $cliExportCode === 0 && str_contains($cliExportOut, 'Admin-Vorgaben und Dankestext exportiert') && is_file($cliExportDir . '/mailtexte.json') && $cliImportCode === 0 && $cliTargetStore->adminMailTemplate('pse')['name'] === 'CLI Standard' && $cliTargetStore->adminThanksMail()['name'] === 'CLI Dank'
+    && is_file(QSLMAIL_ROOT . '/assets/mailtexte.json') && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/docs/handbuch.md'), 'php bin/mailtexte.php export') && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/README.md'), 'php bin/mailtexte.php import'),
     'HTML-Mail bleibt gefiltert, Logo geht per CID mit, alte Platzhalter gelten, Dankestext sowie Export und Import der Standardtexte funktionieren'
+);
+
+$roleDir = tempDir();
+$roleConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'https://qsl.example.org',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: $roleDir,
+    defaultDesign: testCardPath(),
+    authMode: 'local',
+);
+$roleSent = [];
+$rolePseQso = sampleQso();
+$rolePseQso['email'] = 'dl1abc@example.org';
+$roleTnxQso = sampleQso();
+$roleTnxQso['id'] = 43;
+$roleTnxQso['call'] = 'DL2TNX';
+$roleTnxQso['email'] = 'dl2tnx@example.org';
+$roleApp = new Application(
+    $roleConfig,
+    new FakeWavelog(qsos: [$rolePseQso, $roleTnxQso]),
+    new SmtpMailer($roleConfig, static function (array $message) use (&$roleSent): void {
+        $roleSent[] = $message;
+    }),
+);
+$roleApp->store->createUser('chef', LocalUserDirectory::hashPassword('chef-passwort-1'), AuthUser::ROLE_ADMIN, false);
+$roleApp->store->createUser('anna', LocalUserDirectory::hashPassword('anna-passwort-1'), AuthUser::ROLE_OPERATOR, false);
+$roleApp->store->createUser('ben', LocalUserDirectory::hashPassword('ben-passwort-12'), AuthUser::ROLE_OPERATOR, false);
+[, $chefCookie] = loginAs($roleApp, 'chef', 'chef-passwort-1', '/vorlagen');
+[, $annaCookie] = loginAs($roleApp, 'anna', 'anna-passwort-1', '/vorlagen');
+[, $benCookie] = loginAs($roleApp, 'ben', 'ben-passwort-12', '/vorlagen');
+$chefCookies = [Auth::SESSION_COOKIE => (string) $chefCookie];
+$annaCookies = [Auth::SESSION_COOKIE => (string) $annaCookie];
+$benCookies = [Auth::SESSION_COOKIE => (string) $benCookie];
+$chefPage = $roleApp->handle('GET', '/vorlagen', ['vorgabe' => 'pse'], [], [], null, $chefCookies);
+$annaPage = $roleApp->handle('GET', '/vorlagen', ['vorgabe' => 'pse'], [], [], null, $annaCookies);
+$annaTnx = $roleApp->handle('GET', '/vorlagen', ['vorgabe' => 'tnx'], [], [], null, $annaCookies);
+$chefCsrf = csrfFrom($chefPage->body);
+$annaCsrf = csrfFrom($annaPage->body);
+$chefSave = $roleApp->handle('POST', '/vorlagen/speichern', [], [
+    'csrf_token' => $chefCsrf, 'vorgabe' => 'pse', 'name' => 'Admin PSE', 'subject' => 'PSE {{callsign}}',
+    'body' => '<p>ADMIN PSE {{callsign}} {{confirm_link}}</p>',
+], [], null, $chefCookies);
+$chefTnxSave = $roleApp->handle('POST', '/vorlagen/speichern', [], [
+    'csrf_token' => $chefCsrf, 'vorgabe' => 'tnx', 'name' => 'Admin TNX', 'subject' => 'TNX {{callsign}}',
+    'body' => '<p>ADMIN TNX {{callsign}}</p>',
+], [], null, $chefCookies);
+$annaBlocked = $roleApp->handle('POST', '/vorlagen/speichern', [], [
+    'csrf_token' => $annaCsrf, 'vorgabe' => 'pse', 'name' => 'Anna hack', 'subject' => 'Hack',
+    'body' => '<p>HACK</p>',
+], [], null, $annaCookies);
+$annaCopy = $roleApp->handle('POST', '/vorlagen/speichern', [], [
+    'csrf_token' => $annaCsrf, 'vorgabe' => 'pse', 'save_as_new' => '1', 'kind' => 'pse', 'is_default' => '1',
+    'name' => 'Annas PSE', 'subject' => 'Anna {{callsign}}', 'body' => '<p>ANNA PSE {{confirm_link}}</p>',
+], [], null, $annaCookies);
+$annaPage = $roleApp->handle('GET', '/vorlagen', ['vorgabe' => 'pse'], [], [], null, $annaCookies);
+$annaTnx = $roleApp->handle('GET', '/vorlagen', ['vorgabe' => 'tnx'], [], [], null, $annaCookies);
+$annaOwn = $roleApp->handle('GET', '/vorlagen', [], [], [], null, $annaCookies);
+$benOwn = $roleApp->handle('GET', '/vorlagen', [], [], [], null, $benCookies);
+$annaExport = $roleApp->handle('GET', '/vorlagen/export', [], [], [], null, $annaCookies);
+$roleApp->store->useAccount((int) $roleApp->store->accountIdForIdentity('local', (string) $roleApp->store->getUserByUsername('anna')['id']));
+$annaPse = $roleApp->store->sendMailTemplate('pse');
+$chefHome = $roleApp->handle('GET', '/', ['station_id' => '1'], [], [], null, $chefCookies);
+$chefSendCsrf = csrfFrom($chefHome->body);
+$roleApp->handle('POST', '/senden', [], withDesign([
+    'csrf_token' => $chefSendCsrf, 'station_id' => '1', 'qso_id' => ['42'], 'pse_qsl' => ['42' => '1'],
+]), [], null, $chefCookies);
+$chefPseMail = $roleSent[0] ?? [];
+$roleApp->handle('POST', '/senden', [], withDesign([
+    'csrf_token' => $chefSendCsrf, 'station_id' => '1', 'qso_id' => ['43'], 'tnx_qsl' => ['43' => '1'],
+]), [], null, $chefCookies);
+$chefTnxMail = $roleSent[1] ?? [];
+check(
+    $chefPage->status === 200 && str_contains($chefPage->body, 'Vorgabe bearbeiten')
+    && str_contains($chefPage->body, 'Vorlage speichern')
+    && $chefSave->status === 303 && $chefTnxSave->status === 303
+    && $roleApp->store->adminMailTemplate('pse')['name'] === 'Admin PSE'
+    && $roleApp->store->adminMailTemplate('tnx')['name'] === 'Admin TNX',
+    'Administrator bearbeitet die Vorgaben für PSE QSL und TNX QSL'
+);
+check(
+    $annaPage->status === 200 && $annaTnx->status === 200
+    && str_contains($annaPage->body, 'Admin PSE')
+    && str_contains($annaTnx->body, 'Admin TNX')
+    && str_contains($annaPage->body, 'readonly')
+    && !str_contains($annaPage->body, '>Vorlage speichern<')
+    && $annaBlocked->status === 303
+    && str_contains((string) ($annaBlocked->headers['Location'] ?? ''), 'error=')
+    && $roleApp->store->adminMailTemplate('pse')['name'] === 'Admin PSE'
+    && $annaExport->status === 403,
+    'Normales Konto sieht die Admin-Vorgaben und kann sie nicht speichern'
+);
+check(
+    $annaCopy->status === 303
+    && $annaPse['name'] === 'Annas PSE'
+    && str_contains($annaOwn->body, 'Annas PSE')
+    && !str_contains($benOwn->body, 'Annas PSE')
+    && count($roleSent) === 2
+    && str_contains((string) ($chefPseMail['text'] ?? ''), 'ADMIN PSE')
+    && str_contains((string) ($chefPseMail['text'] ?? ''), '/bestaetigen/')
+    && str_contains((string) ($chefTnxMail['text'] ?? ''), 'ADMIN TNX')
+    && !str_contains((string) ($chefTnxMail['text'] ?? ''), '/bestaetigen/')
+    && !str_contains((string) ($chefTnxMail['text'] ?? ''), 'confirm receipt'),
+    'Eigene Kopie bleibt beim Konto; PSE-Versand bestätigt, TNX-Versand ohne Bestätigung'
 );
 
 require __DIR__ . '/installer_tests.php';

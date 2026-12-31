@@ -7,6 +7,8 @@ final class MailTemplates
 {
     public const INLINE_CARD_CID = 'qsl-card@qsl-mail';
     public const INLINE_LOGO_CID = 'qsl-logo@qsl-mail';
+    public const KIND_PSE = 'pse';
+    public const KIND_TNX = 'tnx';
     public const DEFAULT_NAME = 'Standard (DE/EN)';
     public const DEFAULT_SUBJECT = 'QSL {{station}} <> {{callsign}}';
     public const DEFAULT_BODY = '<p>{{logo}}</p>'
@@ -31,6 +33,17 @@ final class MailTemplates
         . '<p>thank you for the QSO and for the card or photo you sent with your QSL request. It arrived safely.<br>'
         . 'Please find attached the QSL card from {{station}} for our QSO on {{date}} at {{time}} UTC.<br>'
         . 'This completes our exchange, no further reply is needed.</p>'
+        . '<p>73</p>';
+    /** TNX QSL: card attached, no confirmation and no upload request. */
+    public const TNX_NAME = 'TNX QSL (DE/EN)';
+    public const TNX_SUBJECT = 'QSL {{station}} <> {{callsign}}';
+    public const TNX_BODY = '<p>{{logo}}</p>'
+        . '<p>Hallo {{callsign}},</p>'
+        . '<p>anbei die QSL-Karte von {{station}} für unser QSO am {{date}} um {{time}} UTC.<br>'
+        . 'Damit ist der Austausch abgeschlossen.</p>'
+        . '<p>Hello {{callsign}},</p>'
+        . '<p>please find attached the QSL card from {{station}} for our QSO on {{date}} at {{time}} UTC.<br>'
+        . 'This completes our QSL exchange.</p>'
         . '<p>73</p>';
 
     /** Old German tokens mapped to the English names. {{anrede}} stays resolvable and is not offered. */
@@ -77,16 +90,36 @@ final class MailTemplates
         ];
     }
 
-    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool} */
+    public static function kindForFields(array $fields): string
+    {
+        $fields = Mapping::exclusiveTicks($fields);
+        return !empty($fields['tnx_qsl']) ? self::KIND_TNX : self::KIND_PSE;
+    }
+
+    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,kind:string} */
     public static function defaultTemplate(): array
     {
+        return self::shippedTemplate(self::KIND_PSE);
+    }
+
+    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,kind:string} */
+    public static function tnxTemplate(): array
+    {
+        return self::shippedTemplate(self::KIND_TNX);
+    }
+
+    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,kind:string} */
+    public static function shippedTemplate(string $kind): array
+    {
         $shipped = self::shippedTexts();
+        $key = $kind === self::KIND_TNX ? 'tnx' : 'default';
         return [
             'id' => 0,
-            'name' => $shipped['default']['name'],
-            'subject' => $shipped['default']['subject'],
-            'body' => $shipped['default']['body'],
+            'name' => $shipped[$key]['name'],
+            'subject' => $shipped[$key]['subject'],
+            'body' => $shipped[$key]['body'],
             'is_default' => true,
+            'kind' => $kind === self::KIND_TNX ? self::KIND_TNX : self::KIND_PSE,
         ];
     }
 
@@ -120,7 +153,7 @@ final class MailTemplates
     }
 
     /**
-     * @return array{default:array{name:string,subject:string,body:string},thanks:array{name:string,subject:string,body:string}}
+     * @return array{default:array{name:string,subject:string,body:string},tnx:array{name:string,subject:string,body:string},thanks:array{name:string,subject:string,body:string}}
      */
     public static function shippedTexts(): array
     {
@@ -129,6 +162,11 @@ final class MailTemplates
                 'name' => self::DEFAULT_NAME,
                 'subject' => self::DEFAULT_SUBJECT,
                 'body' => self::DEFAULT_BODY,
+            ],
+            'tnx' => [
+                'name' => self::TNX_NAME,
+                'subject' => self::TNX_SUBJECT,
+                'body' => self::TNX_BODY,
             ],
             'thanks' => [
                 'name' => self::THANKS_NAME,
@@ -144,7 +182,7 @@ final class MailTemplates
         if (!is_array($raw)) {
             return $fallback;
         }
-        foreach (['default', 'thanks'] as $key) {
+        foreach (['default', 'tnx', 'thanks'] as $key) {
             if (!is_array($raw[$key] ?? null)) {
                 continue;
             }

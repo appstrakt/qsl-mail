@@ -76,7 +76,7 @@ Rufzeichen und Benutzername zeigen die 0 als durchgestrichene Null. Das gilt nur
 
 PSE QSL, TNX QSL und der Kommentar werden beim Ändern gespeichert und auf die Karte gedruckt. Es kann nur PSE QSL oder TNX QSL gesetzt sein. Wer eines anhakt, entfernt das andere. Die **Vorschau** zeigt die Karte des einzelnen QSOs. Ohne eigene Wahl gilt TNX QSL, wenn Wavelog das QSO als empfangen führt, sonst PSE QSL. Waren früher beide gesetzt, bleibt TNX QSL.
 
-Vor dem Senden genau ein Kartendesign wählen und die Bestätigung anhaken. Ohne beides wird nichts versendet. Die Wahl gilt für alle Karten dieses Laufs. Optional eine E-Mail-Vorlage wählen. Vorausgewählt ist die Voreinstellung der Station, sonst das zuletzt genutzte Design.
+Vor dem Senden genau ein Kartendesign wählen und die Bestätigung anhaken. Ohne beides wird nichts versendet. Die Wahl gilt für alle Karten dieses Laufs. Die E-Mail nimmt die Vorlage zum gesetzten Häkchen: PSE QSL oder TNX QSL.
 
 Nach erfolgreichem Versand setzt qsl-mail in Wavelog den Papier-QSL-Status. Bei PSE QSL wird der Status auf angefordert gesetzt, sonst als per E-Mail gesendet mit dem heutigen Datum.
 
@@ -130,13 +130,15 @@ Moon.png, Space.png und Vintage-Shack.png bringen ein Vorgabelayout in `assets/k
 
 ## E-Mail-Vorlagen
 
-Unter **E-Mail-Vorlagen** legt man Name, Betreff und Text fest. Der Text lässt sich im Editor formatieren. Platzhalter wie `{{callsign}}` oder `{{confirm_link}}` werden beim Versand ersetzt. Alte deutsche Platzhalter in gespeicherten Vorlagen bleiben beim Versand gültig. Die angezeigten Variablennamen folgen der Seitensprache. Die Variable `anrede` entfällt. Die Karte hängt immer als PNG an. `{{qsl_card}}` bettet sie zusätzlich in die Nachricht ein. `{{logo}}` setzt das QSL-Mail-Logo; das Bild geht als eingebettete Datei mit, damit Mailprogramme es anzeigen.
+Unter **E-Mail-Vorlagen** legt der Administrator zwei Vorgaben fest: PSE QSL und TNX QSL. Andere Konten sehen diese Texte und können sie nicht ändern. Die Vorgaben dienen dazu, sofort zu senden, oder als Basis für eigene Texte. Eigene Texte speichert jedes Konto unter seinem Account. Sie sind nur für dieses Konto sichtbar und editierbar. Eine eigene PSE- oder TNX-Vorlage gilt beim Versand dieses Kontos statt der Vorgabe. Bisherige eigene Vorlagen der Konten bleiben erhalten. Die früher lokal gespeicherte Standardvorlage überschreibt die neue Admin-Vorgabe nicht.
 
-Eine Vorlage kann als Standard für neue Versandläufe gelten. Die letzte Vorlage lässt sich nicht löschen. Welche Vorlage ein Lauf nutzt, wählt man auf der Übersicht.
+Der Text lässt sich im Editor formatieren. Platzhalter wie `{{callsign}}` oder `{{confirm_link}}` werden beim Versand ersetzt. Alte deutsche Platzhalter in gespeicherten Vorlagen bleiben beim Versand gültig. Die angezeigten Variablennamen folgen der Seitensprache. Die Variable `anrede` entfällt. Die Karte hängt immer als PNG an. `{{qsl_card}}` bettet sie zusätzlich in die Nachricht ein. `{{logo}}` setzt das QSL-Mail-Logo; das Bild geht als eingebettete Datei mit, damit Mailprogramme es anzeigen.
 
-Nach einem Versand bleibt die dabei genutzte Vorlage ausgewählt. Für QSL-Anfragen mit hochgeladenem Bild gilt anstelle der Vorlagen der Dankestext auf derselben Seite. Er lässt sich bearbeiten.
+Beim Versand muss die Vorlage zum gewählten PSE QSL oder TNX QSL passen. PSE QSL und TNX QSL schließen sich weiter aus. PSE QSL nutzt die PSE-Vorlage mit Bestätigungslink. TNX QSL nutzt die TNX-Vorlage ohne Bestätigung und ohne Upload-Aufforderung.
 
-**Standardtexte exportieren** lädt `mailtexte.json` mit der Standardvorlage und dem Dankestext herunter. **Standardtexte importieren** liest dieselbe Datei ein. Von einer laufenden Installation schreibt `php bin/mailtexte.php export <verzeichnis>` diese Texte. Auf einer Zielinstallation, die schon einmal gestartet wurde, liest `php bin/mailtexte.php import <verzeichnis>` sie ein. Die mitgelieferte Vorgabe liegt in `assets/mailtexte.json`. Weitere Vorlagen, Konten und Token bleiben unberührt.
+Für QSL-Anfragen mit hochgeladenem Bild gilt anstelle der Vorlagen der Dankestext auf derselben Seite. Er lässt sich bearbeiten. Ohne eigenen Dankestext gilt die Vorgabe des Administrators.
+
+**Standardtexte exportieren** lädt `mailtexte.json` mit den Admin-Vorgaben für PSE QSL, TNX QSL und dem Dankestext herunter. **Standardtexte importieren** liest dieselbe Datei ein. Beides kann nur der Administrator. Von einer laufenden Installation schreibt `php bin/mailtexte.php export <verzeichnis>` diese Texte. Auf einer Zielinstallation, die schon einmal gestartet wurde, liest `php bin/mailtexte.php import <verzeichnis>` sie ein. Die mitgelieferte Vorgabe liegt in `assets/mailtexte.json`. Eigene Vorlagen der Konten, Konten und Token bleiben unberührt.
 
 ## Protokoll
 
