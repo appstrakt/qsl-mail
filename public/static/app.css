@@ -711,8 +711,8 @@ h2 .callsign,
   padding: 0.35rem 0.55rem;
   border: 1px solid var(--qsl-border-strong);
   border-radius: 0.35rem;
-  background: var(--qsl-surface);
-  color: var(--qsl-text);
+  background: var(--bs-body-bg, #222222);
+  color: var(--bs-body-color, #ffffff);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
   font-size: 0.86rem;
   font-weight: 400;
@@ -787,6 +787,31 @@ h2 .callsign,
 }
 
 .filter-toggle { font-size: 0.92rem; font-weight: 500; white-space: normal; }
+
+.filter-search {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--qsl-text);
+  font-size: 0.88rem;
+  margin: 0;
+}
+.filter-search input[type="search"] {
+  font: inherit;
+  min-width: 9.5rem;
+  max-width: 14rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--qsl-border);
+  border-radius: var(--bs-border-radius, 0.375rem);
+  background-color: var(--qsl-bg);
+  color: var(--qsl-text);
+}
+.filter-search input[type="search"]:focus {
+  outline: none;
+  border-color: var(--qsl-primary);
+  box-shadow: 0 0 0 0.2rem rgba(var(--bs-primary-rgb, 55, 90, 127), 0.35);
+}
 
 .inline-select {
   display: inline-flex;
@@ -1329,6 +1354,8 @@ tr.is-uploaded { background-color: rgba(var(--bs-success-rgb, 0, 188, 140), 0.14
 
 @media (max-width: 600px) {
   .filter-bar .inline-select { margin-left: 0; }
+  .filter-search { width: 100%; }
+  .filter-search input[type="search"] { flex: 1 1 auto; max-width: none; }
 }
 
 footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }

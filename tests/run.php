@@ -1408,6 +1408,115 @@ check(
     'Hinweis erscheint wenn alle offenen QSOs durch den Filter ausgeblendet sind'
 );
 
+$searchDataDir = tempDir();
+$searchConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'http://testserver',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: $searchDataDir,
+    defaultDesign: testCardPath(),
+);
+$searchQsos = [];
+foreach ([
+    [401, 'DL1AAA'],
+    [402, 'DL1BBB'],
+    [403, 'DL1CCC'],
+    [404, 'OE2XYZ'],
+    [405, 'DL9LOTW'],
+] as [$searchId, $searchCall]) {
+    $searchQsos[] = $makeFilterQso($searchId, $searchCall);
+}
+$searchFake = new FakeWavelog(
+    qsos: $searchQsos,
+    confirmations: [405 => ['LoTW']],
+);
+$searchApp = new Application(
+    $searchConfig,
+    $searchFake,
+    new SmtpMailer($searchConfig, static function (array $message): void {
+    }),
+);
+$searchHome = $searchApp->handle('GET', '/');
+check(
+    str_contains($searchHome->body, 'Elektronisch bestätigte QSOs ausblenden (LoTW, eQSL, Club Log, QRZ)')
+    && !str_contains($searchHome->body, 'Bereits elektronisch bestätigte QSOs ausblenden')
+    && str_contains($searchHome->body, 'name="callsign"')
+    && preg_match('/name="hide_electronic"[^>]*>.*?name="callsign".*?name="per_page"/s', $searchHome->body) === 1
+    && str_contains($searchHome->body, 'DL1AAA')
+    && !str_contains($searchHome->body, 'DL9LOTW'),
+    'Übersicht kürzt den Elektronikfilter und setzt die Rufzeichensuche zwischen Checkbox und Seitenlänge'
+);
+$searchEn = $searchApp->handle('GET', '/', ['lang' => 'en']);
+check(
+    str_contains($searchEn->body, 'Hide electronically confirmed QSOs (LoTW, eQSL, Club Log, QRZ)')
+    && !str_contains($searchEn->body, 'Hide QSOs already confirmed electronically')
+    && str_contains($searchEn->body, 'Callsign'),
+    'Englische Übersicht kürzt den Elektronikfilter und beschriftet die Rufzeichensuche'
+);
+
+$searchPartial = $searchApp->handle('GET', '/', ['station_id' => '1', 'callsign' => 'dl1']);
+check(
+    str_contains($searchPartial->body, 'DL1AAA')
+    && str_contains($searchPartial->body, 'DL1BBB')
+    && str_contains($searchPartial->body, 'DL1CCC')
+    && !str_contains($searchPartial->body, 'OE2XYZ')
+    && !str_contains($searchPartial->body, 'DL9LOTW')
+    && str_contains($searchPartial->body, 'value="dl1"'),
+    'Rufzeichensuche findet Teiltreffer ohne Beachtung der Großschreibung und behält den Elektronikfilter'
+);
+
+$searchMissing = $searchApp->handle('GET', '/', ['station_id' => '1', 'callsign' => 'XX9NONE']);
+check(
+    str_contains($searchMissing->body, 'Kein QSO passt zum Rufzeichen „XX9NONE“.')
+    && !str_contains($searchMissing->body, 'DL1AAA')
+    && !str_contains($searchMissing->body, 'OE2XYZ'),
+    'Fehlendes Rufzeichen zeigt einen Hinweis und keine fremden QSOs'
+);
+
+$searchPaged = $searchApp->handle('GET', '/', ['station_id' => '1', 'callsign' => 'DL1', 'per_page' => '10', 'page' => '1']);
+$searchPagedSmall = $searchApp->handle('GET', '/', ['station_id' => '1', 'per_page' => '10']);
+check(
+    str_contains($searchPaged->body, 'Zeile 1–3 von 3 (Seite 1 von 1)')
+    && str_contains($searchPaged->body, 'value="DL1"')
+    && str_contains($searchPagedSmall->body, 'DL1AAA')
+    && !str_contains($searchPagedSmall->body, 'OE2XYZ')
+    && str_contains($searchPagedSmall->body, '<option value="10" selected>10</option>'),
+    'Rufzeichensuche bleibt mit der Seitenlänge erhalten und zählt nur Treffer'
+);
+
+$searchWithHiddenOff = $searchApp->handle('GET', '/', ['station_id' => '1', 'filter_submitted' => '1', 'callsign' => 'dl9']);
+check(
+    str_contains($searchWithHiddenOff->body, 'DL9LOTW')
+    && !str_contains($searchWithHiddenOff->body, 'DL1AAA')
+    && str_contains($searchWithHiddenOff->body, 'name="hide_electronic" value="1" onchange='),
+    'Ohne Elektronikfilter findet die Suche auch elektronisch bestätigte Rufzeichen'
+);
+
+$searchReloadApp = new Application(
+    $searchConfig,
+    $searchFake,
+    new SmtpMailer($searchConfig, static function (array $message): void {
+    }),
+);
+$searchReload = $searchReloadApp->handle('GET', '/');
+check(
+    str_contains($searchReload->body, 'value="dl9"')
+    && str_contains($searchReload->body, 'DL9LOTW')
+    && !str_contains($searchReload->body, 'DL1AAA'),
+    'Gespeicherte Rufzeichensuche bleibt beim Neuladen erhalten'
+);
+
+$searchCleared = $searchReloadApp->handle('GET', '/', ['station_id' => '1', 'callsign' => '']);
+check(
+    str_contains($searchCleared->body, 'DL1AAA')
+    && str_contains($searchCleared->body, 'OE2XYZ')
+    && str_contains($searchCleared->body, 'DL9LOTW')
+    && str_contains($searchCleared->body, 'name="callsign" value=""'),
+    'Leeres Suchfeld zeigt wieder alle QSOs der aktuellen Filter'
+);
+
 $combinedNameQso = sampleQso();
 $combinedNameQso['name'] = 'Max Mustermann';
 $combinedFields = Mapping::cardFields($combinedNameQso, $station);
@@ -5880,8 +5989,10 @@ check(
     && preg_match('/\.help-tip-btn:hover,\s*\.help-tip-btn:focus-visible \{[^}]*color: var\(--bs-body-color, #ffffff\);/', $helpCss) === 1
     && preg_match('/\.page-help a,[\s\S]*?color: var\(--bs-body-color, #ffffff\);/', $helpCss) === 1
     && !preg_match('/\.page-help \{[^}]*background: var\(--qsl-surface\);/', $helpCss)
-    && !preg_match('/\.help-tip-text \{[^}]*background: var\(--qsl-surface\);/', $helpCss),
-    'Seitenhilfe und Kontexthilfe nutzen Hintergrund und Textfarbe des aktiven Themes'
+    && !preg_match('/\.help-tip-text \{[^}]*background: var\(--qsl-surface\);/', $helpCss)
+    && preg_match('/\.origin-flag-name \{[^}]*background: var\(--bs-body-bg, #222222\);[^}]*color: var\(--bs-body-color, #ffffff\);/', $helpCss) === 1
+    && !preg_match('/\.origin-flag-name \{[^}]*background: var\(--qsl-surface\);/', $helpCss),
+    'Seitenhilfe, Kontexthilfe und Flaggenname nutzen Hintergrund und Textfarbe des aktiven Themes'
 );
 
 $slashCss = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css');

@@ -12,6 +12,8 @@ final class Application
     private const SETTING_HIDE_PAPER_SENT = 'hide_paper_sent';
     private const SETTING_HIDE_WAVELOG_UPLOADED = 'hide_wavelog_uploaded';
     private const SETTING_OPERATOR_PER_PAGE = 'operator_per_page';
+    private const SETTING_OPERATOR_CALLSIGN = 'operator_callsign_search';
+    private const CALLSIGN_SEARCH_MAX = 32;
     private const SETTING_RECEIVED_PER_PAGE = 'received_cards_per_page';
     private const SETTING_PROTOCOL_PER_PAGE = 'protocol_per_page';
     private const SETTING_SELECTED_TEMPLATE = 'selected_mail_template_id';
@@ -362,6 +364,7 @@ final class Application
                 'hidden_paper_sent_count' => 0,
                 'hide_electronic' => false,
                 'hidden_electronic_count' => 0,
+                'callsign_search' => '',
                 'page' => 1,
                 'per_page' => self::DEFAULT_PAGE_SIZE,
                 'total_items' => 0,
@@ -640,12 +643,13 @@ final class Application
         $stationId = isset($query['station_id']) ? (int) $query['station_id'] : null;
         $hidePaperSent = $this->resolveHidePaperSentFilter($query);
         $hideElectronic = $this->resolveHideElectronicFilter($query);
+        $callsignSearch = $this->resolveCallsignSearch($query);
         $perPage = $this->resolvePerPage($query, self::SETTING_OPERATOR_PER_PAGE);
         $requestedPage = (int) ($query['page'] ?? 1);
         $pseTemplate = $this->store->sendMailTemplate(MailTemplates::KIND_PSE);
         $tnxTemplate = $this->store->sendMailTemplate(MailTemplates::KIND_TNX);
         try {
-            $context = $this->loadStationContext($stationId, $hideElectronic, $hidePaperSent, $requestedPage, $perPage);
+            $context = $this->loadStationContext($stationId, $hideElectronic, $hidePaperSent, $requestedPage, $perPage, $callsignSearch);
         } catch (WavelogError $exc) {
             return Response::html($this->render('operator', [
                 'stations' => [],
@@ -657,6 +661,7 @@ final class Application
                 'hidden_paper_sent_count' => 0,
                 'hide_electronic' => $hideElectronic,
                 'hidden_electronic_count' => 0,
+                'callsign_search' => $callsignSearch,
                 'page' => 1,
                 'per_page' => $perPage,
                 'total_items' => 0,
@@ -688,6 +693,7 @@ final class Application
         bool $hidePaperSent = false,
         int $requestedPage = 1,
         int $perPage = self::DEFAULT_PAGE_SIZE,
+        string $callsignSearch = '',
     ): array {
         $client = $this->requireWavelog();
         $stations = $client->listStations();
@@ -703,6 +709,7 @@ final class Application
                 'hidden_paper_sent_count' => 0,
                 'hide_electronic' => $hideElectronic,
                 'hidden_electronic_count' => 0,
+                'callsign_search' => $callsignSearch,
                 'page' => 1,
                 'per_page' => $perPage,
                 'total_items' => 0,
@@ -746,6 +753,8 @@ final class Application
                 $errors[] = I18n::t('msg.electronic_failed', self::shownWavelog($exc));
             }
         }
+        $beforeCallsignSearch = count($visibleQsos);
+        $visibleQsos = self::filterQsosByCallsign($visibleQsos, $callsignSearch);
         $paged = self::paginateItems($visibleQsos, $requestedPage, $perPage);
         $rows = [];
         $deadline = microtime(true) + $this->callbookBudgetSeconds;
@@ -778,6 +787,8 @@ final class Application
             'hidden_paper_sent_count' => $hiddenPaperSentCount,
             'hide_electronic' => $hideElectronic,
             'hidden_electronic_count' => $hiddenElectronicCount,
+            'callsign_search' => $callsignSearch,
+            'callsign_search_miss' => $callsignSearch !== '' && $beforeCallsignSearch > 0 && $visibleQsos === [],
             'page' => $paged['page'],
             'per_page' => $paged['per_page'],
             'total_items' => $paged['total_items'],
@@ -3135,6 +3146,7 @@ final class Application
             'hidden_paper_sent_count' => 0,
             'hide_electronic' => false,
             'hidden_electronic_count' => 0,
+            'callsign_search' => '',
             'page' => 1,
             'per_page' => self::DEFAULT_PAGE_SIZE,
             'total_items' => 0,
@@ -4136,6 +4148,44 @@ final class Application
             return $enabled;
         }
         return self::toBool($this->store->getSetting(self::SETTING_HIDE_WAVELOG_UPLOADED, '1'));
+    }
+
+    private function resolveCallsignSearch(array $query): string
+    {
+        if (array_key_exists('callsign', $query)) {
+            $value = self::normalizeCallsignSearch((string) $query['callsign']);
+            $this->store->setSetting(self::SETTING_OPERATOR_CALLSIGN, $value);
+            return $value;
+        }
+        return self::normalizeCallsignSearch((string) ($this->store->getSetting(self::SETTING_OPERATOR_CALLSIGN, '') ?? ''));
+    }
+
+    private static function normalizeCallsignSearch(string $raw): string
+    {
+        $value = trim($raw);
+        if ($value === '') {
+            return '';
+        }
+        return mb_substr($value, 0, self::CALLSIGN_SEARCH_MAX);
+    }
+
+    /**
+     * @param list<array<string, mixed>> $qsos
+     * @return list<array<string, mixed>>
+     */
+    private static function filterQsosByCallsign(array $qsos, string $needle): array
+    {
+        $needle = mb_strtolower(trim($needle));
+        if ($needle === '') {
+            return $qsos;
+        }
+        return array_values(array_filter(
+            $qsos,
+            static function (array $qso) use ($needle): bool {
+                $call = mb_strtolower((string) ($qso['call'] ?? ''));
+                return $call !== '' && str_contains($call, $needle);
+            },
+        ));
     }
 
     private function resolvePerPage(array $query, string $settingKey): int

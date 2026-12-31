@@ -155,6 +155,11 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
           <input type="checkbox" name="hide_electronic" value="1"<?= !empty($hide_electronic) ? ' checked' : '' ?> onchange="this.form.submit()">
           <?= $h($tr('overview.hide_electronic')) ?> <?= qsl_help_tip('hide_electronic') ?>
         </label>
+        <?php $currentCallsignSearch = (string) ($callsign_search ?? ''); ?>
+        <label class="filter-search">
+          <?= $h($tr('overview.callsign_search')) ?> <?= qsl_help_tip('callsign_search') ?>
+          <input type="search" class="callsign-field" name="callsign" value="<?= $h($currentCallsignSearch) ?>" maxlength="32" autocomplete="off" spellcheck="false" placeholder="<?= $h($tr('overview.callsign_search_placeholder')) ?>" onchange="this.form.submit()">
+        </label>
         <?php
           $currentPerPage = (int) ($per_page ?? 20);
           $pageSizes = is_array($allowed_page_sizes ?? null) ? $allowed_page_sizes : [10, 20, 50, 100];
@@ -295,8 +300,12 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
           $curTotalItems = (int) ($total_items ?? count($rows));
           $curPageStart = (int) ($page_start ?? ($curTotalItems > 0 ? 1 : 0));
           $curPageEnd = (int) ($page_end ?? count($rows));
-          $prevPageUrl = $basePath . '/?' . http_build_query(['station_id' => (int) $station['id'], 'page' => max(1, $curPage - 1)]);
-          $nextPageUrl = $basePath . '/?' . http_build_query(['station_id' => (int) $station['id'], 'page' => min($curTotalPages, $curPage + 1)]);
+          $pageQuery = ['station_id' => (int) $station['id']];
+          if ($currentCallsignSearch !== '') {
+              $pageQuery['callsign'] = $currentCallsignSearch;
+          }
+          $prevPageUrl = $basePath . '/?' . http_build_query($pageQuery + ['page' => max(1, $curPage - 1)]);
+          $nextPageUrl = $basePath . '/?' . http_build_query($pageQuery + ['page' => min($curTotalPages, $curPage + 1)]);
         ?>
         <nav class="pagination-bar" aria-label="<?= $h($tr('overview.pagination')) ?>">
           <span class="muted">
@@ -562,7 +571,9 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
       })();
       </script>
       <?php else: ?>
-      <?php if (!empty($hide_paper_sent) && !empty($hidden_paper_sent_count) && !empty($hide_electronic) && !empty($hidden_electronic_count)): ?>
+      <?php if (!empty($callsign_search_miss)): ?>
+      <p><?= $h($tr('overview.empty_callsign', (string) ($callsign_search ?? ''))) ?></p>
+      <?php elseif (!empty($hide_paper_sent) && !empty($hidden_paper_sent_count) && !empty($hide_electronic) && !empty($hidden_electronic_count)): ?>
       <p><?= $h($tr('overview.empty_both', (int) $hidden_paper_sent_count, (int) $hidden_electronic_count)) ?></p>
       <?php elseif (!empty($hide_paper_sent) && !empty($hidden_paper_sent_count)): ?>
       <p><?= $h($tr('overview.empty_paper', (int) $hidden_paper_sent_count)) ?></p>
