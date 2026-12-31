@@ -965,7 +965,7 @@ return array (
         5 => 'Selection tick: only QSOs with a found email can be ticked for sending. The overview shows the address from the QSO or from the stored result. If it is missing, the background job fetches it from QRZ and then from HamQTH. Until then the page shows “Looking up address”.',
         6 => 'Background job: php bin/adressen.php, on the server about every 15 minutes. A second run does not start while the first is still working. A run can also be started by hand.',
         7 => 'PSE QSL, TNX QSL, and comment: saved when changed and printed on the card. Only one of PSE QSL and TNX QSL can be set. Ticking one clears the other. Without a choice of your own, TNX QSL applies when Wavelog lists the QSO as received, otherwise PSE QSL.',
-        8 => 'Confirmation and upload: show whether receipt is confirmed and whether a return card exists, whether it came by upload, e-mail reply, or QSL request.',
+        8 => 'Confirmation and upload: show whether receipt is confirmed and whether a return card exists, whether it came by upload, e-mail reply, or QSL request. After a TNX QSL send, confirmation is confirmed and no upload is expected.',
         9 => 'Preview: opens the card of this QSO with the design currently chosen.',
         10 => 'Flag after the callsign: shows the country of origin from the Wavelog QSO data. Hovering, focusing, or tapping names the country. If the country is missing, no flag appears.',
         11 => 'Callsigns show 0 as a slashed zero. Stored and searched is the ordinary digit 0.',
@@ -1185,6 +1185,18 @@ return array (
         4 => 'Without an image the page asks once whether to upload a photo instead. “Confirm without a card” finishes anyway.',
       ),
     ),
+    'confirm_tnx' => 
+    array (
+      'title' => 'QSL card',
+      'short' => true,
+      'intro' => 'This page shows the card sent with TNX QSL. The QSO is complete.',
+      'items' => 
+      array (
+        0 => 'The card shows the send as it was sent.',
+        1 => 'No confirmation and no upload are requested.',
+        2 => 'At the top the language of the page can be changed.',
+      ),
+    ),
     'handbook' => 
     array (
       'title' => 'Manual',
@@ -1309,7 +1321,7 @@ return array (
         2 => 'Callsigns and usernames show 0 as a slashed zero. That applies only to the display. Stored and searched is the ordinary digit 0. Date, frequency, and RST stay unchanged.',
         3 => 'PSE QSL, TNX QSL, and the comment are saved when changed and printed on the card. Only one of PSE QSL and TNX QSL can be set. Ticking one clears the other. The preview shows the card of the single QSO. Without a choice of your own, TNX QSL applies when Wavelog lists the QSO as received, otherwise PSE QSL. If both were set earlier, TNX QSL remains.',
         4 => 'Before sending, choose exactly one card design and tick the confirmation. Without both, nothing is sent. The choice applies to every card of this run. Optionally choose an email template. The default card of the station is preselected, otherwise the design used last.',
-        5 => 'After a successful send, qsl-mail sets the paper QSL status in Wavelog. With PSE QSL, qsl_sent is set to R, otherwise to Y with send path email and today’s date.',
+        5 => 'After a successful send, qsl-mail sets the paper QSL status in Wavelog. With PSE QSL, qsl_sent is set to R, otherwise to Y with send path email and today’s date. With TNX QSL the QSO then counts as received: confirmed locally and in Wavelog as qsl_rcvd with receive path email and today’s date.',
         6 => 'The filter “Hide paper QSLs marked as sent” is off by default. The filter “Hide electronically confirmed QSOs” is on by default. Anyone who has never changed it sees it on. A setting that is already saved stays. Hidden are QSOs that Wavelog marks confirmed via LoTW, eQSL, Club Log, or QRZ. The Callsign field shows QSOs whose callsign contains the entered part, ignoring upper and lower case.',
       ),
     ),
@@ -1319,8 +1331,8 @@ return array (
       'title' => 'Confirmation',
       'paragraphs' => 
       array (
-        0 => 'The email contains a confirmation link, except for QSL requests with an uploaded image. The other station sees the sent card there, can confirm receipt, and optionally upload its own card as an image. The page is available in 11 languages, including the file picker.',
-        1 => 'After confirmation, qsl-mail sets receipt of the paper QSL in Wavelog. Uploaded return cards stay in qsl-mail, because Wavelog has no interface for that. The overview shows the state in the columns Confirmation and Upload.',
+        0 => 'The PSE QSL email contains a confirmation link. The other station sees the sent card there, can confirm receipt, and optionally upload its own card as an image. The page is available in 11 languages, including the file picker. The TNX QSL email contains no confirmation link, no upload link, and no request to send a card back.',
+        1 => 'After confirmation, qsl-mail sets receipt of the paper QSL in Wavelog. A TNX QSL send sets the same receipt with the send. Uploaded return cards stay in qsl-mail, because Wavelog has no interface for that. The overview shows the state in the columns Confirmation and Upload.',
         2 => 'The image must be PNG, JPEG, or WebP of at most 8 MB. It is picked with “Choose file” or dragged into the field. Anyone confirming without an image is asked whether to upload a photo instead and can still finish with “Confirm without a card”.',
       ),
     ),

@@ -1124,12 +1124,16 @@ $optSendResp = $optReloadedApp->handle('POST', '/senden', [], withDesign([
 ]));
 check($optSendResp->status === 303 && count($optSent) === 1, 'Versand mit geänderten Kartenfeldern sendet E-Mail');
 check(
-    count($optFake->patches) === 1
+    count($optFake->patches) === 2
     && $optFake->patches[0][0] === 101
     && ($optFake->patches[0][1]['qsl_sent'] ?? '') === 'Y'
     && ($optFake->patches[0][1]['qsl_sent_via'] ?? '') === 'E'
-    && !empty($optFake->patches[0][1]['qslsdate']),
-    'Versand mit gesetztem TNX QSL patcht Wavelog als versendet (qsl_sent=Y, qsl_sent_via=E, qslsdate)'
+    && !empty($optFake->patches[0][1]['qslsdate'])
+    && ($optFake->patches[1][0] ?? 0) === 101
+    && ($optFake->patches[1][1]['qsl_rcvd'] ?? '') === 'Y'
+    && ($optFake->patches[1][1]['qsl_rcvd_via'] ?? '') === 'E'
+    && !empty($optFake->patches[1][1]['qslrdate']),
+    'Versand mit gesetztem TNX QSL patcht Wavelog als versendet und als empfangen'
 );
 $optAttachment = (string) ($optSent[0]['attachment'] ?? '');
 checkA6Png($optAttachment, true, 'E-Mail-Anhang mit geänderten Kartenfeldern');
@@ -1149,10 +1153,46 @@ check(
 );
 $optSentRow = $optReloadedApp->store->latestByQso(101);
 $optConfirmCard = $optReloadedApp->handle('GET', '/bestaetigen/' . (string) ($optSentRow['token'] ?? '') . '/karte');
+$optConfirmPage = $optReloadedApp->handle('GET', '/bestaetigen/' . (string) ($optSentRow['token'] ?? ''));
+$optOverviewAfterTnx = $optReloadedApp->handle('GET', '/', ['station_id' => '1']);
 check(
     !str_contains((string) ($optSent[0]['text'] ?? ''), '/bestaetigen/')
-    && $optConfirmCard->status === 200 && $optConfirmCard->body === $optAttachment,
-    'TNX-Versand enthält keinen Bestätigungslink; die gespeicherte Karte bleibt über den Token erreichbar'
+    && !str_contains(strtolower((string) ($optSent[0]['text'] ?? '')), 'upload')
+    && !str_contains(strtolower((string) ($optSent[0]['html'] ?? '')), 'upload')
+    && $optConfirmCard->status === 200 && $optConfirmCard->body === $optAttachment
+    && !empty($optSentRow['confirmed_at'])
+    && ($optSentRow['status'] ?? '') === Store::STATUS_CONFIRMED
+    && !empty($optSentRow['tnx_qsl'])
+    && ($optFake->qsos[101]['qsl_rcvd'] ?? '') === 'Y',
+    'TNX-Versand enthält keinen Bestätigungslink und schließt das QSO lokal und in Wavelog ab'
+);
+check(
+    $optConfirmPage->status === 200
+    && str_contains($optConfirmPage->body, 'Der Austausch ist abgeschlossen.')
+    && !str_contains($optConfirmPage->body, 'Empfang bestätigen')
+    && !str_contains($optConfirmPage->body, 'id="confirm-form"')
+    && !str_contains($optConfirmPage->body, 'Eigene QSL-Karte'),
+    'TNX-Bestätigungsseite zeigt die Karte ohne Bestätigung und ohne Upload'
+);
+check(
+    str_contains($optOverviewAfterTnx->body, 'DL1PSE')
+    && str_contains($optOverviewAfterTnx->body, 'bestätigt')
+    && !preg_match('/DL1PSE[\s\S]{0,2500}noch kein Upload/', $optOverviewAfterTnx->body),
+    'Übersicht zeigt das TNX-QSO nach dem Versand als bestätigt und ohne erwarteten Upload'
+);
+$optLaterUpload = $optReloadedApp->handle('POST', '/bestaetigen/' . (string) ($optSentRow['token'] ?? ''), [], [], [
+    'card' => uploadFile(pngBytes(), 'spaeter.png'),
+]);
+$optAfterLater = $optReloadedApp->store->latestByQso(101);
+$optConfirmPatches = array_values(array_filter($optFake->patches, static fn(array $patch): bool => isset($patch[1]['qsl_rcvd'])));
+check(
+    $optLaterUpload->status === 200
+    && !empty($optAfterLater['confirmed_at'])
+    && ($optAfterLater['status'] ?? '') === Store::STATUS_CONFIRMED
+    && !empty($optAfterLater['uploaded_at'])
+    && count($optConfirmPatches) === 1
+    && !str_contains($optLaterUpload->body, 'id="confirm-form"'),
+    'Späterer Upload zu einem TNX-QSO öffnet den Abschluss nicht und verlangt keine zweite Bestätigung'
 );
 
 check(
@@ -2203,27 +2243,29 @@ $sentRecord = $failApp->store->latestByQso(601);
 check(
     $retryResp->status === 303
     && count($retrySent) === 1
-    && count($failFake->patches) === 1
-    && ($sentRecord['status'] ?? '') === Store::STATUS_SENT
+    && count($failFake->patches) === 2
+    && ($sentRecord['status'] ?? '') === Store::STATUS_CONFIRMED
     && ($sentRecord['error_message'] ?? '') === '',
-    'Erneuter Versand eines fehlgeschlagenen QSOs setzt status auf sent und patcht Wavelog'
+    'Erneuter TNX-Versand eines fehlgeschlagenen QSOs schließt das QSO und patcht Wavelog'
 );
 check(
-    ($failFake->qsos[601]['qsl_sent'] ?? '') === 'Y',
-    'Nach erfolgreichem Versand steht qsl_sent in Wavelog auf Y'
+    ($failFake->qsos[601]['qsl_sent'] ?? '') === 'Y'
+    && ($failFake->qsos[601]['qsl_rcvd'] ?? '') === 'Y',
+    'Nach erfolgreichem TNX-Versand stehen qsl_sent und qsl_rcvd in Wavelog auf Y'
 );
 $sentOverview = $failApp->handle('GET', '/', ['station_id' => '1']);
 check(
     str_contains($sentOverview->body, 'DL9FAIL')
-    && str_contains($sentOverview->body, 'offen')
-    && str_contains($sentOverview->body, 'noch kein Upload')
+    && str_contains($sentOverview->body, 'bestätigt')
+    && !str_contains($sentOverview->body, 'noch kein Upload')
     && !str_contains($sentOverview->body, '<span class="missing">Fehler</span>'),
-    'Nach erfolgreichem Versand bleibt das QSO trotz qsl_sent=Y sichtbar und zeigt Bestätigung offen statt Fehler'
+    'Nach erfolgreichem TNX-Versand bleibt das QSO sichtbar und zeigt die Bestätigung als abgeschlossen'
 );
 $failApp->handle('POST', '/bestaetigen/' . (string) ($sentRecord['token'] ?? ''));
 check(
-    ($failApp->store->latestByQso(601)['status'] ?? '') === Store::STATUS_CONFIRMED,
-    'Nach Empfangsbestätigung wechselt sends.status auf confirmed'
+    ($failApp->store->latestByQso(601)['status'] ?? '') === Store::STATUS_CONFIRMED
+    && count(array_filter($failFake->patches, static fn(array $patch): bool => isset($patch[1]['qsl_rcvd']))) === 1,
+    'Eine spätere Bestätigung öffnet den TNX-Abschluss nicht und setzt den Empfang nicht erneut'
 );
 
 $paperFilterDir = tempDir();
@@ -2399,10 +2441,10 @@ $patchMatrixResp = $patchMatrixApp->handle('POST', '/senden', [], withDesign([
     'pse_qsl' => ['801' => '1', '803' => '1'],
     'tnx_qsl' => ['802' => '1', '803' => '1'],
 ]));
-check($patchMatrixResp->status === 303 && count($patchMatrixFake->patches) === 4, 'Alle vier PSE/TNX-Kombinationen senden und patchen Wavelog');
+check($patchMatrixResp->status === 303 && count($patchMatrixFake->patches) === 6, 'Alle vier PSE/TNX-Kombinationen senden und patchen Wavelog');
 $patchesById = [];
 foreach ($patchMatrixFake->patches as [$patchedId, $patchedFields]) {
-    $patchesById[$patchedId] = $patchedFields;
+    $patchesById[$patchedId] = array_merge($patchesById[$patchedId] ?? [], $patchedFields);
 }
 check(
     ($patchesById[801] ?? null) === ['qsl_sent' => 'R'],
@@ -2411,18 +2453,25 @@ check(
 check(
     ($patchesById[802]['qsl_sent'] ?? '') === 'Y'
     && ($patchesById[802]['qsl_sent_via'] ?? '') === 'E'
-    && !empty($patchesById[802]['qslsdate']),
-    'Nur TNX QSL aktiv setzt qsl_sent=Y, qsl_sent_via=E und qslsdate'
+    && !empty($patchesById[802]['qslsdate'])
+    && ($patchesById[802]['qsl_rcvd'] ?? '') === 'Y'
+    && ($patchesById[802]['qsl_rcvd_via'] ?? '') === 'E'
+    && !empty($patchesById[802]['qslrdate']),
+    'Nur TNX QSL aktiv setzt den Versand und schließt den Empfang in Wavelog ab'
 );
 check(
     ($patchesById[803]['qsl_sent'] ?? '') === 'Y'
     && ($patchesById[803]['qsl_sent_via'] ?? '') === 'E'
-    && !empty($patchesById[803]['qslsdate']),
-    'Sind PSE QSL und TNX QSL beide aktiv, hat TNX QSL Vorrang (qsl_sent=Y)'
+    && !empty($patchesById[803]['qslsdate'])
+    && ($patchesById[803]['qsl_rcvd'] ?? '') === 'Y',
+    'Sind PSE QSL und TNX QSL beide aktiv, hat TNX QSL Vorrang und schließt das QSO ab'
 );
 check(
-    ($patchesById[804]['qsl_sent'] ?? '') === 'Y'
-    && ($patchesById[804]['qsl_sent_via'] ?? '') === 'E'
+    ($patchesById[804] ?? null) === [
+        'qsl_sent' => 'Y',
+        'qsl_sent_via' => 'E',
+        'qslsdate' => $patchesById[804]['qslsdate'] ?? '',
+    ]
     && !empty($patchesById[804]['qslsdate']),
     'Sind weder PSE QSL noch TNX QSL aktiv, bleibt der bisherige Versandstatus (qsl_sent=Y) erhalten'
 );

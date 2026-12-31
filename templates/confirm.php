@@ -12,6 +12,7 @@ $languages = is_array($languages ?? null) ? $languages : \QslMail\ConfirmI18n::L
 $langUrls = is_array($lang_urls ?? null) ? $lang_urls : [];
 $langAuto = !empty($lang_auto);
 $previewMode = !empty($preview_mode);
+$tnxClosed = !empty($tnx_closed);
 $stationId = (int) ($station_id ?? 0);
 $stationQuery = $stationId > 0 ? '?station_id=' . $stationId : '';
 $cardUrl = isset($card_url) && is_string($card_url) && $card_url !== ''
@@ -30,7 +31,7 @@ $cardForHtml = !empty($record)
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title><?= $previewMode ? $h($t['preview_prefix']) . ' · ' : '' ?><?= $h($t['page_title']) ?></title>
+  <title><?= $previewMode ? $h($t['preview_prefix']) . ' · ' : '' ?><?= $h($tnxClosed ? $t['page_title_tnx'] : $t['page_title']) ?></title>
 <?php require __DIR__ . '/_theme_head.php'; ?>
   <?php if ($langAuto && $langUrls !== []): ?>
   <script>
@@ -81,8 +82,8 @@ $cardForHtml = !empty($record)
       <div class="header-brand">
         <img class="brand-logo" src="<?= $h($basePath) ?>/app-logo" alt="QSL-Mail">
         <div>
-          <h1><?= $h($t['page_title']) ?></h1>
-          <p><?= $h($t['subtitle']) ?></p>
+          <h1><?= $h($tnxClosed ? $t['page_title_tnx'] : $t['page_title']) ?></h1>
+          <p><?= $h($tnxClosed ? $t['subtitle_tnx'] : $t['subtitle']) ?></p>
         </div>
       </div>
       <?php if ($langUrls !== []): ?>
@@ -122,6 +123,7 @@ $cardForHtml = !empty($record)
         <p><?= $h($t['uploaded_text']) ?></p>
         <img class="preview" src="<?= $h($basePath) ?>/uploads/<?= $h($record['token']) ?>" alt="<?= $h($t['uploaded_alt']) ?>">
       <?php endif; ?>
+      <?php if (!$tnxClosed): ?>
       <form id="confirm-form" method="post" action="<?= $h($formAction) ?>" enctype="multipart/form-data" style="margin-top:1rem">
         <?= $csrfField ?? '' ?>
         <input type="hidden" name="lang" value="<?= $h($lang) ?>">
@@ -154,11 +156,12 @@ $cardForHtml = !empty($record)
         </div>
         <?php endif; ?>
       </form>
+      <?php endif; ?>
     </section>
     <?php endif; ?>
-    <?php qsl_page_help('confirm', false); ?>
+    <?php qsl_page_help($tnxClosed ? 'confirm_tnx' : 'confirm', false); ?>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
-<?php if (!empty($record)) { require __DIR__ . '/_file_pick_script.php'; require __DIR__ . '/_confirm_upload_script.php'; } ?>
+<?php if (!empty($record) && !$tnxClosed) { require __DIR__ . '/_file_pick_script.php'; require __DIR__ . '/_confirm_upload_script.php'; } ?>
 </body>
 </html>

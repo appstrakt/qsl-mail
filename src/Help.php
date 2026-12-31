@@ -28,6 +28,7 @@ final class Help
             'login',
             'preview',
             'confirm',
+            'confirm_tnx',
             'handbook',
         ];
     }

@@ -78,15 +78,15 @@ PSE QSL, TNX QSL und der Kommentar werden beim Ändern gespeichert und auf die K
 
 Vor dem Senden genau ein Kartendesign wählen und die Bestätigung anhaken. Ohne beides wird nichts versendet. Die Wahl gilt für alle Karten dieses Laufs. Die E-Mail nimmt die Vorlage zum gesetzten Häkchen: PSE QSL oder TNX QSL.
 
-Nach erfolgreichem Versand setzt qsl-mail in Wavelog den Papier-QSL-Status. Bei PSE QSL wird der Status auf angefordert gesetzt, sonst als per E-Mail gesendet mit dem heutigen Datum.
+Nach erfolgreichem Versand setzt qsl-mail in Wavelog den Papier-QSL-Status. Bei PSE QSL wird der Status auf angefordert gesetzt, sonst als per E-Mail gesendet mit dem heutigen Datum. Bei TNX QSL gilt das QSO danach als empfangen und ist lokal bestätigt.
 
 Der Filter „Als gesendet markierte Papier-QSLs ausblenden“ ist standardmäßig aus. Der Filter „Elektronisch bestätigte QSOs ausblenden“ ist standardmäßig an. Wer ihn noch nie umgestellt hat, sieht ihn an. Eine schon gespeicherte Einstellung bleibt erhalten. Ausgeblendet werden QSOs, die in Wavelog bei LoTW, eQSL, Club Log oder QRZ als bestätigt gelten. Das Feld Rufzeichen zeigt QSOs, deren Rufzeichen den eingegebenen Teil enthält, ohne Beachtung der Großschreibung.
 
 ## Bestätigung
 
-Die E-Mail enthält einen Bestätigungslink, außer bei QSL-Anfragen mit hochgeladenem Bild. Die Gegenstation sieht dort die versendete Karte, kann den Empfang bestätigen und optional die eigene Karte als Bild hochladen. Die Seite gibt es in 11 Sprachen, einschließlich der Dateiauswahl.
+Die PSE-QSL-E-Mail enthält einen Bestätigungslink. Die Gegenstation sieht dort die versendete Karte, kann den Empfang bestätigen und optional die eigene Karte als Bild hochladen. Die Seite gibt es in 11 Sprachen, einschließlich der Dateiauswahl. Die TNX-QSL-E-Mail enthält keinen Bestätigungslink, keinen Upload-Link und keine Bitte, eine Karte zurückzuschicken.
 
-Nach der Bestätigung setzt qsl-mail in Wavelog den Empfang der Papier-QSL. Hochgeladene Gegenkarten bleiben in qsl-mail. Den Stand zeigt die Übersicht in den Spalten Bestätigung und Upload.
+Nach der Bestätigung setzt qsl-mail in Wavelog den Empfang der Papier-QSL. Ein TNX-QSL-Versand setzt denselben Empfang schon mit dem Versand. Hochgeladene Gegenkarten bleiben in qsl-mail. Den Stand zeigt die Übersicht in den Spalten Bestätigung und Upload. Eine später doch eingehende Karte öffnet ein mit TNX QSL abgeschlossenes QSO nicht wieder.
 
 Das Bild muss PNG, JPEG oder WebP mit höchstens 8 MB sein. Es wird über „Datei auswählen“ gewählt oder in das Feld gezogen. Wer ohne Bild bestätigt, wird gefragt, ob stattdessen ein Foto hochgeladen werden soll, und kann mit „Ohne Karte bestätigen“ trotzdem abschließen.
 

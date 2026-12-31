@@ -320,6 +320,10 @@ final class MailTemplates
         $variables = self::withLegacyAliases($variables);
         $subjectRaw = self::normalizeLineEndings((string) ($template['subject'] ?? self::DEFAULT_SUBJECT));
         $bodyRaw = self::normalizeLineEndings((string) ($template['body'] ?? self::DEFAULT_BODY));
+        if (Mapping::text($variables['{{confirm_link}}'] ?? ($variables['{{bestaetigungslink}}'] ?? '')) === '') {
+            $bodyRaw = str_replace(['{{confirm_link}}', '{{bestaetigungslink}}'], '', $bodyRaw);
+            $subjectRaw = str_replace(['{{confirm_link}}', '{{bestaetigungslink}}'], '', $subjectRaw);
+        }
         $htmlBody = MailHtml::looksLikeHtml($bodyRaw);
         if ($htmlBody) {
             $bodyRaw = MailHtml::sanitize($bodyRaw);

@@ -293,6 +293,7 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
                 $sendFailed = $send !== null && ($sendStatus === \QslMail\Store::STATUS_FAILED || $sendStatus === \QslMail\Store::STATUS_PENDING);
                 $sendConfirmed = $send !== null && !$sendFailed && (!empty($send['confirmed_at']) || $sendStatus === \QslMail\Store::STATUS_CONFIRMED);
                 $sendOpen = $send !== null && !$sendFailed && !$sendConfirmed;
+                $sendTnx = $send !== null && !empty($send['tnx_qsl']);
                 ?>
                 <td>
                   <?php if ($sendConfirmed): ?><?= $h($tr('overview.confirmed')) ?>
@@ -307,6 +308,7 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
                 <td>
                   <?php if (!empty($send['uploaded_at']) && !$sendFailed): ?>
                     <a href="<?= $h($basePath) ?>/uploads/<?= $h($send['token']) ?>"><?= $h($tr('overview.view_card')) ?></a>
+                  <?php elseif ($sendTnx && ($sendOpen || $sendConfirmed)): ?>—
                   <?php elseif ($sendOpen || $sendConfirmed): ?><?= $h($tr('overview.no_upload')) ?>
                   <?php else: ?>—<?php endif; ?>
                 </td>

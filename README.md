@@ -2,7 +2,7 @@
 
 Begleit-App in PHP, die offene Papierkarten aus Wavelog als gestaltete QSL per E-Mail verschickt. Der Empfänger kann den Empfang bestätigen und die eigene Karte hochladen. Optional geht das auch als Antwort auf die E-Mail. Über die öffentliche Seite `/request` können andere Funkamateure selbst eine Karte anfordern.
 
-Wavelog wird nur über **API v2** angesprochen. Stationen, Logbücher und die Wavelog-Konfiguration werden nicht geschrieben. Nach erfolgreichem Versand setzt die App bei PSE QSL nur `qsl_sent=R`, sonst `qsl_sent=Y`, `qsl_sent_via=E` und `qslsdate` auf das heutige Datum. Nach der Bestätigung setzt sie `qsl_rcvd=Y`, `qsl_rcvd_via=E` und `qslrdate`. Hochgeladene Gegenkarten bleiben in dieser App, weil Wavelog dafür keine API hat.
+Wavelog wird nur über **API v2** angesprochen. Stationen, Logbücher und die Wavelog-Konfiguration werden nicht geschrieben. Nach erfolgreichem Versand setzt die App bei PSE QSL nur `qsl_sent=R`, sonst `qsl_sent=Y`, `qsl_sent_via=E` und `qslsdate` auf das heutige Datum. Bei TNX QSL gilt das QSO danach als endgültig bestätigt: lokal und in Wavelog mit `qsl_rcvd=Y`, `qsl_rcvd_via=E` und `qslrdate`. Nach der Bestätigung eines PSE-Versands setzt sie dieselben Empfangsfelder. Hochgeladene Gegenkarten bleiben in dieser App, weil Wavelog dafür keine API hat.
 
 Es wird **Wavelog 3.2.6 oder neuer** benötigt. Die PHP-Mindestversion ist die von Wavelog, derzeit PHP 8.2 laut dessen Installer. Verlangt die lokale Wavelog-Installation eine höhere Version, gilt diese. Dazu kommen die Erweiterungen `curl`, `gd`, `pdo_sqlite`, `mbstring` und `fileinfo`, für gespeicherte Wavelog-Token pro Konto außerdem `sodium` oder `openssl` (in PHP-Standardpaketen enthalten). Der ZIP-Export unter **Konto** braucht `zip`, der E-Mail-Empfang `openssl`. Zum Lesen der Wavelog-Mail-Einstellungen braucht der Installer `mysqli`.
 
@@ -72,7 +72,7 @@ Das Sprach-Cookie wird nur mit Zustimmung gesetzt. Die Wahl lässt sich über **
 
 ## Bestätigungsseite
 
-Über den Link aus der E-Mail sieht die Gegenstation die versendete Karte und bestätigt den Empfang. Optional lädt sie ihre eigene Karte als PNG, JPEG oder WebP bis 8 MB hoch.
+Über den Link aus der PSE-QSL-E-Mail sieht die Gegenstation die versendete Karte und bestätigt den Empfang. Optional lädt sie ihre eigene Karte als PNG, JPEG oder WebP bis 8 MB hoch. Eine TNX-QSL-E-Mail enthält diesen Link nicht; mit dem Versand ist das QSO abgeschlossen.
 
 - Die Dateiauswahl (**Datei auswählen**, **Keine Datei ausgewählt**) ist in alle 11 Sprachen der Seite übersetzt.
 - Das Bild lässt sich auch per Drag-and-drop in das Feld ziehen. Format und Größe werden dabei sofort geprüft.
@@ -87,8 +87,10 @@ flowchart TD
     Q --> O["Overview loads QSOs and filters them"]
     O --> A["Email address from QSO, QRZ or HamQTH"]
     A --> M["Manual send with PSE or TNX"]
-    M --> S["Card by email with confirmation link"]
+    M --> S["PSE: card by email with confirmation link"]
+    M --> TNX["TNX: card by email, QSO closed, no upload"]
     S --> W1["Wavelog: qsl_sent = R for PSE, else Y"]
+    TNX --> W1T["Wavelog: qsl_sent = Y and qsl_rcvd = Y"]
 
     W1 --> C["/bestaetigen"]
     W1 --> E["Reply by email, if inbox is on"]
@@ -105,7 +107,7 @@ flowchart TD
     G -->|"approved"| D
     G -->|"rejected"| X["Uploaded card is deleted"]
     D -->|"no"| S
-    D -->|"yes"| T["Thank-you mail with TNX QSL, qsl_sent = Y"]
+    D -->|"yes"| T["Thank-you mail with TNX QSL, qsl_sent = Y, QSO closed"]
     T --> U
 
     U[("Card stored in data/uploads/ and linked to the send")]

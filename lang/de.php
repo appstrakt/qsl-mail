@@ -965,7 +965,7 @@ return array (
         5 => 'Auswahlhäkchen: nur QSOs mit gefundener E-Mail lassen sich für den Versand ankreuzen. Die Übersicht zeigt die Adresse aus dem QSO oder aus dem gespeicherten Ergebnis. Fehlt sie, holt der Hintergrundlauf sie bei QRZ und danach bei HamQTH. Bis dahin steht „Adresse wird gesucht“.',
         6 => 'Hintergrundlauf: php bin/adressen.php, auf dem Server etwa alle 15 Minuten. Ein zweiter Lauf startet nicht, solange der erste noch arbeitet. Ein Lauf lässt sich auch von Hand starten.',
         7 => 'PSE QSL, TNX QSL und Kommentar: werden beim Ändern gespeichert und auf die Karte gedruckt. Es kann nur PSE QSL oder TNX QSL gesetzt sein. Wer eines anhakt, entfernt das andere. Ohne eigene Wahl gilt TNX QSL, wenn Wavelog das QSO als empfangen führt, sonst PSE QSL.',
-        8 => 'Bestätigung und Upload: zeigen, ob der Empfang bestätigt ist und ob eine Gegenkarte vorliegt, egal ob per Upload, E-Mail-Antwort oder QSL-Anfrage.',
+        8 => 'Bestätigung und Upload: zeigen, ob der Empfang bestätigt ist und ob eine Gegenkarte vorliegt, egal ob per Upload, E-Mail-Antwort oder QSL-Anfrage. Nach einem TNX-QSL-Versand steht die Bestätigung auf bestätigt, ein Upload wird nicht erwartet.',
         9 => 'Vorschau: öffnet die Karte dieses QSOs mit dem gerade gewählten Design.',
         10 => 'Flagge hinter dem Rufzeichen: zeigt das Herkunftsland aus den QSO-Daten von Wavelog. Darüberfahren, Fokussieren oder Antippen nennt den deutschen Landesnamen. Fehlt das Land, erscheint keine Flagge.',
         11 => 'Rufzeichen zeigen die 0 als durchgestrichene Null. Gespeichert und gesucht wird die normale Ziffer 0.',
@@ -1185,6 +1185,18 @@ return array (
         4 => 'Ohne ausgewähltes Bild fragt die Seite einmal nach, ob stattdessen ein Foto hochgeladen werden soll. „Ohne Karte bestätigen“ schließt trotzdem ab.',
       ),
     ),
+    'confirm_tnx' => 
+    array (
+      'title' => 'QSL-Karte',
+      'short' => true,
+      'intro' => 'Diese Seite zeigt die mit TNX QSL verschickte Karte. Das QSO ist damit abgeschlossen.',
+      'items' => 
+      array (
+        0 => 'Die Karte zeigt den Versand, so wie er verschickt wurde.',
+        1 => 'Eine Bestätigung und ein Upload werden nicht verlangt.',
+        2 => 'Oben lässt sich die Sprache der Seite wechseln.',
+      ),
+    ),
     'handbook' => 
     array (
       'title' => 'Handbuch',
@@ -1309,7 +1321,7 @@ return array (
         2 => 'Rufzeichen und Benutzername zeigen die 0 als durchgestrichene Null. Das gilt nur für die Anzeige. Gespeichert und gesucht wird die normale Ziffer 0. Datum, Frequenz und RST bleiben unverändert.',
         3 => 'PSE QSL, TNX QSL und der Kommentar werden beim Ändern gespeichert und auf die Karte gedruckt. Es kann nur PSE QSL oder TNX QSL gesetzt sein. Wer eines anhakt, entfernt das andere. Die Vorschau zeigt die Karte des einzelnen QSOs. Ohne eigene Wahl gilt TNX QSL, wenn Wavelog das QSO als empfangen führt, sonst PSE QSL. Waren früher beide gesetzt, bleibt TNX QSL.',
         4 => 'Vor dem Senden genau ein Kartendesign wählen und die Bestätigung anhaken. Ohne beides wird nichts versendet. Die Wahl gilt für alle Karten dieses Laufs. Optional eine E-Mail-Vorlage wählen. Vorausgewählt ist die Voreinstellung der Station, sonst das zuletzt genutzte Design.',
-        5 => 'Nach erfolgreichem Versand setzt qsl-mail in Wavelog den Papier-QSL-Status. Bei PSE QSL wird qsl_sent auf R gesetzt, sonst auf Y mit Versandweg E-Mail und dem heutigen Datum.',
+        5 => 'Nach erfolgreichem Versand setzt qsl-mail in Wavelog den Papier-QSL-Status. Bei PSE QSL wird qsl_sent auf R gesetzt, sonst auf Y mit Versandweg E-Mail und dem heutigen Datum. Bei TNX QSL gilt das QSO danach als empfangen: lokal bestätigt und in Wavelog qsl_rcvd mit Empfangsweg E-Mail und dem heutigen Datum.',
         6 => 'Der Filter „Als gesendet markierte Papier-QSLs ausblenden“ ist standardmäßig aus. Der Filter „Elektronisch bestätigte QSOs ausblenden“ ist standardmäßig an. Wer ihn noch nie umgestellt hat, sieht ihn an. Eine schon gespeicherte Einstellung bleibt erhalten. Ausgeblendet werden QSOs, die in Wavelog bei LoTW, eQSL, Club Log oder QRZ als bestätigt gelten. Das Feld Rufzeichen zeigt QSOs, deren Rufzeichen den eingegebenen Teil enthält, ohne Beachtung der Großschreibung.',
       ),
     ),
@@ -1319,8 +1331,8 @@ return array (
       'title' => 'Bestätigung',
       'paragraphs' => 
       array (
-        0 => 'Die E-Mail enthält einen Bestätigungslink, außer bei QSL-Anfragen mit hochgeladenem Bild. Die Gegenstation sieht dort die versendete Karte, kann den Empfang bestätigen und optional die eigene Karte als Bild hochladen. Die Seite gibt es in 11 Sprachen, einschließlich der Dateiauswahl.',
-        1 => 'Nach der Bestätigung setzt qsl-mail in Wavelog den Empfang der Papier-QSL. Hochgeladene Gegenkarten bleiben in qsl-mail, weil Wavelog dafür keine Schnittstelle hat. Den Stand zeigt die Übersicht in den Spalten Bestätigung und Upload.',
+        0 => 'Die PSE-QSL-E-Mail enthält einen Bestätigungslink. Die Gegenstation sieht dort die versendete Karte, kann den Empfang bestätigen und optional die eigene Karte als Bild hochladen. Die Seite gibt es in 11 Sprachen, einschließlich der Dateiauswahl. Die TNX-QSL-E-Mail enthält keinen Bestätigungslink, keinen Upload-Link und keine Bitte, eine Karte zurückzuschicken.',
+        1 => 'Nach der Bestätigung setzt qsl-mail in Wavelog den Empfang der Papier-QSL. Ein TNX-QSL-Versand setzt denselben Empfang schon mit dem Versand. Hochgeladene Gegenkarten bleiben in qsl-mail, weil Wavelog dafür keine Schnittstelle hat. Den Stand zeigt die Übersicht in den Spalten Bestätigung und Upload.',
         2 => 'Das Bild muss PNG, JPEG oder WebP mit höchstens 8 MB sein. Es wird über „Datei auswählen“ gewählt oder in das Feld gezogen. Wer ohne Bild bestätigt, wird gefragt, ob stattdessen ein Foto hochgeladen werden soll, und kann mit „Ohne Karte bestätigen“ trotzdem abschließen.',
       ),
     ),

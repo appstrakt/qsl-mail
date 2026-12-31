@@ -1701,6 +1701,7 @@ final class Application
                     $design['design_id'],
                     $design['name'],
                     (string) ($station['callsign'] ?? ''),
+                    !empty($fields['tnx_qsl']),
                 );
                 $recordToken = (string) $record['token'];
                 $confirmUrl = ($thanks || !empty($fields['tnx_qsl'])) ? '' : $this->confirmUrl($recordToken);
@@ -1739,6 +1740,9 @@ final class Application
                     ($request !== null ? 'QSL-Karte auf Anfrage per E-Mail verschickt · Design: ' : 'QSL-Karte per E-Mail verschickt · Design: ') . $design['name'] . ' · Versandlauf ' . $runId,
                 );
                 $client->patchQso((int) $qso['id'], self::wavelogSendPatch($fields));
+                if (!empty($fields['tnx_qsl'])) {
+                    $this->confirmInWavelog($this->store->getByToken($recordToken) ?? $record);
+                }
                 $sent++;
             } catch (\Throwable $exc) {
                 if ($recordToken !== null && !$mailSent) {
@@ -1855,6 +1859,7 @@ final class Application
         }
         return $this->confirmHtmlResponse($this->render('confirm', array_merge($langContext, [
             'record' => $record,
+            'tnx_closed' => self::sendIsTnx($record),
             'form_action' => $this->localUrl($routePath . '?' . http_build_query(['lang' => $lang])),
             'card_portrait' => $this->recordCardIsPortrait($record),
             'error' => null,
@@ -1937,6 +1942,7 @@ final class Application
         $record = $this->store->getByToken($token);
         return $this->confirmHtmlResponse($this->render('confirm', array_merge($langContext, [
             'record' => $record,
+            'tnx_closed' => $record !== null && self::sendIsTnx($record),
             'form_action' => $this->localUrl($routePath . '?' . http_build_query(['lang' => $lang])),
             'card_portrait' => $record !== null ? $this->recordCardIsPortrait($record) : false,
             'error' => $error,
@@ -1946,6 +1952,9 @@ final class Application
 
     private function confirmInWavelog(array $record, ?string $date = null): void
     {
+        if (!empty($record['confirmed_at'])) {
+            return;
+        }
         $client = $this->requireWavelog();
         $client->patchQso((int) $record['qso_id'], [
             'qsl_rcvd' => 'Y',
@@ -2268,6 +2277,11 @@ final class Application
         $owner = (int) ($record['account_id'] ?? Store::LEGACY_ACCOUNT_ID);
         $this->activateAccount($owner, $this->auth === null && $owner === Store::LEGACY_ACCOUNT_ID);
         return $record;
+    }
+
+    private static function sendIsTnx(array $record): bool
+    {
+        return !empty($record['tnx_qsl']);
     }
 
     private function recordCardIsPortrait(array $record): bool

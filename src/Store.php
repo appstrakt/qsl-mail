@@ -102,6 +102,7 @@ final class Store
         $this->ensureColumn('sends', 'design_name', 'TEXT NOT NULL DEFAULT \'\'');
         $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_sends_account ON sends (account_id, qso_id)');
         $this->ensureColumn('sends', 'reply_key', 'TEXT');
+        $this->ensureColumn('sends', 'tnx_qsl', 'INTEGER NOT NULL DEFAULT 0');
         $this->pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_sends_reply_key ON sends (reply_key)');
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS inbox_messages (
@@ -1740,13 +1741,14 @@ final class Store
         ?int $designId = null,
         string $designName = '',
         string $stationCall = '',
+        bool $tnxQsl = false,
     ): array {
         $token = rtrim(strtr(base64_encode(random_bytes(24)), '+/', '-_'), '=');
         $sentAt = gmdate('c');
         $cardName = $this->writeNewCard($stationCall, $callsign, $sentAt, $cardPng);
         $stmt = $this->pdo->prepare(
-            'INSERT INTO sends (account_id, token, qso_id, station_id, callsign, first_name, last_name, email, email_source, sent_at, card_name, qso_json, template_id, status, error_message, run_id, design_id, design_name)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO sends (account_id, token, qso_id, station_id, callsign, first_name, last_name, email, email_source, sent_at, card_name, qso_json, template_id, status, error_message, run_id, design_id, design_name, tnx_qsl)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $this->accountId,
@@ -1767,6 +1769,7 @@ final class Store
             $runId,
             $designId,
             Mapping::text($designName),
+            $tnxQsl ? 1 : 0,
         ]);
         return $this->getByToken($token) ?? [];
     }
