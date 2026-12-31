@@ -2702,6 +2702,7 @@ final class Application
         'nicht-verfuegbar' => 'Das Passwort dieses Kontos wird nicht in qsl-mail verwaltet.',
         'token-format' => 'Das ist kein Wavelog-API-v2-Token (Format wl2_…). Der Token wird in Wavelog unter „API-Schlüssel“ angelegt; ältere API-v1-Schlüssel nimmt Wavelog API v2 nicht an.',
         'loeschen-bestaetigen' => 'Bitte das Löschen des Kontos bestätigen.',
+        'loeschen-export' => 'Bitte zuerst die Karten exportieren oder bestätigen, dass sie exportiert wurden.',
         'letzter-admin' => 'Der letzte Administrator kann das eigene Konto nicht löschen, sonst bliebe die Benutzerverwaltung gesperrt.',
         'email' => 'Bitte eine gültige E-Mail-Adresse eintragen oder das Feld leer lassen.',
         'hinweiswahl' => 'Bitte wählen, ob und wann Hinweise per E-Mail kommen sollen.',
@@ -3175,6 +3176,9 @@ final class Application
         }
         if ((string) ($post['bestaetigt'] ?? '') !== '1') {
             return Response::redirect($this->basePath . '/konto?fehler=loeschen-bestaetigen');
+        }
+        if ((string) ($post['karten_exportiert'] ?? '') !== '1') {
+            return Response::redirect($this->basePath . '/konto?fehler=loeschen-export');
         }
         if ($this->isLastLocalAdmin($user)) {
             return Response::redirect($this->basePath . '/konto?fehler=letzter-admin');

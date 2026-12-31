@@ -229,7 +229,7 @@ $eventLabel = static function (string $event) use ($tr): string {
       </section>
 
       <section class="panel card" id="registrierung">
-        <h2><?= $h($tr('users.registration')) ?></h2>
+        <h2><?= $h($tr('users.registration')) ?> <?= qsl_help_tip($wavelogMode ? 'users_registration_wavelog' : 'users_registration') ?></h2>
         <p class="muted"><?= $h($tr($wavelogMode ? 'users.registration_help_wavelog' : 'users.registration_help')) ?></p>
         <form method="post" action="<?= $h($basePath) ?>/benutzer/registrierung<?= $h($stationQuery) ?>">
           <?= $csrfField ?? '' ?>

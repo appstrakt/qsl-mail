@@ -4,6 +4,7 @@ $h = static fn(mixed $value): string => htmlspecialchars((string) $value, ENT_QU
 $basePath = (string) ($basePath ?? '');
 $assetBase = (string) ($assetBase ?? '');
 require __DIR__ . '/_i18n.php';
+require __DIR__ . '/_help.php';
 $langSwitchPath = '/anmelden';
 $langSwitchQuery = [];
 if (!empty($weiter) && $weiter !== '/') {
@@ -58,7 +59,7 @@ if (!empty($weiter) && $weiter !== '/') {
               <input type="text" name="username" class="text-input username" value="<?= $h($username ?? '') ?>" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="64" required autofocus>
             </span>
           </label>
-          <label><?= $h($tr('login.password')) ?>
+          <label><?= $h($tr('login.password')) ?> <?= qsl_help_tip('login_secret') ?>
             <span class="auth-field">
               <?php /* Font Awesome Free 6.7.2 solid lock, CC BY 4.0. */ ?>
               <svg class="auth-field-icon" viewBox="0 0 448 512" aria-hidden="true" focusable="false"><path d="M144 144v48H304V144c0-44.2-35.8-80-80-80s-80 35.8-80 80zM80 192V144C80 64.5 144.5 0 224 0s144 64.5 144 144v48h16c35.3 0 64 28.7 64 64V448c0 35.3-28.7 64-64 64H64c-35.3 0-64-28.7-64-64V256c0-35.3 28.7-64 64-64H80z"/></svg>

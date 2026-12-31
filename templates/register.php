@@ -36,7 +36,7 @@ $langSwitchQuery = [];
     <div class="auth-page">
       <?php if (!empty($error)): ?><div class="banner error" role="alert"><?= $h($error) ?></div><?php endif; ?>
       <section class="panel card">
-        <h2><?= $h($tr('register.heading')) ?></h2>
+        <h2><?= $h($tr('register.heading')) ?> <?= qsl_help_tip($wavelogRegister ? 'register_wavelog' : 'register_local') ?></h2>
 <?php if ($wavelogRegister): ?>
         <p class="muted"><?= $h($tr('register.wavelog')) ?></p>
 <?php if (!empty($wavelog_url)): ?>

@@ -3561,7 +3561,9 @@ check(
     && str_contains($loginPage->body, 'Passwort')
     && substr_count($loginPage->body, 'class="auth-field-icon"') === 2
     && str_contains($loginPage->body, 'name="username"')
-    && str_contains($loginPage->body, 'name="password"'),
+    && str_contains($loginPage->body, 'name="password"')
+    && str_contains($loginPage->body, 'class="help-tip"')
+    && str_contains($loginPage->body, 'Der API-Token ist für die Anmeldung nicht nötig'),
     'Anmeldeseite zeigt Logo und Namen über der Karte, beschriftete Felder mit Icons, ohne Seitenhilfe'
 );
 $forgotIconPage = $authApp->handle('GET', '/passwort-vergessen');
@@ -5709,6 +5711,14 @@ check(
     && str_contains($helpPages['Kartendesigner']->body, 'designer_width') === false
     && str_contains($helpPages['Kartendesigner']->body, 'Breite (% der Karte)')
     && str_contains($helpPages['Konto']->body, 'station:read')
+    && str_contains($helpPages['Konto']->body, 'lookup:read')
+    && str_contains($helpPages['Konto']->body, 'Für Passwort-Reset und optionale QSL-Hinweise.')
+    && str_contains($helpPages['Konto']->body, 'Vorrang hat das QTH aus Wavelog, je Stations-ID.')
+    && str_contains($helpPages['Konto']->body, 'Ja, dieses Konto und seine Daten wirklich löschen')
+    && str_contains($helpPages['Konto']->body, 'id="konto-loeschen-btn"')
+    && str_contains($helpPages['Konto']->body, 'disabled')
+    && str_contains($helpPages['Konto']->body, 'Wurden die Karten dieses Kontos exportiert?')
+    && str_contains($helpPages['Konto']->body, 'Die Adresse gilt für dieses Konto.')
     && str_contains($helpPages['Benutzer']->body, 'Rolle')
     && str_contains($helpPages['Bestätigung']->body, 'Diese Seite gehört zum Link aus der QSL-E-Mail.')
     && !str_contains($helpPages['Bestätigung']->body, 'Handbuch mit allen Abläufen')
@@ -6416,7 +6426,9 @@ $exportApp->store->setSetting('hide_paper_sent', '1');
 $bertCardFile = $exportApp->store->cardDir . '/' . (string) $bertSend['card_name'];
 $annaCardFile = $exportApp->store->cardDir . '/' . (string) ($annaSend['card_name'] ?? '');
 $noConfirm = $exportApp->handle('POST', '/konto/loeschen', [], ['csrf_token' => $bertCsrf], [], null, $bertCookies);
-$lastAdmin = $exportApp->handle('POST', '/konto/loeschen', [], ['csrf_token' => $annaCsrf, 'bestaetigt' => '1'], [], null, $annaCookies);
+$noExportAck = $exportApp->handle('POST', '/konto/loeschen', [], ['csrf_token' => $bertCsrf, 'bestaetigt' => '1'], [], null, $bertCookies);
+$bertStillThere = $exportApp->store->getUserByUsername('bert') !== null;
+$lastAdmin = $exportApp->handle('POST', '/konto/loeschen', [], ['csrf_token' => $annaCsrf, 'bestaetigt' => '1', 'karten_exportiert' => '1'], [], null, $annaCookies);
 $adminDelete = $exportApp->handle('POST', '/benutzer/loeschen', [], [
     'csrf_token' => $annaCsrf,
     'user_id' => $bertUserId,
@@ -6426,10 +6438,12 @@ $exportApp->store->createUser('carl', LocalUserDirectory::hashPassword('carl-pas
 [, $carlCookie] = loginAs($exportApp, 'carl', 'carl-passwort-1');
 $carlCookies = [Auth::SESSION_COOKIE => $carlCookie];
 $carlPage = $exportApp->handle('GET', '/konto', [], [], [], null, $carlCookies);
-$selfDelete = $exportApp->handle('POST', '/konto/loeschen', [], ['csrf_token' => csrfFrom($carlPage->body), 'bestaetigt' => '1'], [], null, $carlCookies);
+$selfDelete = $exportApp->handle('POST', '/konto/loeschen', [], ['csrf_token' => csrfFrom($carlPage->body), 'bestaetigt' => '1', 'karten_exportiert' => '1'], [], null, $carlCookies);
 $carlGone = $exportApp->handle('GET', '/konto', [], [], [], null, $carlCookies);
 check(
     ($noConfirm->headers['Location'] ?? '') === '/konto?fehler=loeschen-bestaetigen'
+    && ($noExportAck->headers['Location'] ?? '') === '/konto?fehler=loeschen-export'
+    && $bertStillThere
     && ($lastAdmin->headers['Location'] ?? '') === '/konto?fehler=letzter-admin'
     && str_contains($annaPage->body, 'Der letzte Administrator kann das eigene Konto nicht löschen')
     && $exportApp->store->getUserByUsername('anna') !== null
@@ -6443,7 +6457,7 @@ check(
     && $exportApp->store->getUserByUsername('carl') === null
     && $carlGone->status === 303
     && $exportApp->store->countActiveAdmins() === 1,
-    'Konto löschen entfernt eigene Dateien erst nach Bestätigung; der letzte Administrator bleibt, ein weiterer Admin kann sich löschen'
+    'Konto löschen entfernt eigene Dateien erst nach Häkchen und Exportbestätigung; der letzte Administrator bleibt, ein weiterer Admin kann sich löschen'
 );
 
 $cookieApp = (new Harness(sampleQso()))->app;
@@ -7103,8 +7117,9 @@ check(
     && ($qthSaved->headers['Location'] ?? '') === '/konto?hinweis=qth-gespeichert'
     && $qthStored() === 'Hofheim am Taunus'
     && str_contains($qthPage, 'value="Hofheim am Taunus"') && str_contains($qthPage, 'Das QTH für diese Station wurde gespeichert.')
-    && str_contains($qthPage, '<h2>Eigenes QTH</h2>') && str_contains($qthPage, 'Für jede Stations-ID')
-    && str_contains($qthPageEn, '<h2>Own QTH</h2>') && str_contains($qthPageEn, 'for each station ID')
+    && str_contains($qthPage, 'Eigenes QTH') && str_contains($qthPage, 'Für jede Stations-ID')
+    && str_contains($qthPage, 'Vorrang hat das QTH aus Wavelog, je Stations-ID.')
+    && str_contains($qthPageEn, 'Own QTH') && str_contains($qthPageEn, 'for each station ID')
     && str_contains($qthRow(1), 'QTH in Wavelog: Kelkheim') && str_contains($qthRow(1), 'Verwendet wird: Hofheim am Taunus (eigenes QTH)')
     && !str_contains($qthGet('/konto', [], $qthB)->body, 'Hofheim'),
     'Eigenes QTH wird bereinigt je Station gespeichert und neben dem Wavelog-Wert angezeigt'
@@ -7847,7 +7862,11 @@ check(
     && str_contains($mailAccount->body, 'Keine Mail')
     && str_contains($mailAccount->body, 'Sofort')
     && str_contains($mailAccount->body, 'Einmal pro Tag')
-    && str_contains($mailAccount->body, 'id="konto-email"'),
+    && str_contains($mailAccount->body, 'id="konto-email"')
+    && str_contains($mailAccount->body, 'account-split')
+    && str_contains($mailAccount->body, 'class="help-tip"')
+    && str_contains($mailAccount->body, 'Für Passwort-Reset und optionale QSL-Hinweise.')
+    && str_contains($mailAccount->body, 'Die Adresse gilt für dieses Konto.'),
     'Konto zeigt E-Mail und Hinweiswahl im zweispaltigen Abschnitt'
 );
 $mailSave = $mailApp->handle('POST', '/konto/email', [], [

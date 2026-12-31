@@ -611,6 +611,16 @@ button.danger, .button.danger {
 
 button:disabled { opacity: 0.48; cursor: not-allowed; }
 
+button.danger:disabled,
+button.danger:disabled:hover {
+  background-color: #6c757d;
+  border-color: #6c757d;
+  color: #f8f9fa;
+  opacity: 1;
+  filter: none;
+  cursor: not-allowed;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -1250,7 +1260,14 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
   align-items: start;
 }
 .account-copy h2 { margin-top: 0; }
+.account-copy h2 .help-tip { vertical-align: middle; }
 .account-copy p { margin: 0 0 0.55rem; }
+.account-copy .help-tip-text { width: min(26rem, calc(100vw - 2rem)); }
+.account-fields .help-tip-text {
+  left: auto;
+  right: 0;
+  width: min(26rem, calc(100vw - 2rem));
+}
 .account-fields { min-width: 0; }
 .account-fields .text-input, .account-fields .auth-form { max-width: 100%; }
 .account-fields .qth-station:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
@@ -1260,6 +1277,13 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
 .login-forgot { margin: 0.85rem 0 0; }
 @media (max-width: 760px) {
   .account-split { grid-template-columns: 1fr; }
+  .account-page .account-copy { position: relative; }
+  .account-page .help-tip { position: static; }
+  .account-page .help-tip-text {
+    left: 0;
+    right: 0;
+    width: auto;
+  }
 }
 .auth-brand {
   display: flex;
