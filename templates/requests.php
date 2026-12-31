@@ -44,12 +44,12 @@ $langSwitchQuery = $stationId > 0 ? ['station_id' => (string) $stationId] : [];
         <?php if ($pending === []): ?><p class="muted"><?= $h($tr('requests.none')) ?></p><?php endif; ?>
         <?php foreach ($pending as $item): $in = $item['input']; ?>
         <article class="request-item" id="request-<?= (int) $item['id'] ?>">
-          <h3><span class="callsign"><?= $h($in['call']) ?></span> → <span class="callsign"><?= $h($in['target']) ?></span></h3>
+          <h3><?= qsl_callsign_open((string) $in['call'], (int) ($item['qso_id'] ?? 0), (int) ($item['station_id'] ?? $stationId), '', (int) $item['id']) ?> → <span class="callsign"><?= $h($in['target']) ?></span></h3>
           <p class="muted"><?= $h($tr('requests.reason_' . (in_array($item['reason'], ['already', 'failed'], true) ? $item['reason'] : 'manual'))) ?></p>
           <dl class="request-summary">
             <div><dt><?= $h($tr('requests.logged')) ?></dt><dd><?= $h($item['summary']) ?></dd></div>
             <div><dt><?= $h($tr('requests.entered')) ?></dt><dd><?= $h($in['date'] . ' ' . $in['time'] . ' UTC · ' . $in['freq'] . ' · ' . $in['mode'] . ' · RST ' . $in['rst']) ?></dd></div>
-            <div><dt><?= $h($tr('requests.email')) ?></dt><dd><?= $h($in['email']) ?></dd></div>
+            <div><dt><?= $h($tr('requests.email')) ?></dt><dd class="email-lock-line"><?= $h($in['email']) ?><?= qsl_email_lock(!empty($item['email_locked']), (int) ($item['qso_id'] ?? 0), (int) ($item['station_id'] ?? $stationId), '', (int) $item['id'], ($in['email'] ?? '') !== '') ?></dd></div>
             <div><dt><?= $h($tr('requests.received')) ?></dt><dd><?= $h(gmdate('Y-m-d H:i', $item['submitted_at'])) ?> UTC</dd></div>
           </dl>
           <?php if ($item['upload_name'] !== ''): $src = $basePath . '/anfragen/' . (int) $item['id'] . '/karte'; ?>
@@ -113,7 +113,7 @@ $langSwitchQuery = $stationId > 0 ? ['station_id' => (string) $stationId] : [];
           <thead><tr><th><?= $h($tr('requests.call')) ?></th><th>QSO</th><th><?= $h($tr('requests.email')) ?></th><th><?= $h($tr('requests.status')) ?></th></tr></thead>
           <tbody>
           <?php foreach ($done as $item): ?>
-          <tr><td><strong class="callsign"><?= $h($item['input']['call']) ?></strong></td><td><?= $h($item['summary']) ?></td><td><?= $h($item['input']['email']) ?></td><td><?= $h($tr('requests.status_' . $item['status'])) ?></td></tr>
+          <tr><td><?= qsl_callsign_open((string) $item['input']['call'], (int) ($item['qso_id'] ?? 0), (int) ($item['station_id'] ?? $stationId), (string) ($item['send_token'] ?? ''), (int) $item['id']) ?></td><td><?= $h($item['summary']) ?></td><td class="email-lock-line"><?= $h($item['input']['email']) ?><?= qsl_email_lock(!empty($item['email_locked']), (int) ($item['qso_id'] ?? 0), (int) ($item['station_id'] ?? $stationId), (string) ($item['send_token'] ?? ''), (int) $item['id'], ($item['input']['email'] ?? '') !== '') ?></td><td><?= $h($tr('requests.status_' . $item['status'])) ?></td></tr>
           <?php endforeach; ?>
           </tbody>
         </table></div>
@@ -122,6 +122,7 @@ $langSwitchQuery = $stationId > 0 ? ['station_id' => (string) $stationId] : [];
       <?php qsl_page_help('requests'); ?>
     </div>
   </main>
+<?php require __DIR__ . '/_callsign_popup.php'; ?>
 <?php require __DIR__ . '/_footer.php'; ?>
 </body>
 </html>

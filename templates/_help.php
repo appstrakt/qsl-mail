@@ -16,6 +16,38 @@ if (!function_exists('qsl_help_tip')) {
     }
 }
 
+if (!function_exists('qsl_callsign_open')) {
+    function qsl_callsign_open(string $callsign, int $qsoId, int $stationId = 0, string $token = '', int $requestId = 0): string
+    {
+        $h = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $label = \QslMail\I18n::t('popup.open', $callsign);
+        return '<button type="button" class="callsign-open" data-qso-id="' . $qsoId . '" data-station-id="' . $stationId . '"'
+            . ($token !== '' ? ' data-token="' . $h($token) . '"' : '')
+            . ($requestId > 0 ? ' data-request-id="' . $requestId . '"' : '')
+            . ' aria-haspopup="dialog" aria-label="' . $h($label) . '">'
+            . '<strong class="callsign">' . $h($callsign) . '</strong></button>';
+    }
+}
+
+if (!function_exists('qsl_email_lock')) {
+    function qsl_email_lock(bool $locked, int $qsoId, int $stationId = 0, string $token = '', int $requestId = 0, bool $hasEmail = true): string
+    {
+        if (!$hasEmail && !$locked) {
+            return '';
+        }
+        $h = static fn(string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $label = \QslMail\I18n::t($locked ? 'popup.unlock' : 'popup.lock');
+        $icon = $locked
+            ? '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 7V5.2a3.5 3.5 0 0 1 7 0V7H13v7H3V7h1.5zm1.6 0h3.8V5.2a1.9 1.9 0 0 0-3.8 0V7z"/></svg>'
+            : '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M11.5 7V5.2a3.5 3.5 0 0 0-6.7-1.4l1.5.6A1.9 1.9 0 0 1 9.9 5.2V7H13v7H3V7h8.5z"/></svg>';
+        return '<button type="button" class="email-lock' . ($locked ? ' is-locked' : '') . '" data-qso-id="' . $qsoId . '" data-station-id="' . $stationId . '"'
+            . ($token !== '' ? ' data-token="' . $h($token) . '"' : '')
+            . ($requestId > 0 ? ' data-request-id="' . $requestId . '"' : '')
+            . ' data-locked="' . ($locked ? '1' : '0') . '" aria-pressed="' . ($locked ? 'true' : 'false') . '" aria-label="' . $h($label) . '" title="' . $h($label) . '">'
+            . $icon . '</button>';
+    }
+}
+
 if (!function_exists('qsl_origin_flag')) {
     /** Flagge hinter dem Rufzeichen. Ohne bekanntes Land bleibt die Stelle leer. */
     function qsl_origin_flag(mixed $qso, string $assetBase): string

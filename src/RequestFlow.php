@@ -330,9 +330,20 @@ trait RequestFlow
                 $station = $this->tryLoadStation($id);
                 $designs[$id] = ['choices' => $this->designChoices($id, $station), 'key' => $this->requestDesignKey($id)];
             }
-            $pending[] = $request + ['summary' => self::qsoSummaryFromArray($request['qso']), 'designs' => $designs[$id]];
+            $lock = $this->store->callsignLock((string) ($request['input']['call'] ?? ''));
+            $pending[] = $request + [
+                'summary' => self::qsoSummaryFromArray($request['qso']),
+                'designs' => $designs[$id],
+                'email_locked' => $lock !== null && $lock['locked'],
+            ];
         }
-        $done = array_map(static fn(array $row): array => $row + ['summary' => self::qsoSummaryFromArray($row['qso'])], $this->store->qslRequests(false, 30));
+        $done = array_map(function (array $row): array {
+            $lock = $this->store->callsignLock((string) ($row['input']['call'] ?? ''));
+            return $row + [
+                'summary' => self::qsoSummaryFromArray($row['qso']),
+                'email_locked' => $lock !== null && $lock['locked'],
+            ];
+        }, $this->store->qslRequests(false, 30));
         $code = is_string($query['meldung'] ?? null) ? $query['meldung'] : '';
         $ok = in_array($code, ['saved', 'sent', 'rejected'], true);
         $bad = in_array($code, ['gone', 'failed', 'bad_tolerance'], true);

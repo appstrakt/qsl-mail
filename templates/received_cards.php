@@ -139,7 +139,10 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
                   <?php endif; ?>
                 </td>
                 <td>
-                  <span class="callsign-line"><strong class="callsign"><?= $h($card['callsign'] ?? '') ?></strong><?= qsl_origin_flag($card['qso'] ?? [], $assetBase) ?></span>
+                  <span class="callsign-line"><?= qsl_callsign_open((string) ($card['callsign'] ?? ''), (int) ($card['qso_id'] ?? 0), (int) ($card['station_id'] ?? $stationId), (string) $token) ?><?= qsl_origin_flag($card['qso'] ?? [], $assetBase) ?></span>
+                  <?php if (!empty($card['email'])): ?>
+                  <div class="email-lock-line muted"><?= $h($card['email']) ?><?= qsl_email_lock(!empty($card['email_locked']), (int) ($card['qso_id'] ?? 0), (int) ($card['station_id'] ?? $stationId), (string) $token) ?></div>
+                  <?php endif; ?>
                   <?php if ($firstName !== '' || $lastName !== ''): ?>
                   <div class="muted contact-name"><?= $h(trim($firstName . ' ' . $lastName)) ?></div>
                   <?php endif; ?>
@@ -332,6 +335,7 @@ $pageUrl = static function (int $targetPage) use ($basePath, $stationId): string
     </section>
     <?php qsl_page_help('received'); ?>
   </main>
+<?php require __DIR__ . '/_callsign_popup.php'; ?>
 <?php require __DIR__ . '/_footer.php'; ?>
 </body>
 </html>

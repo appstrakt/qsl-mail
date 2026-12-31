@@ -9,6 +9,7 @@ final class Store
     public const STATUS_SENT = 'sent';
     public const STATUS_CONFIRMED = 'confirmed';
     public const STATUS_FAILED = 'failed';
+    public const STATUS_CANCELLED = 'cancelled';
 
     public const EVENT_CARD_SENT = 'card_sent';
     public const EVENT_REPLY_RECEIVED = 'reply_received';
@@ -324,6 +325,16 @@ final class Store
         $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_notify_queue_open ON notify_queue (account_id, sent_at)');
         $this->ensureColumn('mail_templates', 'kind', 'TEXT NOT NULL DEFAULT \'\'');
         $this->ensureAdminMailTemplates();
+        $this->pdo->exec(
+            'CREATE TABLE IF NOT EXISTS callsign_locks (
+                account_id INTEGER NOT NULL,
+                callsign TEXT NOT NULL,
+                email TEXT NOT NULL,
+                locked INTEGER NOT NULL DEFAULT 1,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY (account_id, callsign)
+            )'
+        );
     }
 
     /** Tables whose primary key includes the account; old single-operator versions are rebuilt by the migration. */
@@ -1098,6 +1109,62 @@ final class Store
         $stmt->execute([$this->accountId, $qsoId, $callsign, $email, $source, gmdate('c')]);
     }
 
+    public static function callsignKey(string $callsign): string
+    {
+        return strtoupper(trim($callsign));
+    }
+
+    /** @return array{callsign:string,email:string,locked:bool,updated_at:string}|null */
+    public function callsignLock(string $callsign): ?array
+    {
+        $key = self::callsignKey($callsign);
+        if ($key === '') {
+            return null;
+        }
+        $stmt = $this->pdo->prepare('SELECT callsign, email, locked, updated_at FROM callsign_locks WHERE account_id = ? AND callsign = ?');
+        $stmt->execute([$this->accountId, $key]);
+        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+        if ($row === false) {
+            return null;
+        }
+        return [
+            'callsign' => (string) $row['callsign'],
+            'email' => (string) $row['email'],
+            'locked' => ((int) $row['locked']) !== 0,
+            'updated_at' => (string) $row['updated_at'],
+        ];
+    }
+
+    public function isCallsignLocked(string $callsign): bool
+    {
+        $row = $this->callsignLock($callsign);
+        return $row !== null && $row['locked'] && EmailResolve::normalizeEmail($row['email']) !== null;
+    }
+
+    public function saveCallsignLock(string $callsign, string $email, bool $locked = true): void
+    {
+        $key = self::callsignKey($callsign);
+        $normalized = EmailResolve::normalizeEmail($email);
+        if ($key === '' || $normalized === null) {
+            throw new \InvalidArgumentException('Adresse oder Rufzeichen fehlt');
+        }
+        $stmt = $this->pdo->prepare(
+            'INSERT INTO callsign_locks (account_id, callsign, email, locked, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(account_id, callsign) DO UPDATE SET
+                email = excluded.email,
+                locked = excluded.locked,
+                updated_at = excluded.updated_at'
+        );
+        $stmt->execute([$this->accountId, $key, $normalized, $locked ? 1 : 0, gmdate('c')]);
+    }
+
+    public function clearCallsignLock(string $callsign): void
+    {
+        $stmt = $this->pdo->prepare('UPDATE callsign_locks SET locked = 0, updated_at = ? WHERE account_id = ? AND callsign = ?');
+        $stmt->execute([gmdate('c'), $this->accountId, self::callsignKey($callsign)]);
+    }
+
     /**
      * One-time move from one design per station to the design library. Every uploaded station design
      * (designs/<account>/<station>.png) becomes an own design of its account and stays preselected for
@@ -1810,8 +1877,8 @@ final class Store
 
     public function latestByQso(int $qsoId): ?array
     {
-        $stmt = $this->pdo->prepare('SELECT * FROM sends WHERE account_id = ? AND qso_id = ? ORDER BY id DESC LIMIT 1');
-        $stmt->execute([$this->accountId, $qsoId]);
+        $stmt = $this->pdo->prepare('SELECT * FROM sends WHERE account_id = ? AND qso_id = ? AND status != ? ORDER BY id DESC LIMIT 1');
+        $stmt->execute([$this->accountId, $qsoId, self::STATUS_CANCELLED]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);
         return $row === false ? null : $row;
     }
@@ -1820,6 +1887,30 @@ final class Store
     {
         $stmt = $this->pdo->prepare('UPDATE sends SET confirmed_at = ?, status = ? WHERE token = ?');
         $stmt->execute([gmdate('c'), self::STATUS_CONFIRMED, $token]);
+    }
+
+    public function reopenConfirmation(string $token): void
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE sends SET confirmed_at = NULL, status = ?, tnx_qsl = 0 WHERE token = ? AND account_id = ?'
+        );
+        $stmt->execute([self::STATUS_SENT, $token, $this->accountId]);
+    }
+
+    public function clearUpload(string $token): void
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE sends SET uploaded_at = NULL, upload_name = NULL, wavelog_uploaded_at = NULL WHERE token = ? AND account_id = ?'
+        );
+        $stmt->execute([$token, $this->accountId]);
+    }
+
+    public function cancelSend(string $token): void
+    {
+        $stmt = $this->pdo->prepare(
+            'UPDATE sends SET status = ?, confirmed_at = NULL, tnx_qsl = 0 WHERE token = ? AND account_id = ?'
+        );
+        $stmt->execute([self::STATUS_CANCELLED, $token, $this->accountId]);
     }
 
     public function saveUpload(string $token, string $filename, string $content): string
@@ -1944,7 +2035,7 @@ final class Store
         }
         $this->pdo->beginTransaction();
         try {
-            foreach (['sends', 'event_log', 'mail_templates', 'callbook_lookups', 'contact_names', 'card_options', 'settings', 'card_layouts', 'send_runs', 'inbox_messages', 'qsl_requests', 'account_contact', 'notify_queue'] as $table) {
+            foreach (['sends', 'event_log', 'mail_templates', 'callbook_lookups', 'contact_names', 'card_options', 'settings', 'card_layouts', 'send_runs', 'inbox_messages', 'qsl_requests', 'account_contact', 'notify_queue', 'callsign_locks'] as $table) {
                 $stmt = $this->pdo->prepare('DELETE FROM ' . $table . ' WHERE account_id = ?');
                 $stmt->execute([$accountId]);
             }

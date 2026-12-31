@@ -326,6 +326,8 @@ Nicht enthalten sind `config.toml` samt Zugangsdaten, `data/secret.key`, die Log
 
 Auf jeder Betreiberseite, der Registrierung, der Vorschau und der Bestätigungsseite gibt es auf Deutsch und Englisch **Hilfe zu dieser Seite**. Die Anmeldeseite zeigt diese Hilfe nicht. Fragezeichen an Filtern, Häkchen, Designwahl, Token, Layoutfeldern und Rollen zeigen einen kurzen Hinweis. Das **Handbuch** steht im Menü unter `/handbuch` und als Text in `docs/handbuch.md`. `docs/handbuch.md` ist deutsch. Die Anfrageseite `/request` hat keine eigene Hilfe.
 
+Ein Klick auf das Rufzeichen auf Übersicht, Erhaltene Karten und QSL-Anfragen öffnet die vorhandenen QSO-Daten, die Daten des Inhabers, Bestätigung und Upload mit Datum sowie die E-Mail-Adresse. Der Status ändert sich erst nach einer Extra-Bestätigung. Eine korrigierte Adresse kann für weitere QSOs desselben Rufzeichens gelten und danach gegen QRZ, HamQTH und spätere Quellen gesperrt werden. Die Sperre erscheint als rotes geschlossenes Schloss.
+
 ## Tests
 
 ```bash

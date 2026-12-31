@@ -1,12 +1,12 @@
 <?php
 declare(strict_types=1);
 $h = static fn(mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-$sources = ['qso' => 'QSO', 'qrz' => 'QRZ', 'hamqth' => 'HamQTH'];
 $basePath = (string) ($basePath ?? '');
 $assetBase = (string) ($assetBase ?? '');
 $navStationQuery = !empty($station['id']) ? '?station_id=' . (int) $station['id'] : '';
 require __DIR__ . '/_i18n.php';
 require __DIR__ . '/_help.php';
+$sources = ['qso' => 'QSO', 'qrz' => 'QRZ', 'hamqth' => 'HamQTH', 'manual' => $tr('popup.source_manual'), 'lock' => $tr('popup.source_lock')];
 $langSwitchPath = '/';
 $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $station['id']] : [];
 ?>
@@ -243,7 +243,7 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
                 $fullName = (string) ($row['fields']['full_name'] ?? '');
                 ?>
                 <td>
-                  <span class="callsign-line"><strong class="callsign"><?= $h($row['qso']['call'] ?? '') ?></strong><?= qsl_origin_flag($row['qso'] ?? [], $assetBase) ?></span>
+                  <span class="callsign-line"><?= qsl_callsign_open((string) ($row['qso']['call'] ?? ''), $qsoId, (int) $station['id']) ?><?= qsl_origin_flag($row['qso'] ?? [], $assetBase) ?></span>
                   <?php if ($firstName !== '' || $lastName !== ''): ?>
                   <div class="muted contact-name">
                     <?php if ($firstName !== ''): ?><span class="first-name"><?= $h($firstName) ?></span><?php endif; ?>
@@ -277,7 +277,7 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
                 </td>
                 <td>
                   <?php if (!empty($row['email'])): ?>
-                    <?= $h($row['email']) ?>
+                    <span class="email-lock-line"><?= $h($row['email']) ?><?= qsl_email_lock(!empty($row['email_locked']), $qsoId, (int) $station['id']) ?></span>
                     <div class="muted"><?= $h($tr('overview.source', (string) ($sources[$row['email_source']] ?? $row['email_source']))) ?></div>
                   <?php elseif (!empty($row['email_pending'])): ?>
                     <span class="missing"><?= $h($tr('overview.email_pending')) ?></span>
@@ -297,7 +297,9 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
                 ?>
                 <td>
                   <?php if ($sendConfirmed): ?><?= $h($tr('overview.confirmed')) ?>
+                    <?php if (!empty($send['confirmed_at'])): ?><div class="muted"><?= $h(substr((string) $send['confirmed_at'], 0, 10)) ?></div><?php endif; ?>
                   <?php elseif ($sendOpen): ?><?= $h($tr('overview.open')) ?>
+                    <?php if (!empty($send['sent_at'])): ?><div class="muted"><?= $h(substr((string) $send['sent_at'], 0, 10)) ?></div><?php endif; ?>
                   <?php elseif ($sendFailed): ?>
                     <span class="missing"><?= $h($tr('overview.failed')) ?></span>
                     <?php if (!empty($send['error_message'])): ?>
@@ -308,6 +310,7 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
                 <td>
                   <?php if (!empty($send['uploaded_at']) && !$sendFailed): ?>
                     <a href="<?= $h($basePath) ?>/uploads/<?= $h($send['token']) ?>"><?= $h($tr('overview.view_card')) ?></a>
+                    <div class="muted"><?= $h(substr((string) $send['uploaded_at'], 0, 10)) ?></div>
                   <?php elseif ($sendTnx && ($sendOpen || $sendConfirmed)): ?>—
                   <?php elseif ($sendOpen || $sendConfirmed): ?><?= $h($tr('overview.no_upload')) ?>
                   <?php else: ?>—<?php endif; ?>
@@ -616,6 +619,7 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
     </footer>
     <?php qsl_page_help('overview'); ?>
   </main>
+<?php require __DIR__ . '/_callsign_popup.php'; ?>
 <?php require __DIR__ . '/_footer.php'; ?>
 </body>
 </html>

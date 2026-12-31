@@ -7,6 +7,7 @@ final class Application
 {
     use RequestFlow;
     use BackupFlow;
+    use CallsignDesk;
 
     private const SETTING_HIDE_ELECTRONIC = 'hide_electronic_confirmed';
     private const SETTING_HIDE_PAPER_SENT = 'hide_paper_sent';
@@ -175,6 +176,7 @@ final class Application
             || $path === '/favicon.ico'
             || $path === '/static/app.css'
             || $path === '/static/mail-editor.js'
+            || $path === '/static/callsign-popup.js'
             || preg_match('#^/static/flags/[a-z0-9-]{2,8}\.svg$#', $path) === 1
             || preg_match('#^/static/fonts/JetBrainsMono-(?:Regular|Bold)\.ttf$#', $path) === 1;
     }
@@ -287,6 +289,18 @@ final class Application
             if ($method === 'POST' && $path === '/erhaltene-karten/aktion') {
                 return $this->receivedCardsBulkAction($post);
             }
+            if ($method === 'GET' && $path === '/qso-info') {
+                return $this->callsignInfo($query);
+            }
+            if ($method === 'POST' && $path === '/qso-info/status') {
+                return $this->callsignStatus($post);
+            }
+            if ($method === 'POST' && $path === '/qso-info/email') {
+                return $this->callsignEmail($post);
+            }
+            if ($method === 'POST' && $path === '/qso-info/sperre') {
+                return $this->callsignLockAction($post);
+            }
             if ($method === 'GET' && $path === '/posteingang') {
                 return $this->inboxAdminPage($query);
             }
@@ -351,6 +365,10 @@ final class Application
             }
             if ($method === 'GET' && $path === '/static/mail-editor.js') {
                 $js = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/mail-editor.js');
+                return Response::bytes($js, 'text/javascript; charset=UTF-8');
+            }
+            if ($method === 'GET' && $path === '/static/callsign-popup.js') {
+                $js = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/callsign-popup.js');
                 return Response::bytes($js, 'text/javascript; charset=UTF-8');
             }
             if ($method === 'GET' && preg_match('#^/static/fonts/((?:DejaVu(?:Sans|Serif|SansMono)(?:-Bold)?|JetBrainsMono-(?:Regular|Bold))\.ttf)$#', $path, $match)) {
@@ -809,7 +827,7 @@ final class Application
         $deadline = microtime(true) + $this->callbookBudgetSeconds;
         $pending = false;
         foreach ($paged['items'] as $qso) {
-            [$email, $source, $emailPending] = $this->emailForStartPage($qso);
+            [$email, $source, $emailPending, $emailLocked] = $this->partnerEmail($qso);
             if ($emailPending) {
                 $pending = true;
             }
@@ -819,6 +837,7 @@ final class Application
                 'email' => $email,
                 'email_source' => $source,
                 'email_pending' => $emailPending,
+                'email_locked' => $emailLocked,
                 'send' => $this->store->latestByQso((int) $qso['id']),
                 'fields' => $this->cardFieldsFor($qso, $station, $contact),
             ];
@@ -1667,7 +1686,7 @@ final class Application
             $mailSent = false;
             try {
                 $qso = $client->getQso($qsoId);
-                [$email, $source] = $request !== null ? [$request['email'], 'request'] : $this->resolveStoredOrLookup($qso);
+                [$email, $source] = $request !== null ? [$request['email'], 'request'] : $this->resolvePartnerOrLookup($qso);
                 $call = (string) ($qso['call'] ?? $qsoId);
                 if ($email === null) {
                     $skipped[] = $call;
@@ -2271,7 +2290,7 @@ final class Application
             return null;
         }
         $status = (string) ($record['status'] ?? Store::STATUS_SENT);
-        if ($status === Store::STATUS_FAILED || $status === Store::STATUS_PENDING) {
+        if ($status === Store::STATUS_FAILED || $status === Store::STATUS_PENDING || $status === Store::STATUS_CANCELLED) {
             return null;
         }
         $owner = (int) ($record['account_id'] ?? Store::LEGACY_ACCOUNT_ID);
@@ -2443,11 +2462,15 @@ final class Application
             if (!$wavelogUploaded) {
                 $openCount++;
             }
+            $cardCall = (string) ($record['callsign'] ?? '');
+            $cardLock = $this->store->callsignLock($cardCall);
             $allCards[] = [
                 'token' => (string) ($record['token'] ?? ''),
                 'qso_id' => (int) ($record['qso_id'] ?? 0),
                 'station_id' => (int) ($record['station_id'] ?? 0),
-                'callsign' => (string) ($record['callsign'] ?? ''),
+                'callsign' => $cardCall,
+                'email' => (string) ($record['email'] ?? ''),
+                'email_locked' => $cardLock !== null && $cardLock['locked'],
                 'qso' => $qso,
                 'first_name' => (string) ($record['first_name'] ?? ''),
                 'last_name' => (string) ($record['last_name'] ?? ''),
@@ -3991,10 +4014,22 @@ final class Application
                         $stats['incomplete'] = true;
                         break 3;
                     }
+                    if ($this->store->isCallsignLocked((string) ($qso['call'] ?? ''))) {
+                        $lock = $this->store->callsignLock((string) ($qso['call'] ?? ''));
+                        if ($lock !== null) {
+                            $this->store->saveCallbookLookup((int) $qso['id'], (string) ($qso['call'] ?? ''), $lock['email'], 'manual');
+                        }
+                        $stats['skipped']++;
+                        continue;
+                    }
+                    $cached = $this->cachedCallbook($qso);
+                    if ($cached !== null && ($cached[1] ?? '') === 'manual') {
+                        continue;
+                    }
                     if (EmailResolve::normalizeEmail($qso['email'] ?? null) !== null) {
                         continue;
                     }
-                    if ($this->cachedCallbook($qso) !== null) {
+                    if ($cached !== null) {
                         continue;
                     }
                     $remaining = $deadline - microtime(true);
@@ -4034,6 +4069,16 @@ final class Application
         return $this->lookupAndRemember($qso);
     }
 
+    /** @return array{0:?string,1:?string} */
+    private function resolvePartnerOrLookup(array $qso): array
+    {
+        [$email, $source, , $locked] = $this->partnerEmail($qso);
+        if ($locked || $source === 'manual') {
+            return [$email, $source];
+        }
+        return $this->resolveStoredOrLookup($qso);
+    }
+
     /** @return array{0:?string,1:?string}|null */
     private function cachedCallbook(array $qso): ?array
     {
@@ -4050,6 +4095,14 @@ final class Application
     private function lookupAndRemember(array $qso): array
     {
         $this->lookupFailed = false;
+        if ($this->store->isCallsignLocked((string) ($qso['call'] ?? ''))) {
+            $lock = $this->store->callsignLock((string) ($qso['call'] ?? ''));
+            $email = $lock !== null ? EmailResolve::normalizeEmail($lock['email']) : null;
+            if ($email !== null) {
+                $this->store->saveCallbookLookup((int) $qso['id'], (string) ($qso['call'] ?? ''), $email, 'manual');
+            }
+            return [$email, $email !== null ? 'lock' : null];
+        }
         [$email, $source] = EmailResolve::resolve($qso, $this->qrzLookup, $this->hamqthLookup);
         if ($email !== null || !$this->lookupFailed) {
             $this->store->saveCallbookLookup(

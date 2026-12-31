@@ -8656,6 +8656,174 @@ check(
     'Eigene Kopie bleibt beim Konto; PSE-Versand bestätigt, TNX-Versand ohne Bestätigung'
 );
 
+$popupQsoA = sampleQso();
+$popupQsoA['id'] = 1201;
+$popupQsoA['call'] = 'DL1POP';
+$popupQsoA['name'] = 'Anna Beispiel';
+$popupQsoA['qth'] = 'Kiel';
+$popupQsoA['gridsquare'] = 'JO54BH';
+$popupQsoA['country'] = 'GERMANY';
+$popupQsoA['email'] = 'alt@example.org';
+$popupQsoA['rst_rcvd'] = '57';
+$popupQsoB = $popupQsoA;
+$popupQsoB['id'] = 1202;
+$popupQsoB['qso_date'] = '2026-06-02 15:10:00';
+$popupQsoC = sampleQso();
+$popupQsoC['id'] = 1203;
+$popupQsoC['call'] = 'DL2ONE';
+$popupQsoC['email'] = 'one@example.org';
+$popupQsoC['name'] = 'Bernd';
+$popupLookups = [];
+$popupConfig = new Config(
+    wavelogUrl: 'https://wavelog.test',
+    wavelogToken: 'wl2_test',
+    publicBaseUrl: 'http://testserver',
+    smtpHost: 'smtp.test',
+    smtpFrom: 'qsl@example.org',
+    dataDir: tempDir(),
+    defaultDesign: testCardPath(),
+);
+$popupFake = new FakeWavelog(qsos: [$popupQsoA, $popupQsoB, $popupQsoC]);
+$popupApp = new Application(
+    $popupConfig,
+    $popupFake,
+    new SmtpMailer($popupConfig, static function (array $message): void {
+    }),
+    static function (string $call) use (&$popupLookups): string {
+        $popupLookups[] = $call;
+        return 'qrz-' . strtolower($call) . '@example.org';
+    },
+);
+$popupHome = $popupApp->handle('GET', '/');
+check(
+    $popupHome->status === 200
+    && str_contains($popupHome->body, 'class="callsign-open"')
+    && str_contains($popupHome->body, '<strong class="callsign">DL1POP</strong>')
+    && str_contains($popupHome->body, 'id="callsign-popup"')
+    && str_contains($popupHome->body, 'popup_status') === false
+    && str_contains($popupHome->body, 'Bestätigung und Upload stehen mit Datum'),
+    'Übersicht macht das Rufzeichen klickbar und enthält das Popup'
+);
+$popupInfo = json_decode($popupApp->handle('GET', '/qso-info', ['qso_id' => '1201', 'station_id' => '1'])->body, true);
+check(
+    is_array($popupInfo) && !empty($popupInfo['ok'])
+    && ($popupInfo['callsign'] ?? '') === 'DL1POP'
+    && ($popupInfo['email'] ?? '') === 'alt@example.org'
+    && str_contains(json_encode($popupInfo['owner']), 'Anna Beispiel')
+    && str_contains(json_encode($popupInfo['fields']), '57')
+    && ($popupInfo['matches'] ?? 0) === 2,
+    'Popup liefert QSO-Daten, Inhaber und die Trefferzahl'
+);
+$popupSend = $popupApp->store->createSend(1203, 1, 'DL2ONE', 'one@example.org', 'qso', pngBytes(), $popupQsoC);
+$popupApp->store->markSent((string) $popupSend['token']);
+$popupApp->store->markConfirmed((string) $popupSend['token']);
+$popupApp->store->saveUpload((string) $popupSend['token'], 'karte.png', pngBytes());
+$popupStatusInfo = json_decode($popupApp->handle('GET', '/qso-info', ['qso_id' => '1203', 'station_id' => '1'])->body, true);
+check(
+    ($popupStatusInfo['confirm']['state'] ?? '') === 'confirmed'
+    && ($popupStatusInfo['confirm']['date'] ?? '') !== ''
+    && ($popupStatusInfo['upload']['state'] ?? '') === 'present'
+    && ($popupStatusInfo['upload']['date'] ?? '') !== '',
+    'Popup zeigt Bestätigung und Upload mit Datum'
+);
+$popupAbort = $popupApp->handle('POST', '/qso-info/status', [], ['qso_id' => '1203', 'station_id' => '1', 'aktion' => 'confirm_open']);
+check(
+    $popupAbort->status === 409
+    && ($popupApp->store->latestByQso(1203)['confirmed_at'] ?? '') !== '',
+    'Statusänderung ohne Extra-Bestätigung bleibt ohne Wirkung'
+);
+$popupOpen = json_decode($popupApp->handle('POST', '/qso-info/status', [], [
+    'qso_id' => '1203', 'station_id' => '1', 'aktion' => 'confirm_open', 'bestaetigt' => '1',
+])->body, true);
+check(
+    ($popupOpen['confirm']['state'] ?? '') === 'open'
+    && empty($popupApp->store->latestByQso(1203)['confirmed_at'])
+    && ($popupFake->qsos[1203]['qsl_rcvd'] ?? '') === 'N',
+    'Bestätigte Statusänderung öffnet die Bestätigung wieder'
+);
+$popupUploadClear = json_decode($popupApp->handle('POST', '/qso-info/status', [], [
+    'qso_id' => '1203', 'station_id' => '1', 'aktion' => 'upload_clear', 'bestaetigt' => '1',
+])->body, true);
+check(
+    ($popupUploadClear['upload']['state'] ?? '') !== 'present'
+    && empty($popupApp->store->latestByQso(1203)['uploaded_at']),
+    'Zurückgesetzter Upload erlaubt einen neuen Upload'
+);
+$popupAsk = json_decode($popupApp->handle('POST', '/qso-info/email', [], [
+    'qso_id' => '1201', 'station_id' => '1', 'email' => 'neu@example.org',
+])->body, true);
+check(
+    !empty($popupAsk['ask_all']) && (int) ($popupAsk['matches'] ?? 0) === 2
+    && ($popupApp->store->callbookLookup(1201)['email'] ?? '') !== 'neu@example.org',
+    'Adressänderung bei mehreren QSOs fragt zuerst nach allen Treffern'
+);
+$popupOne = json_decode($popupApp->handle('POST', '/qso-info/email', [], [
+    'qso_id' => '1203', 'station_id' => '1', 'email' => 'solo@example.org',
+])->body, true);
+check(
+    !empty($popupOne['ok']) && ($popupOne['email'] ?? '') === 'solo@example.org'
+    && ($popupApp->store->callbookLookup(1203)['email_source'] ?? '') === 'manual'
+    && !empty($popupOne['offer_lock']),
+    'Einzelnes QSO übernimmt die neue Adresse und bietet die Sperre an'
+);
+$popupAll = json_decode($popupApp->handle('POST', '/qso-info/email', [], [
+    'qso_id' => '1201', 'station_id' => '1', 'email' => 'alle@example.org', 'apply_all' => '1',
+])->body, true);
+check(
+    !empty($popupAll['ok'])
+    && ($popupApp->store->callbookLookup(1201)['email'] ?? '') === 'alle@example.org'
+    && ($popupApp->store->callbookLookup(1202)['email'] ?? '') === 'alle@example.org',
+    'Adressänderung für alle Treffer gilt für jedes QSO des Rufzeichens'
+);
+$popupLock = json_decode($popupApp->handle('POST', '/qso-info/sperre', [], [
+    'qso_id' => '1201', 'station_id' => '1', 'locked' => '1', 'email' => 'alle@example.org',
+])->body, true);
+$popupLockedPage = $popupApp->handle('GET', '/');
+check(
+    !empty($popupLock['locked'])
+    && $popupApp->store->isCallsignLocked('DL1POP')
+    && str_contains($popupLockedPage->body, 'email-lock is-locked')
+    && str_contains($popupLockedPage->body, 'alle@example.org'),
+    'Gesperrte Adresse zeigt das rote geschlossene Schloss'
+);
+$popupFake->qsos[1201]['email'] = 'wavelog-neu@example.org';
+$popupFake->qsos[1204] = $popupQsoA;
+$popupFake->qsos[1204]['id'] = 1204;
+$popupFake->qsos[1204]['email'] = 'frisch@example.org';
+$popupFake->qsos[1204]['qso_date'] = '2026-06-03 16:00:00';
+$popupLookups = [];
+$popupRun = $popupApp->lookupMissingAddresses();
+$popupAfter = $popupApp->handle('GET', '/');
+$popupNewInfo = json_decode($popupApp->handle('GET', '/qso-info', ['qso_id' => '1204', 'station_id' => '1'])->body, true);
+check(
+    !in_array('DL1POP', $popupLookups, true)
+    && str_contains($popupAfter->body, 'alle@example.org')
+    && !str_contains($popupAfter->body, 'wavelog-neu@example.org')
+    && ($popupNewInfo['email'] ?? '') === 'alle@example.org'
+    && !empty($popupNewInfo['locked']),
+    'Adresslauf und neu geladenes QSO überschreiben die gesperrte Adresse nicht'
+);
+$popupUnlock = json_decode($popupApp->handle('POST', '/qso-info/sperre', [], [
+    'qso_id' => '1201', 'station_id' => '1', 'locked' => '0',
+])->body, true);
+check(empty($popupUnlock['locked']) && !$popupApp->store->isCallsignLocked('DL1POP'), 'Dasselbe Schloss entsperrt die Adresse wieder');
+$popupResetSend = json_decode($popupApp->handle('POST', '/qso-info/status', [], [
+    'qso_id' => '1203', 'station_id' => '1', 'aktion' => 'send_reset', 'bestaetigt' => '1',
+])->body, true);
+check(
+    ($popupResetSend['send']['state'] ?? '') === 'none'
+    && $popupApp->store->latestByQso(1203) === null
+    && ($popupFake->qsos[1203]['qsl_sent'] ?? '') === 'N',
+    'Zurückgesetzter Versand macht einen erneuten Versand möglich'
+);
+$popupRecv = $popupApp->handle('GET', '/erhaltene-karten', ['hide_wavelog_uploaded' => '0', 'filter_submitted' => '1']);
+$popupReq = $popupApp->handle('GET', '/anfragen');
+check(
+    $popupRecv->status === 200 && str_contains($popupRecv->body, 'id="callsign-popup"')
+    && $popupReq->status === 200 && str_contains($popupReq->body, 'id="callsign-popup"'),
+    'Erhaltene Karten und QSL-Anfragen enthalten dasselbe Rufzeichen-Popup'
+);
+
 require __DIR__ . '/installer_tests.php';
 require __DIR__ . '/backup_tests.php';
 
