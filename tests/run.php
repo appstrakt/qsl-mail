@@ -8823,6 +8823,21 @@ check(
     && $popupReq->status === 200 && str_contains($popupReq->body, 'id="callsign-popup"'),
     'Erhaltene Karten und QSL-Anfragen enthalten dasselbe Rufzeichen-Popup'
 );
+$popupCss = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css');
+check(
+    preg_match('/\.callsign-popup-dialog \{[^}]*background: var\(--bs-body-bg, #222222\);[^}]*color: var\(--bs-body-color, #ffffff\);/', $popupCss) === 1
+    && preg_match('/\.callsign-popup-head \{[^}]*background: var\(--bs-body-bg, #222222\);/', $popupCss) === 1
+    && !preg_match('/\.callsign-popup-dialog \{[^}]*background: var\(--qsl-surface\);/', $popupCss)
+    && !preg_match('/\.callsign-popup-head \{[^}]*background: var\(--qsl-surface\);/', $popupCss)
+    && str_contains($popupCss, '--qsl-callsign-link: #6cb6ff')
+    && str_contains($popupCss, 'html[data-qsl-page="light"]')
+    && str_contains($popupCss, '--qsl-callsign-link: #1558b0')
+    && preg_match('/\.callsign-open \.callsign \{[^}]*color: var\(--qsl-callsign-link\);[^}]*text-decoration: underline;/', $popupCss) === 1
+    && str_contains($popupHome->body, "document.documentElement.setAttribute('data-qsl-page'")
+    && str_contains($popupRecv->body, "document.documentElement.setAttribute('data-qsl-page'")
+    && str_contains($popupReq->body, "document.documentElement.setAttribute('data-qsl-page'"),
+    'Popup nutzt die Body-Farben des Themes, klickbare Rufzeichen sind blau und unterstrichen'
+);
 
 require __DIR__ . '/installer_tests.php';
 require __DIR__ . '/backup_tests.php';

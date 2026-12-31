@@ -26,6 +26,8 @@
   --qsl-secondary: var(--bs-secondary, #444444);
   --qsl-accent: var(--bs-link-color, var(--bs-success, #00bc8c));
   --qsl-accent-hover: var(--bs-link-hover-color, #009670);
+  --qsl-callsign-link: #6cb6ff;
+  --qsl-callsign-link-hover: #8ec8ff;
   --qsl-success: var(--bs-success, #00bc8c);
   --qsl-danger: var(--bs-danger, #e74c3c);
   --qsl-font-sans: var(--bs-body-font-family, var(--bs-font-sans-serif, Lato, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif));
@@ -116,6 +118,14 @@ header.qsl-header p {
 [data-qsl-surface="light"] .brand-logo {
   background-color: transparent;
   border-radius: 0;
+}
+
+/* Helle Seiten brauchen ein dunkleres Blau, dunkle Seiten ein helleres.
+   Die Theme-Linkfarbe ist dafür ungeeignet: Cosmo liegt unter 4,5:1,
+   Darkly färbt Links grün. Gesetzt wird data-qsl-page in _footer.php. */
+html[data-qsl-page="light"] {
+  --qsl-callsign-link: #1558b0;
+  --qsl-callsign-link-hover: #0d47a1;
 }
 
 /* Wavelog header dropdown: Bootstrap navbar/dropdown classes styled by the loaded theme; fallbacks only apply without a theme.
@@ -1893,12 +1903,18 @@ th .help-tip, label .help-tip, legend .help-tip { font-weight: 400; }
   padding: 0;
   border: 0;
   background: none;
-  color: inherit;
+  color: var(--qsl-callsign-link);
   cursor: pointer;
   text-align: left;
 }
+.callsign-open .callsign {
+  color: var(--qsl-callsign-link);
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+}
 .callsign-open:hover .callsign,
 .callsign-open:focus-visible .callsign {
+  color: var(--qsl-callsign-link-hover);
   text-decoration: underline;
 }
 .callsign-open:focus-visible {
@@ -1941,6 +1957,9 @@ th .help-tip, label .help-tip, legend .help-tip { font-weight: 400; }
   inset: 0;
   background: rgba(0, 0, 0, 0.55);
 }
+/* --bs-card-bg gilt nur auf .card, nicht auf :root. Das Popup hängt deshalb
+   an den Body-Farben des Themes, sonst bleibt der dunkle Ersatzwert #303030
+   stehen und heller Theme-Text liegt dunkelgrau auf Schwarz. */
 .callsign-popup-dialog {
   position: relative;
   z-index: 1;
@@ -1951,8 +1970,8 @@ th .help-tip, label .help-tip, legend .help-tip { font-weight: 400; }
   padding: 1rem 1.1rem 1.2rem;
   border: 1px solid var(--qsl-border-strong);
   border-radius: 0.45rem;
-  background: var(--qsl-surface);
-  color: var(--qsl-text);
+  background: var(--bs-body-bg, #222222);
+  color: var(--bs-body-color, #ffffff);
 }
 .callsign-popup-head {
   position: sticky;
@@ -1963,10 +1982,11 @@ th .help-tip, label .help-tip, legend .help-tip { font-weight: 400; }
   justify-content: space-between;
   gap: 0.75rem;
   padding-bottom: 0.45rem;
-  background: var(--qsl-surface);
+  background: var(--bs-body-bg, #222222);
+  color: var(--bs-body-color, #ffffff);
 }
-.callsign-popup-head h2 { margin: 0; }
-.callsign-popup-dialog h3 { margin: 1rem 0 0.4rem; font-size: 1rem; }
+.callsign-popup-head h2 { margin: 0; color: var(--bs-body-color, #ffffff); }
+.callsign-popup-dialog h3 { margin: 1rem 0 0.4rem; font-size: 1rem; color: var(--bs-body-color, #ffffff); }
 .callsign-popup-dialog dl {
   display: grid;
   grid-template-columns: minmax(7rem, 11rem) 1fr;
@@ -1974,8 +1994,13 @@ th .help-tip, label .help-tip, legend .help-tip { font-weight: 400; }
   margin: 0;
 }
 .callsign-popup-dialog dl > div { display: contents; }
-.callsign-popup-dialog dt { color: var(--qsl-muted); }
-.callsign-popup-dialog dd { margin: 0; overflow-wrap: anywhere; }
+.callsign-popup-dialog dt { color: var(--bs-secondary-color, rgba(255, 255, 255, 0.68)); }
+.callsign-popup-dialog label { color: var(--bs-secondary-color, rgba(255, 255, 255, 0.68)); }
+.callsign-popup-dialog .text-input {
+  background-color: var(--bs-body-bg, #222222);
+  color: var(--bs-body-color, #ffffff);
+}
+.callsign-popup-dialog dd { margin: 0; overflow-wrap: anywhere; color: var(--bs-body-color, #ffffff); }
 .callsign-popup-email-form { display: flex; flex-direction: column; gap: 0.6rem; align-items: flex-start; }
 .callsign-popup-confirm-box,
 .callsign-popup-all-box,

@@ -63,6 +63,7 @@ $cookieText = static function (string $key) use ($tr, $htmlLang): string {
           el.setAttribute('data-qsl-surface', luminance(el) >= 0.6 ? 'light' : 'dark');
         }
       });
+      document.documentElement.setAttribute('data-qsl-page', luminance(document.body) >= 0.6 ? 'light' : 'dark');
     })();
   </script>
   <script>
