@@ -1314,7 +1314,8 @@ check(
     && !str_contains($filterOffPage->body, 'DL4CLUB')
     && !str_contains($filterOffPage->body, 'DL5QRZ')
     && str_contains($filterOffPage->body, 'name="hide_electronic" value="1" checked')
-    && str_contains($filterOffPage->body, '4 elektronisch bestätigt ausgeblendet')
+    && str_contains($filterOffPage->body, '4 elektronisch bestätigt')
+    && !str_contains($filterOffPage->body, '4 elektronisch bestätigt ausgeblendet')
     && $filterFake->confirmationCalls > 0,
     'Ohne gespeicherte Wahl blendet die Übersicht elektronisch bestätigte QSOs standardmäßig aus'
 );
@@ -1329,7 +1330,8 @@ check(
     && !str_contains($filterOnPage->body, 'DL4CLUB')
     && !str_contains($filterOnPage->body, 'DL5QRZ')
     && str_contains($filterOnPage->body, 'name="hide_electronic" value="1" checked')
-    && str_contains($filterOnPage->body, '4 elektronisch bestätigt ausgeblendet')
+    && str_contains($filterOnPage->body, '4 elektronisch bestätigt')
+    && !str_contains($filterOnPage->body, '4 elektronisch bestätigt ausgeblendet')
     && $filterFake->patches === []
     && count($filterFake->qsos) === 6,
     'Filter blendet LoTW, eQSL, Club Log und QRZ aus ohne QSOs zu löschen oder Status zu ändern'
@@ -1440,19 +1442,31 @@ $searchApp = new Application(
 );
 $searchHome = $searchApp->handle('GET', '/');
 check(
-    str_contains($searchHome->body, 'Elektronisch bestätigte QSOs ausblenden (LoTW, eQSL, Club Log, QRZ)')
+    str_contains($searchHome->body, 'Elektronisch bestätigte QSOs ausblenden')
+    && !str_contains($searchHome->body, 'Elektronisch bestätigte QSOs ausblenden (LoTW, eQSL, Club Log, QRZ)')
     && !str_contains($searchHome->body, 'Bereits elektronisch bestätigte QSOs ausblenden')
+    && str_contains($searchHome->body, 'LoTW, eQSL, Club Log oder QRZ')
     && str_contains($searchHome->body, 'name="callsign"')
+    && str_contains($searchHome->body, 'maxlength="8"')
+    && str_contains($searchHome->body, 'class="auth-field-icon"')
+    && str_contains($searchHome->body, 'aria-label="Rufzeichen"')
+    && !preg_match('/class="filter-search">\s*Rufzeichen/', $searchHome->body)
     && preg_match('/name="hide_electronic"[^>]*>.*?name="callsign".*?name="per_page"/s', $searchHome->body) === 1
+    && str_contains($searchHome->body, '1 elektronisch bestätigt')
+    && !str_contains($searchHome->body, '1 elektronisch bestätigt ausgeblendet')
     && str_contains($searchHome->body, 'DL1AAA')
     && !str_contains($searchHome->body, 'DL9LOTW'),
     'Übersicht kürzt den Elektronikfilter und setzt die Rufzeichensuche zwischen Checkbox und Seitenlänge'
 );
 $searchEn = $searchApp->handle('GET', '/', ['lang' => 'en']);
 check(
-    str_contains($searchEn->body, 'Hide electronically confirmed QSOs (LoTW, eQSL, Club Log, QRZ)')
+    str_contains($searchEn->body, 'Hide electronically confirmed QSOs')
+    && !str_contains($searchEn->body, 'Hide electronically confirmed QSOs (LoTW, eQSL, Club Log, QRZ)')
     && !str_contains($searchEn->body, 'Hide QSOs already confirmed electronically')
-    && str_contains($searchEn->body, 'Callsign'),
+    && str_contains($searchEn->body, 'LoTW, eQSL, Club Log, or QRZ')
+    && str_contains($searchEn->body, 'aria-label="Callsign"')
+    && str_contains($searchEn->body, '1 electronically confirmed')
+    && !str_contains($searchEn->body, '1 electronically confirmed hidden'),
     'Englische Übersicht kürzt den Elektronikfilter und beschriftet die Rufzeichensuche'
 );
 
@@ -1515,6 +1529,14 @@ check(
     && str_contains($searchCleared->body, 'DL9LOTW')
     && str_contains($searchCleared->body, 'name="callsign" value=""'),
     'Leeres Suchfeld zeigt wieder alle QSOs der aktuellen Filter'
+);
+
+$searchLong = $searchReloadApp->handle('GET', '/', ['station_id' => '1', 'callsign' => 'DL1AAABCX']);
+check(
+    str_contains($searchLong->body, 'value="DL1AAABC"')
+    && !str_contains($searchLong->body, 'value="DL1AAABCX"')
+    && str_contains($searchLong->body, 'maxlength="8"'),
+    'Rufzeichensuche nimmt höchstens 8 Zeichen und schneidet längere Eingaben ab'
 );
 
 $combinedNameQso = sampleQso();

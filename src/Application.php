@@ -13,7 +13,7 @@ final class Application
     private const SETTING_HIDE_WAVELOG_UPLOADED = 'hide_wavelog_uploaded';
     private const SETTING_OPERATOR_PER_PAGE = 'operator_per_page';
     private const SETTING_OPERATOR_CALLSIGN = 'operator_callsign_search';
-    private const CALLSIGN_SEARCH_MAX = 32;
+    private const CALLSIGN_SEARCH_MAX = 8;
     private const SETTING_RECEIVED_PER_PAGE = 'received_cards_per_page';
     private const SETTING_PROTOCOL_PER_PAGE = 'protocol_per_page';
     private const SETTING_SELECTED_TEMPLATE = 'selected_mail_template_id';

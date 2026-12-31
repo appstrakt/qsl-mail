@@ -157,8 +157,11 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
         </label>
         <?php $currentCallsignSearch = (string) ($callsign_search ?? ''); ?>
         <label class="filter-search">
-          <?= $h($tr('overview.callsign_search')) ?> <?= qsl_help_tip('callsign_search') ?>
-          <input type="search" class="callsign-field" name="callsign" value="<?= $h($currentCallsignSearch) ?>" maxlength="32" autocomplete="off" spellcheck="false" placeholder="<?= $h($tr('overview.callsign_search_placeholder')) ?>" onchange="this.form.submit()">
+          <span class="auth-field">
+            <?php $authIcon = 'search'; require __DIR__ . '/_auth_icon.php'; ?>
+            <input type="search" class="callsign-field" name="callsign" value="<?= $h($currentCallsignSearch) ?>" maxlength="8" autocomplete="off" spellcheck="false" aria-label="<?= $h($tr('overview.callsign_search')) ?>" placeholder="<?= $h($tr('overview.callsign_search_placeholder')) ?>" onchange="this.form.submit()">
+          </span>
+          <?= qsl_help_tip('callsign_search') ?>
         </label>
         <?php
           $currentPerPage = (int) ($per_page ?? 20);
