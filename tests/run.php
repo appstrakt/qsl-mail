@@ -8857,6 +8857,79 @@ check(
     && str_contains($popupJs, 'fields_after_rst'),
     'Popup trennt Abschnitte, bleibt zweispaltig und speichert die Adresse erst nach einer Änderung'
 );
+$popupFieldQso = $popupQsoA;
+$popupFieldQso['id'] = 1205;
+$popupFieldQso['call'] = 'DL3QSL';
+$popupFieldQso['cqz'] = '14';
+$popupFieldQso['ituz'] = '28';
+$popupFieldQso['my_gridsquare'] = 'JO40FE';
+$popupFieldQso['tx_pwr'] = '100';
+$popupFieldQso['operator'] = 'DO4XY';
+$popupFieldQso['freq_rx'] = '14200000';
+$popupFieldQso['station_callsign'] = 'DO4XY';
+$popupFieldQso['qsl_rcvd_via'] = 'E';
+$popupFieldQso['qslrdate'] = '2026-12-31';
+$popupFieldQso['band_rx'] = '20m';
+$popupFake->qsos[1205] = $popupFieldQso;
+$popupFieldInfo = json_decode($popupApp->handle('GET', '/qso-info', ['qso_id' => '1205', 'station_id' => '1'])->body, true);
+$popupFieldLabels = [];
+foreach (($popupFieldInfo['fields_after_rst'] ?? []) as $popupFieldRow) {
+    $popupFieldLabels[(string) ($popupFieldRow['label'] ?? '')] = (string) ($popupFieldRow['value'] ?? '');
+}
+$popupFieldDe = (require QSLMAIL_ROOT . '/lang/de.php')['messages'];
+$popupFieldEn = (require QSLMAIL_ROOT . '/lang/en.php')['messages'];
+$popupFieldNamed = [
+    'cqz' => 'CQ-Zone',
+    'ituz' => 'ITU-Zone',
+    'my_gridsquare' => 'Grid',
+    'tx_pwr' => 'TX-Power',
+    'operator' => 'Operator',
+    'freq_rx' => 'Empfangsfrequenz',
+    'station_callsign' => 'Station',
+];
+$popupFieldNamedOk = true;
+foreach ($popupFieldNamed as $popupFieldKey => $popupFieldLabel) {
+    if (($popupFieldDe['popup.qsl.' . $popupFieldKey] ?? '') !== $popupFieldLabel
+        || isset($popupFieldLabels[$popupFieldKey])
+        || ($popupFieldLabels[$popupFieldLabel] ?? '') === '') {
+        $popupFieldNamedOk = false;
+    }
+}
+$popupFieldPlain = ['qsl_rcvd_via', 'qslrdate', 'band_rx', 'qsl_sent_via', 'qslsdate', 'comment', 'notes'];
+$popupFieldPlainOk = true;
+foreach ($popupFieldPlain as $popupFieldKey) {
+    if (($popupFieldDe['popup.qsl.' . $popupFieldKey] ?? '') !== $popupFieldKey
+        || ($popupFieldEn['popup.qsl.' . $popupFieldKey] ?? '') !== $popupFieldKey) {
+        $popupFieldPlainOk = false;
+    }
+}
+check(
+    $popupFieldNamedOk
+    && $popupFieldPlainOk
+    && ($popupFieldLabels['qsl_rcvd_via'] ?? '') === 'E'
+    && ($popupFieldLabels['qslrdate'] ?? '') === '2026-12-31'
+    && ($popupFieldLabels['band_rx'] ?? '') === '20m'
+    && ($popupFieldEn['popup.qsl.freq_rx'] ?? '') === 'Receive frequency'
+    && ($popupFieldEn['popup.qsl.cqz'] ?? '') === 'CQ zone'
+    && ($popupFieldEn['popup.qsl.station_callsign'] ?? '') === 'Station',
+    'QSL-Abschnitt zeigt Feldbezeichnungen statt der bisher fehlenden Rohschlüssel'
+);
+QslMail\I18n::use('en');
+$popupFieldInfoEn = json_decode($popupApp->handle('GET', '/qso-info', ['qso_id' => '1205', 'station_id' => '1', 'lang' => 'en'])->body, true);
+$popupFieldLabelsEn = [];
+foreach (($popupFieldInfoEn['fields_after_rst'] ?? []) as $popupFieldRow) {
+    $popupFieldLabelsEn[(string) ($popupFieldRow['label'] ?? '')] = (string) ($popupFieldRow['value'] ?? '');
+}
+QslMail\I18n::use('de');
+check(
+    ($popupFieldLabelsEn['Receive frequency'] ?? '') === '14200000'
+    && ($popupFieldLabelsEn['CQ zone'] ?? '') === '14'
+    && ($popupFieldLabelsEn['Station'] ?? '') === 'DO4XY'
+    && !isset($popupFieldLabelsEn['freq_rx'])
+    && !isset($popupFieldLabelsEn['cqz'])
+    && ($popupFieldLabelsEn['qsl_rcvd_via'] ?? '') === 'E',
+    'Englisches Popup übersetzt die benannten QSL-Felder und lässt die übrigen Feldnamen stehen'
+);
 
 require __DIR__ . '/installer_tests.php';
 require __DIR__ . '/backup_tests.php';

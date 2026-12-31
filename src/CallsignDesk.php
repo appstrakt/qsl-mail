@@ -406,9 +406,16 @@ trait CallsignDesk
             if ($text === '') {
                 continue;
             }
-            $this->pushRow($after, $key, $text);
+            $this->pushRow($after, $this->qslFieldLabel($key), $text);
         }
         return ['core' => $core, 'after' => $after];
+    }
+
+    private function qslFieldLabel(string $key): string
+    {
+        $message = 'popup.qsl.' . $key;
+        $label = I18n::t($message);
+        return $label === $message ? $key : $label;
     }
 
     /** @param list<array{label:string,value:string}> $rows */
