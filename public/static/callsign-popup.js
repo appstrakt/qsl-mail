@@ -118,9 +118,25 @@
     return body;
   }
 
+  async function readJson(res) {
+    const text = await res.text();
+    try {
+      const data = JSON.parse(text);
+      if (!data || typeof data !== 'object') {
+        throw new Error(root.dataset.failed);
+      }
+      return data;
+    } catch (err) {
+      if (err instanceof SyntaxError) {
+        throw new Error(root.dataset.failed);
+      }
+      throw err;
+    }
+  }
+
   async function load(params) {
     const res = await fetch(base + '/qso-info?' + params.toString(), { headers: { Accept: 'application/json' } });
-    const data = await res.json();
+    const data = await readJson(res);
     if (!res.ok || !data.ok) {
       throw new Error(data.error || root.dataset.failed);
     }
@@ -133,7 +149,7 @@
       headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', Accept: 'application/json' },
       body: bodyFrom(extra).toString(),
     });
-    const data = await res.json();
+    const data = await readJson(res);
     return { res, data };
   }
 

@@ -2882,6 +2882,12 @@ final class Application
             return $this->registerPage();
         }
         if ($this->session === null) {
+            if (self::isCallsignApi($method, $path)) {
+                $denied = $this->callsignApiDenied(I18n::t('msg.login_required'), 401);
+                return $this->idleLogout
+                    ? $denied->withCookie(Auth::cookieHeader(Auth::SESSION_COOKIE, '', $this->cookiePath(), 0))
+                    : $denied;
+            }
             if ($this->idleLogout) {
                 $target = $path . ($query !== [] ? '?' . http_build_query($query) : '');
                 $login = '/anmelden?inaktiv=1' . ($method === 'GET' && $target !== '/' ? '&weiter=' . rawurlencode($target) : '');
@@ -2899,6 +2905,9 @@ final class Application
             return $this->backupPage(0, null, '', null, I18n::t('backup.error.too_large'), 413);
         }
         if ($method === 'POST' && !hash_equals($this->session->csrfToken, (string) ($post['csrf_token'] ?? ''))) {
+            if (self::isCallsignApi($method, $path)) {
+                return $this->callsignApiDenied(I18n::t('msg.csrf'), 403);
+            }
             return $this->accessDenied(I18n::t('msg.csrf'), 403);
         }
         $user = $this->session->user;
@@ -2907,6 +2916,9 @@ final class Application
             return $this->logout();
         }
         if ($user->mustChangePassword && $path !== '/konto' && $path !== '/konto/passwort') {
+            if (self::isCallsignApi($method, $path)) {
+                return $this->callsignApiDenied(I18n::t('msg.password_first'), 403);
+            }
             return $method === 'GET'
                 ? Response::redirect($this->basePath . '/konto')
                 : $this->accessDenied(I18n::t('msg.password_first'), 403);
@@ -3148,6 +3160,21 @@ final class Application
     private function accessDenied(string $message, int $status): Response
     {
         return Response::html($this->render('access_denied', ['message' => $message]), $status);
+    }
+
+    private static function isCallsignApi(string $method, string $path): bool
+    {
+        return ($method === 'GET' && $path === '/qso-info')
+            || ($method === 'POST' && in_array($path, ['/qso-info/email', '/qso-info/status', '/qso-info/sperre'], true));
+    }
+
+    private function callsignApiDenied(string $message, int $status): Response
+    {
+        return Response::bytes(
+            json_encode(['ok' => false, 'error' => $message], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+            'application/json; charset=UTF-8',
+            $status,
+        );
     }
 
     private function accountPage(array $query, ?string $notice = null, ?string $error = null, int $status = 200, ?array $qthDraft = null): Response

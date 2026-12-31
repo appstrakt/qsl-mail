@@ -8931,6 +8931,64 @@ check(
     'Englisches Popup übersetzt die benannten QSL-Felder und lässt die übrigen Feldnamen stehen'
 );
 
+$popupAuthNow = 1_800_100_000;
+$popupAuthEnv = new Harness(sampleQso());
+$popupAuthApp = $popupAuthEnv->app;
+$popupAuthApp->auth = new Auth($popupAuthApp->store, Auth::MODE_LOCAL, static function () use (&$popupAuthNow): int {
+    return $popupAuthNow;
+}, null, Config::DEFAULT_MIN_PASSWORD_LENGTH, null, 10);
+$popupAuthApp->store->createUser('dk0mail', LocalUserDirectory::hashPassword('richtiges-passwort'), AuthUser::ROLE_ADMIN, false);
+[, $popupAuthCookie] = loginAs($popupAuthApp, 'dk0mail', 'richtiges-passwort');
+$popupAuthCookies = [Auth::SESSION_COOKIE => $popupAuthCookie];
+$popupAuthHome = $popupAuthApp->handle('GET', '/', [], [], [], null, $popupAuthCookies);
+preg_match('/id="callsign-popup"[^>]*data-csrf="([^"]*)"/', $popupAuthHome->body, $popupAuthCsrfMatch);
+$popupAuthCsrf = (string) ($popupAuthCsrfMatch[1] ?? '');
+$popupAuthSession = $popupAuthApp->store->findSession(hash('sha256', (string) $popupAuthCookie), $popupAuthNow);
+$popupGuestInfo = $popupAuthApp->handle('GET', '/qso-info', ['qso_id' => '42', 'station_id' => '1']);
+$popupGuestEmail = $popupAuthApp->handle('POST', '/qso-info/email', [], ['qso_id' => '42', 'station_id' => '1', 'email' => 'neu@example.org']);
+$popupBadCsrf = $popupAuthApp->handle('POST', '/qso-info/email', [], [
+    'qso_id' => '42', 'station_id' => '1', 'email' => 'neu@example.org', 'csrf_token' => 'falsch',
+], [], null, $popupAuthCookies);
+$popupAuthSave = json_decode($popupAuthApp->handle('POST', '/qso-info/email', [], [
+    'qso_id' => '42', 'station_id' => '1', 'email' => 'neu@example.org', 'csrf_token' => $popupAuthCsrf,
+], [], null, $popupAuthCookies)->body, true);
+$popupAuthNow += 10 * 60;
+$popupIdleEmail = $popupAuthApp->handle('POST', '/qso-info/email', [], [
+    'qso_id' => '42', 'station_id' => '1', 'email' => 'spaeter@example.org', 'csrf_token' => $popupAuthCsrf,
+], [], null, $popupAuthCookies);
+$popupGuestInfoJson = json_decode($popupGuestInfo->body, true);
+$popupGuestEmailJson = json_decode($popupGuestEmail->body, true);
+$popupBadCsrfJson = json_decode($popupBadCsrf->body, true);
+$popupIdleEmailJson = json_decode($popupIdleEmail->body, true);
+$popupJsSafe = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/callsign-popup.js');
+check(
+    str_contains($popupAuthHome->body, 'type="email"')
+    && str_contains($popupAuthHome->body, 'name="email"')
+    && !preg_match('/<input[^>]*name="email"[^>]*pattern=/', $popupAuthHome->body)
+    && $popupAuthCsrf !== ''
+    && $popupAuthCsrf === (string) ($popupAuthSession['csrf_token'] ?? '')
+    && $popupGuestInfo->status === 401
+    && ($popupGuestInfo->headers['Content-Type'] ?? '') === 'application/json; charset=UTF-8'
+    && ($popupGuestInfoJson['ok'] ?? true) === false
+    && str_contains((string) ($popupGuestInfoJson['error'] ?? ''), 'Anmeldung')
+    && $popupGuestEmail->status === 401
+    && ($popupGuestEmailJson['ok'] ?? true) === false
+    && $popupBadCsrf->status === 403
+    && ($popupBadCsrf->headers['Content-Type'] ?? '') === 'application/json; charset=UTF-8'
+    && !str_contains($popupBadCsrf->body, '<html')
+    && str_contains((string) ($popupBadCsrfJson['error'] ?? ''), 'Sicherheitstoken')
+    && !empty($popupAuthSave['ok'])
+    && ($popupAuthSave['email'] ?? '') === 'neu@example.org'
+    && $popupIdleEmail->status === 401
+    && ($popupIdleEmail->headers['Content-Type'] ?? '') === 'application/json; charset=UTF-8'
+    && ($popupIdleEmailJson['ok'] ?? true) === false
+    && str_contains((string) ($popupIdleEmailJson['error'] ?? ''), 'Anmeldung')
+    && str_contains((string) setCookieHeader($popupIdleEmail, Auth::SESSION_COOKIE), 'Max-Age=0')
+    && str_contains($popupJsSafe, 'JSON.parse')
+    && !str_contains($popupJsSafe, 'res.json()'),
+    'Popup-Adresse bleibt ohne pattern; Anmeldefehler kommen als JSON, und eine gültige Änderung wird gespeichert'
+);
+
 require __DIR__ . '/installer_tests.php';
 require __DIR__ . '/backup_tests.php';
 
