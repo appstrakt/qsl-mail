@@ -155,14 +155,6 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
           <input type="checkbox" name="hide_electronic" value="1"<?= !empty($hide_electronic) ? ' checked' : '' ?> onchange="this.form.submit()">
           <?= $h($tr('overview.hide_electronic')) ?> <?= qsl_help_tip('hide_electronic') ?>
         </label>
-        <?php $currentCallsignSearch = (string) ($callsign_search ?? ''); ?>
-        <label class="filter-search">
-          <span class="auth-field">
-            <?php $authIcon = 'search'; require __DIR__ . '/_auth_icon.php'; ?>
-            <input type="search" class="callsign-field" name="callsign" value="<?= $h($currentCallsignSearch) ?>" maxlength="8" autocomplete="off" spellcheck="false" aria-label="<?= $h($tr('overview.callsign_search')) ?>" placeholder="<?= $h($tr('overview.callsign_search_placeholder')) ?>" onchange="this.form.submit()">
-          </span>
-          <?= qsl_help_tip('callsign_search') ?>
-        </label>
         <?php
           $currentPerPage = (int) ($per_page ?? 20);
           $pageSizes = is_array($allowed_page_sizes ?? null) ? $allowed_page_sizes : [10, 20, 50, 100];
@@ -186,6 +178,14 @@ $langSwitchQuery = !empty($station['id']) ? ['station_id' => (string) (int) $sta
             <?= $h($tr('overview.hidden_electronic', (int) ($hidden_electronic_count ?? 0))) ?>
           </span>
         <?php endif; ?>
+        <?php $currentCallsignSearch = (string) ($callsign_search ?? ''); ?>
+        <label class="filter-search">
+          <span class="auth-field">
+            <?php $authIcon = 'search'; require __DIR__ . '/_auth_icon.php'; ?>
+            <input type="search" class="callsign-field" name="callsign" value="<?= $h($currentCallsignSearch) ?>" maxlength="8" autocomplete="off" spellcheck="false" aria-label="<?= $h($tr('overview.callsign_search')) ?>" placeholder="<?= $h($tr('overview.callsign_search_placeholder')) ?>" onchange="this.form.submit()">
+          </span>
+          <?= qsl_help_tip('callsign_search') ?>
+        </label>
       </form>
       <?php if (!empty($rows)): ?>
       <form method="post" action="<?= $h($basePath) ?>/senden" id="qso-form" data-save-url="<?= $h($basePath) ?>/kartenfelder">
