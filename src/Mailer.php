@@ -44,7 +44,7 @@ final class SmtpMailer implements Mailer
         }
         $activeTemplate = $template ?? MailTemplates::defaultTemplate();
         $variables = MailTemplates::variablesFromFields($effectiveFields, $confirmUrl);
-        $rendered = MailTemplates::render($activeTemplate, $variables, $attachmentName, null, $reply !== null ? MailTemplates::REPLY_HINT : '');
+        $rendered = MailTemplates::render($activeTemplate, $variables, $attachmentName);
 
         $message = [
             'from' => $fromAddr,

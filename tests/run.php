@@ -6788,10 +6788,13 @@ check(
     && $inMails[43]['message_id'] !== $inMails[44]['message_id']
     && str_contains($inMime, 'Message-ID: <' . $inMails[43]['message_id'] . ">\r\n")
     && str_contains($inMime, "Reply-To: inbox@example.org\r\n")
-    && str_contains($inMails[43]['text'], QslMail\MailTemplates::REPLY_HINT)
-    && str_contains((string) $inMails[43]['html'], 'replying to this e-mail')
-    && str_contains($inApp->handle('GET', '/vorlagen')->body, 'replying to this e-mail'),
-    'Aktiver Posteingang ergänzt Message-ID, Reply-To und den Hinweis auch in gespeicherten Vorlagen'
+    && !str_contains($inMails[43]['text'], 'Antwort auf diese E-Mail')
+    && !str_contains($inMails[43]['text'], 'replying to this e-mail')
+    && !str_contains((string) $inMails[43]['html'], 'Antwort auf diese E-Mail')
+    && !str_contains((string) $inMails[43]['html'], 'replying to this e-mail')
+    && !str_contains($inApp->handle('GET', '/vorlagen')->body, 'Antwort auf diese E-Mail')
+    && !str_contains($inApp->handle('GET', '/vorlagen')->body, 'replying to this e-mail'),
+    'Aktiver Posteingang ergänzt Message-ID und Reply-To, hängt aber keinen Antwortsatz an gespeicherte Vorlagen'
 );
 
 $card1 = $photo(800, 560, 1);
@@ -7001,7 +7004,7 @@ $pausedPreview = $inApp->handle('GET', '/vorlagen', [], [], [], null, $chef)->bo
 check(
     $offResp->status === 303 && !$inApp->inboxActive() && $pausedCode === 0 && str_contains($pausedOut, 'ausgeschaltet')
     && $folderHas('INBOX') === ['paused'] && !str_contains($pausedPreview, 'replying to this e-mail'),
-    'Ausgeschalteter Admin-Schalter stoppt den Hintergrundlauf und den Hinweis in Mails'
+    'Ausgeschalteter Admin-Schalter stoppt den Hintergrundlauf'
 );
 $inCfg->inboxEnabled = false;
 $inApp->handle('POST', '/posteingang', [], ['enabled' => '1', 'csrf_token' => $chefCsrf], [], null, $chef);
@@ -7712,7 +7715,7 @@ $txAsk = static function (string $date, ?string $img) use ($txApp, $rqForm): voi
     $txApp->handle('POST', (string) parse_url($hit->headers['Location'] ?? '', PHP_URL_PATH), [], [], $img === null ? [] : ['card' => uploadFile($img, 'foto.png')]);
 };
 $txIsThanks = static fn(array $m): bool => str_contains($m['text'] ?? '', 'vielen Dank für das QSO') && str_contains($m['text'] ?? '', 'no further reply is needed')
-    && !str_contains($m['text'], '/bestaetigen/') && !str_contains($m['text'], 'EIGENE VORLAGE') && !str_contains($m['text'], \QslMail\MailTemplates::REPLY_HINT) && !isset($m['reply_to']);
+    && !str_contains($m['text'], '/bestaetigen/') && !str_contains($m['text'], 'EIGENE VORLAGE') && !str_contains($m['text'], 'Antwort auf diese E-Mail') && !str_contains($m['text'], 'replying to this e-mail') && !isset($m['reply_to']);
 $txStore->saveMailTemplate(null, 'Eigene', 'Eigen', 'EIGENE VORLAGE {{bestaetigungslink}}', true);
 $txStore->saveCardOptions(42, true, false, 'Gruß');
 $txStore->saveCardOptions(43, true, false, '');
@@ -7733,7 +7736,7 @@ foreach (array_slice($txEnv->sent, 2) as $txMail) {
     $txByDay[$txIsThanks($txMail) ? 'thanks' : 'usual'] = $txMail;
 }
 check(isset($txByDay['thanks'], $txByDay['usual']) && str_contains($txByDay['thanks']['text'], '2026-06-03') && $txMarks($txByDay['thanks']['attachment']) === [false, true]
-    && str_contains($txByDay['usual']['text'], 'EIGENE VORLAGE') && str_contains($txByDay['usual']['text'], \QslMail\MailTemplates::REPLY_HINT) && $txMarks($txByDay['usual']['attachment']) === [true, false],
+    && str_contains($txByDay['usual']['text'], 'EIGENE VORLAGE') && !str_contains($txByDay['usual']['text'], 'Antwort auf diese E-Mail') && !str_contains($txByDay['usual']['text'], 'replying to this e-mail') && $txMarks($txByDay['usual']['attachment']) === [true, false],
     'Freigabe mit Upload nutzt TNX QSL und Dankestext, ohne Upload bleibt die übliche Vorlage');
 check(str_contains(\QslMail\MailTemplates::thanksTemplate(['body' => '{{qsl_karte}}'])['body'], '{{qsl_card}}')
     && str_contains($txApp->handle('GET', '/vorlagen')->body, 'QSL-Anfragen mit hochgeladener Karte')

@@ -4239,14 +4239,13 @@ final class Application
         $sampleAttachment = Store::cardFileName($stationCall, (string) $sampleVariables['{{callsign}}'], null, '3f9a1c0b7d2e4a61');
         $previewCardUrl = $this->localUrl('/design/' . max(0, $effectiveStationId));
         $previewLogoUrl = $this->localUrl('/app-logo');
-        $replyHint = $this->inboxActive() ? MailTemplates::REPLY_HINT : '';
         $editing['subject'] = MailTemplates::canonicalizePlaceholders((string) ($editing['subject'] ?? ''));
         $editing['body'] = MailHtml::toEditorHtml((string) ($editing['body'] ?? ''));
         $thanks = $this->store->thanksMail();
         $thanks['subject'] = MailTemplates::canonicalizePlaceholders($thanks['subject']);
         $thanksEditor = $thanks;
         $thanksEditor['body'] = MailHtml::toEditorHtml($thanks['body']);
-        $renderedPreview = MailTemplates::render($editing, $sampleVariables, $sampleAttachment, $previewCardUrl, $replyHint, $previewLogoUrl);
+        $renderedPreview = MailTemplates::render($editing, $sampleVariables, $sampleAttachment, $previewCardUrl, '', $previewLogoUrl);
         $thanksPreview = MailTemplates::render(
             MailTemplates::thanksTemplate(['body' => $editing['body']], $thanks),
             $sampleVariables,
@@ -4265,7 +4264,6 @@ final class Application
             'variables' => self::translatedVariables(),
             'sample_variables' => $sampleVariables,
             'sample_attachment' => $sampleAttachment,
-            'reply_hint' => $replyHint,
             'preview_card_url' => $previewCardUrl,
             'preview_logo_url' => $previewLogoUrl,
             'preview' => $renderedPreview,

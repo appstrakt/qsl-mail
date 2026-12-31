@@ -32,9 +32,6 @@ final class MailTemplates
         . 'Please find attached the QSL card from {{station}} for our QSO on {{date}} at {{time}} UTC.<br>'
         . 'This completes our exchange, no further reply is needed.</p>'
         . '<p>73</p>';
-    /** Appended to every outgoing mail while replies by e-mail are enabled, also for saved templates. */
-    public const REPLY_HINT = "Die eigene QSL-Karte kann auch einfach als Antwort auf diese E-Mail geschickt werden (PNG, JPEG oder WebP, eingefügt oder angehängt).\n"
-        . 'You can also send your QSL card by simply replying to this e-mail (PNG, JPEG or WebP, inserted or attached).';
 
     /** Old German tokens mapped to the English names. {{anrede}} stays resolvable and is not offered. */
     public const PLACEHOLDER_ALIASES = [

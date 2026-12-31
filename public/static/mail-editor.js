@@ -6,7 +6,6 @@
   const logoUrl = cfg.logoUrl || '';
   const cardNote = cfg.cardNote || '';
   const cardAlt = cfg.cardAlt || '';
-  const replyHint = cfg.replyHint || '';
   const editors = [];
   let activeTarget = null;
 
@@ -83,16 +82,11 @@
     return out;
   }
 
-  function renderPreviewInto(subjectEl, bodyHtml, previewSubject, previewBody, inlineBadge, logoBadge, withReplyHint) {
+  function renderPreviewInto(subjectEl, bodyHtml, previewSubject, previewBody, inlineBadge, logoBadge) {
     const renderedSubject = replaceAllVars(subjectEl.value, true).replace(/[\r\n]+/g, ' ').trim();
     previewSubject.textContent = renderedSubject || 'QSL';
 
     let rawBody = bodyHtml.replace(/\r\n?/g, '\n');
-    if (withReplyHint && replyHint) {
-      rawBody = looksLikeHtml(rawBody)
-        ? rawBody.replace(/\s+$/, '') + '<p>' + escapeHtml(replyHint).replace(/\n/g, '<br>') + '</p>'
-        : rawBody.trimEnd() + '\n\n' + replyHint + '\n';
-    }
     const usesInline = rawBody.indexOf('{{qsl_card}}') !== -1 || rawBody.indexOf('{{qsl_karte}}') !== -1;
     const usesLogo = rawBody.indexOf('{{logo}}') !== -1;
     if (inlineBadge) {
@@ -225,7 +219,7 @@
     if (!subjectEl || !bodyEl || !previewSubject || !previewBody) {
       return;
     }
-    renderPreviewInto(subjectEl, bodyEl.value, previewSubject, previewBody, inlineBadge, logoBadge, true);
+    renderPreviewInto(subjectEl, bodyEl.value, previewSubject, previewBody, inlineBadge, logoBadge);
   }
 
   function renderThanksPreview() {
@@ -233,7 +227,7 @@
     if (!thanksSubject || !bodyEl || !thanksPreviewSubject || !thanksPreviewBody) {
       return;
     }
-    renderPreviewInto(thanksSubject, bodyEl.value, thanksPreviewSubject, thanksPreviewBody, null, null, false);
+    renderPreviewInto(thanksSubject, bodyEl.value, thanksPreviewSubject, thanksPreviewBody, null, null);
   }
 
   bindEditor('tpl-body-editor', 'tpl-body', renderMainPreview);

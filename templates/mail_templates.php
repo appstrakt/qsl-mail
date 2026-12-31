@@ -266,7 +266,6 @@ $editorToolbar = static function (string $target) use ($h, $tr): void {
     logoUrl: <?= json_encode($previewLogoUrl, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP) ?>,
     cardNote: <?= json_encode($tr('templates.card_note'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
     cardAlt: <?= json_encode($tr('templates.card_alt'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>,
-    replyHint: <?= json_encode($reply_hint ?? '', JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?>,
     linkPrompt: <?= json_encode($tr('templates.link_prompt'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>
   };
   </script>
