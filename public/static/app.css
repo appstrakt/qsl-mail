@@ -1575,6 +1575,21 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
 .handbook-section h3 { margin: 0 0 0.4rem; font-size: 1.05rem; }
 .handbook-section p { margin: 0.35rem 0; }
 th .help-tip, label .help-tip, legend .help-tip { font-weight: 400; }
+.station-select {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  max-width: 100%;
+}
+.station-select select {
+  min-width: 0;
+  max-width: calc(100% - 1.7rem);
+}
+.station-select .help-tip { margin-left: 0; flex: 0 0 auto; }
+.station-select .help-tip-text {
+  left: auto;
+  right: 0;
+}
 
 @media print {
   header, .preview-page h2, .preview-page .muted, .preview-page .row, .preview-page .preview-design, .page-help, .help-tip { display: none; }

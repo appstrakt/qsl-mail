@@ -38,8 +38,10 @@ final class Store
     public const DESIGN_ORIGIN_FOLDER = 'folder';
     /** Global setting set once the per-station designs were moved into the design library. */
     public const DESIGN_LIBRARY_FLAG = 'design_library_migrated_at';
-    /** Account setting: design preselected for stations without an own last choice (legacy DO4XY card). */
+    /** Account setting: design preselected for stations without an own last choice (legacy bundled card). */
     public const SETTING_DESIGN_DEFAULT = 'design_choice_default';
+    /** Withdrawn bundled card. Missing or leftover copies must not be imported or synced. */
+    public const WITHDRAWN_CARD_FILE = 'do4xy-qsl-card.png';
     /** A send run older than this without finish counts as aborted and no longer blocks removing its design. */
     private const ACTIVE_RUN_SECONDS = 7200;
 
@@ -902,8 +904,8 @@ final class Store
     /**
      * One-time move from one design per station to the design library. Every uploaded station design
      * (designs/<account>/<station>.png) becomes an own design of its account and stays preselected for
-     * that station; the legacy account gets the bundled card as own design and default. The old files
-     * stay in place, so the step is additive and can be rolled back by restoring the previous version.
+     * that station. A remaining bundled card, if present and not withdrawn, becomes an own design of
+     * the legacy account. Missing card files skip that import; the old files stay in place.
      */
     public function migrateDesignLibrary(string $bundledDesign): void
     {
@@ -935,18 +937,24 @@ final class Store
                         $this->writeSetting((int) $accountId, self::designChoiceSetting((int) $stationId), (string) $designId);
                     }
                 }
-                $bundled = is_file($bundledDesign) ? @file_get_contents($bundledDesign) : false;
-                if (is_string($bundled) && $bundled !== '') {
-                    $name = str_contains(strtolower(basename($bundledDesign)), 'do4xy') ? 'DO4XY-Karte (bisherige Vorgabe)' : 'Bisherige Vorgabe-Karte';
-                    $designId = $this->insertDesign(
-                        self::DESIGN_OWN,
-                        self::LEGACY_ACCOUNT_ID,
-                        $name,
-                        Cards::toPng($bundled),
-                        self::DESIGN_ORIGIN_MIGRATION,
-                        null,
-                    );
-                    $this->writeSetting(self::LEGACY_ACCOUNT_ID, self::SETTING_DESIGN_DEFAULT, (string) $designId);
+                $bundled = self::readableBundledCard($bundledDesign);
+                if ($bundled !== null) {
+                    try {
+                        $png = Cards::toPng($bundled);
+                    } catch (\Throwable) {
+                        $png = '';
+                    }
+                    if ($png !== '') {
+                        $designId = $this->insertDesign(
+                            self::DESIGN_OWN,
+                            self::LEGACY_ACCOUNT_ID,
+                            'Bisherige Vorgabe-Karte',
+                            $png,
+                            self::DESIGN_ORIGIN_MIGRATION,
+                            null,
+                        );
+                        $this->writeSetting(self::LEGACY_ACCOUNT_ID, self::SETTING_DESIGN_DEFAULT, (string) $designId);
+                    }
                 }
                 $this->writeSetting(self::GLOBAL_ACCOUNT_ID, self::DESIGN_LIBRARY_FLAG, gmdate('c'));
             }
@@ -1335,7 +1343,7 @@ final class Store
             if ($entry === '.' || $entry === '..' || isset($known[strtolower($entry)])) {
                 continue;
             }
-            if (!$this->isSharedCardFile($entry)) {
+            if (!$this->isSharedCardFile($entry) || self::isWithdrawnCardFile($entry)) {
                 continue;
             }
             $path = $this->cardsDir . '/' . $entry;
@@ -2757,7 +2765,7 @@ final class Store
             $file = basename((string) $fileName);
             $shared = $this->cardsDir . '/' . $file;
             $legacy = $this->designDir . '/blanko/' . $file;
-            if ($file === '' || is_file($shared) || !is_file($legacy)) {
+            if ($file === '' || self::isWithdrawnCardFile($file) || is_file($shared) || !is_file($legacy)) {
                 continue;
             }
             @copy($legacy, $shared);
@@ -2781,6 +2789,21 @@ final class Store
             return false;
         }
         return is_file($this->cardsDir . '/' . $entry);
+    }
+
+    public static function isWithdrawnCardFile(string $path): bool
+    {
+        return strtolower(basename($path)) === self::WITHDRAWN_CARD_FILE;
+    }
+
+    /** Card bytes for the one-time library import, or null when the file is missing or withdrawn. */
+    private static function readableBundledCard(string $path): ?string
+    {
+        if ($path === '' || self::isWithdrawnCardFile($path) || !is_file($path)) {
+            return null;
+        }
+        $bytes = @file_get_contents($path);
+        return is_string($bytes) && $bytes !== '' ? $bytes : null;
     }
 
     private function sharedCardIsUsable(string $path): bool

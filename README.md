@@ -134,7 +134,7 @@ Nach einer Bestätigung ohne Karte lässt sich eine Gegenkarte später nachreich
 Läuft beim ersten Aufruf nach dem Update automatisch und nur einmal (Merker `design_library_migrated_at`):
 
 1. Jedes bisherige Stationsdesign `data/designs/<konto>/<station>.png` wird ein eigenes Design dieses Kontos namens „Bisheriges Design Stationsprofil <station>“ und ist für diese Station vorausgewählt.
-2. Das bisherige Konto (Konto 1) bekommt die DO4XY-Karte (`default_design`) als eigenes Design „DO4XY-Karte (bisherige Vorgabe)“; sie ist für Stationen ohne eigenes Design vorausgewählt.
+2. Liegt noch eine Vorgabedatei unter `default_design` und ist das nicht die zurückgezogene Datei `assets/do4xy-qsl-card.png`, bekommt das bisherige Konto (Konto 1) diese Karte als eigenes Design „Bisherige Vorgabe-Karte“; sie ist für Stationen ohne eigenes Design vorausgewählt. Fehlt die Datei, läuft die Umstellung weiter. Die zurückgezogene Karte wird nicht übernommen.
 3. Generierte Standardkarten werden nicht übernommen, sie bleiben als Auswahl „Standardkarte <Rufzeichen>“.
 4. Die alten Dateien bleiben liegen. Neue eigene Designs liegen in `data/designs/<konto>/eigene/`. Standardkarten, auch die vom Administrator bereitgestellten, liegen in `assets/karten/`. Zurück auf die alte Version geht ohne weitere Schritte; die neuen Tabellen `card_designs` und `send_runs` und die neuen Spalten in `sends` ignoriert sie. Nach dem Update hochgeladene Designs kennt sie nicht.
 

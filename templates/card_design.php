@@ -64,14 +64,17 @@ foreach ($stations as $item) {
     <?php if (!empty($stations)): ?>
     <section class="panel card">
       <form method="get" action="<?= $h($basePath) ?>/kartendesign" class="row">
-        <label><?= $h($tr('overview.station')) ?> <?= qsl_help_tip('station') ?>
-          <select name="station_id" class="callsign-field" onchange="this.form.submit()">
-            <?php foreach ($stations as $item): ?>
-            <option value="<?= $h($item['id']) ?>" <?= ($station && (int) $item['id'] === (int) $station['id']) ? 'selected' : '' ?>>
-              <?= $h($item['callsign'] ?? '') ?> · <?= $h($item['name'] ?? '') ?><?php if (!empty($item['city'])): ?> · <?= $h($item['city']) ?><?php endif; ?>
-            </option>
-            <?php endforeach; ?>
-          </select>
+        <label><?= $h($tr('overview.station')) ?>
+          <span class="station-select">
+            <select name="station_id" class="callsign-field" onchange="this.form.submit()">
+              <?php foreach ($stations as $item): ?>
+              <option value="<?= $h($item['id']) ?>" <?= ($station && (int) $item['id'] === (int) $station['id']) ? 'selected' : '' ?>>
+                <?= $h($item['callsign'] ?? '') ?> · <?= $h($item['name'] ?? '') ?><?php if (!empty($item['city'])): ?> · <?= $h($item['city']) ?><?php endif; ?>
+              </option>
+              <?php endforeach; ?>
+            </select>
+            <?= qsl_help_tip('station') ?>
+          </span>
         </label>
         <noscript><button type="submit"><?= $h($tr('overview.load_station')) ?></button></noscript>
       </form>

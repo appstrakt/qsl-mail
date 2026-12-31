@@ -67,9 +67,6 @@ final class Config
         if ($this->dataDir === '') {
             $this->dataDir = QSLMAIL_ROOT . '/data';
         }
-        if ($this->defaultDesign === '') {
-            $this->defaultDesign = QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png';
-        }
         if ($this->cardsDir === '') {
             $this->cardsDir = QSLMAIL_ROOT . '/assets/karten';
         }

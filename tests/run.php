@@ -130,9 +130,19 @@ function tempDir(): string
     return $dir;
 }
 
+function testCardPath(): string
+{
+    static $path = null;
+    if ($path === null) {
+        $path = tempDir() . '/pruefkarte.png';
+        file_put_contents($path, pngBytes(1536, 1024));
+    }
+    return $path;
+}
+
 /**
  * Send form as the overview submits it: exactly one design chosen and confirmed for the run.
- * Design 1 is the DO4XY card the design library migration gives the legacy account.
+ * Design 1 is the remaining bundled card the design library migration gives the legacy account.
  */
 function withDesign(array $post, string $design = '1'): array
 {
@@ -297,11 +307,13 @@ check(
 
 check(Cards::A6_DPI === 150 && Cards::A6_LONG_PX === 874 && Cards::A6_SHORT_PX === 620, 'DIN-A6-Konstanten sind 150 DPI (874x620)');
 
-$designA6 = Cards::toPng((string) file_get_contents(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png'));
-checkA6Png($designA6, true, 'DO4XY-Vorlage');
+$withdrawnCard = QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png';
+check(!is_file($withdrawnCard), 'Die zurückgezogene Kartendatei assets/do4xy-qsl-card.png fehlt im Arbeitsbaum');
+$designA6 = Cards::toPng((string) file_get_contents(testCardPath()));
+checkA6Png($designA6, true, 'Prüfvorlage');
 
-$png = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $fields);
-checkA6Png($png, true, 'Gerenderte DO4XY-Karte');
+$png = Cards::render(testCardPath(), $fields);
+checkA6Png($png, true, 'Gerenderte Prüfkarte');
 foreach ([
     'To Radio' => [42, 872, 270, 918],
     'Via' => [294, 872, 436, 918],
@@ -314,13 +326,13 @@ foreach ([
 ] as $label => $box) {
     check(boxChangedPixels($designA6, $png, $box) > 10, "Feld {$label} wird sichtbar auf DIN A6 gerendert");
 }
-$tnxPng = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $tnx);
+$tnxPng = Cards::render(testCardPath(), $tnx);
 checkA6Png($tnxPng, true, 'Gerenderte TNX-Karte');
 check(boxChangedPixels($designA6, $tnxPng, [205, 948, 230, 972]) > 10, 'Feld TNX QSL wird sichtbar auf DIN A6 gerendert');
 check(boxChangedPixels($designA6, $png, [364, 947, 821, 977]) === 0, 'Leeres Kommentarfeld verändert die Vorlage nicht');
 $bandWithUnit = $fields;
 $bandWithUnit['band_mhz'] = '14.2 MHz';
-$bandUnitPng = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $bandWithUnit);
+$bandUnitPng = Cards::render(testCardPath(), $bandWithUnit);
 $bandLayout = ['elements' => [[
     'id' => 'band1', 'type' => 'field', 'field' => 'band', 'x' => 0.55, 'y' => 0.40, 'w' => 0.30,
     'font' => 'sans', 'size' => 16, 'bold' => true, 'color' => '#0c1c5c', 'align' => 'left',
@@ -379,14 +391,14 @@ check(
 );
 
 $bothAndComment = ['pse_qsl' => true] + $overridden;
-$bothPng = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $bothAndComment);
+$bothPng = Cards::render(testCardPath(), $bothAndComment);
 checkA6Png($bothPng, true, 'Gerenderte Karte mit beiden Häkchen und Kommentar');
 check(boxChangedPixels($designA6, $bothPng, [48, 948, 73, 972]) === 0, 'PSE QSL bleibt bei beiden Häkchen leer');
 check(boxChangedPixels($designA6, $bothPng, [205, 948, 230, 972]) > 10, 'TNX QSL wird bei beiden Häkchen sichtbar gerendert');
 check(boxChangedPixels($designA6, $bothPng, [364, 947, 821, 977]) > 10, 'Kommentarfeld rechts neben TNX QSL wird sichtbar auf DIN A6 gerendert');
 
 $uncheckedFields = Mapping::cardFields(sampleQso(), $station, ['pse_qsl' => false, 'tnx_qsl' => false, 'comment' => '']);
-$uncheckedPng = Cards::render(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png', $uncheckedFields);
+$uncheckedPng = Cards::render(testCardPath(), $uncheckedFields);
 check(
     boxChangedPixels($designA6, $uncheckedPng, [48, 948, 73, 972]) === 0
     && boxChangedPixels($designA6, $uncheckedPng, [205, 948, 230, 972]) === 0,
@@ -588,7 +600,7 @@ final class Harness
             smtpHost: 'smtp.test',
             smtpFrom: 'qsl@example.org',
             dataDir: $dataDir,
-            defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+            defaultDesign: testCardPath(),
             minPasswordLength: $minPasswordLength,
             cardsDir: $dataDir . '/karten',
         );
@@ -907,7 +919,7 @@ $budgetConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: tempDir(),
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
 );
 $budgetLookups = 0;
 $budgetApp = new Application(
@@ -973,7 +985,7 @@ $cacheConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: tempDir(),
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
 );
 $firstQso = sampleQso();
 $secondQso = sampleQso();
@@ -1022,7 +1034,7 @@ $optConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: $optDataDir,
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
 );
 $optQsoPse = sampleQso();
 $optQsoPse['id'] = 101;
@@ -1258,7 +1270,7 @@ $filterConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: $filterDataDir,
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
 );
 $makeFilterQso = static function (int $id, string $call, string $qslRcvd = 'N'): array {
     $qso = sampleQso();
@@ -1383,7 +1395,7 @@ $allConfirmedApp = new Application(
         smtpHost: 'smtp.test',
         smtpFrom: 'qsl@example.org',
         dataDir: tempDir(),
-        defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+        defaultDesign: testCardPath(),
     ),
     $allConfirmedFake,
     new SmtpMailer($filterConfig, static function (array $message): void {
@@ -1491,7 +1503,7 @@ $nameConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: $nameDataDir,
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
 );
 $qsoSep = sampleQso();
 $qsoSep['id'] = 401;
@@ -1653,7 +1665,7 @@ $tplConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: $tplDataDir,
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
 );
 $tplQso = sampleQso();
 $tplQso['id'] = 501;
@@ -1778,7 +1790,7 @@ $badBaseConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: $badBaseDir,
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
 );
 $badBaseSent = [];
 $badBaseApp = new Application(
@@ -1813,7 +1825,7 @@ $confirmPrevConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: $confirmPrevDir,
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
 );
 $confirmPrevFake = new FakeWavelog(qsos: [$tplQso]);
 $confirmPrevApp = new Application($confirmPrevConfig, $confirmPrevFake);
@@ -1861,7 +1873,7 @@ $customHttpsConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: tempDir(),
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
 );
 $customHttpsApp = new Application($customHttpsConfig, new FakeWavelog(qsos: [$tplQso]));
 check(
@@ -1952,7 +1964,7 @@ $i18nSendConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: $i18nSendDir,
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
 );
 $i18nSent = [];
 $i18nSendApp = new Application(
@@ -1990,7 +2002,7 @@ $failSendConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: $failSendDir,
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
 );
 $failQso = sampleQso();
 $failQso['id'] = 601;
@@ -2078,7 +2090,7 @@ $paperFilterConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: $paperFilterDir,
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
 );
 $makePaperQso = static function (int $id, string $call, string $qslSent): array {
     $qso = sampleQso();
@@ -2183,7 +2195,7 @@ $onlySentApp = new Application(
         smtpHost: 'smtp.test',
         smtpFrom: 'qsl@example.org',
         dataDir: tempDir(),
-        defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+        defaultDesign: testCardPath(),
     ),
     new FakeWavelog(qsos: [$makePaperQso(710, 'DL9SENT', 'Y')]),
     new SmtpMailer($paperFilterConfig, static function (array $message): void {
@@ -2213,7 +2225,7 @@ $patchMatrixConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: $patchMatrixDir,
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
 );
 $makeMatrixQso = static function (int $id, string $call): array {
     $qso = sampleQso();
@@ -2279,7 +2291,7 @@ $recvConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: $recvDir,
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
 );
 $recvQso1 = sampleQso();
 $recvQso1['id'] = 901;
@@ -2538,7 +2550,7 @@ $pageConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: $pageDir,
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
     cardsDir: $pageDir . '/karten',
 );
 $manyQsos = [];
@@ -2845,10 +2857,10 @@ check(
     $designSaveFromPage->status === 303
     && str_starts_with((string) ($designSaveFromPage->headers['Location'] ?? ''), '/kartendesign?station_id=1&notice=')
     && str_contains($designPageAfter->body, 'card-a6-portrait')
-    && $designNamesAfter === ['DO4XY-Karte (bisherige Vorgabe)', 'neu-hoch', 'Zweites Design']
+    && $designNamesAfter === ['Bisherige Vorgabe-Karte', 'neu-hoch', 'Zweites Design']
     && str_contains($designPageAfter->body, '<strong class="design-name">neu-hoch</strong>')
     && str_contains($designPageAfter->body, '<strong class="design-name">Zweites Design</strong>')
-    && str_contains($designPageAfter->body, '<strong class="design-name">DO4XY-Karte (bisherige Vorgabe)</strong>')
+    && str_contains($designPageAfter->body, '<strong class="design-name">Bisherige Vorgabe-Karte</strong>')
     && str_contains($designPageAfter->body, '<strong class="design-name">Standardkarte DO4XY</strong>'),
     'Weitere Uploads kommen als eigene Designs dazu; vorhandene Designs und die Standardkarte bleiben auf /kartendesign sichtbar'
 );
@@ -3108,7 +3120,7 @@ $themeConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: tempDir(),
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
 );
 $themeStore = new Store($themeConfig->dataDir);
 $themeResolver = new WavelogTheme($themeStore, $themeConfig->wavelogUrl, $dynamicThemeHttp, 60, 15, $themeClock);
@@ -3218,7 +3230,7 @@ $logConfig = new Config(
     smtpPassword: 'smtp_secret_password_xyz',
     smtpFrom: 'qsl@example.org',
     dataDir: tempDir(),
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
 );
 $logFake = new FakeWavelog(qsos: [$logQso1, $logQso2]);
 $logFailNextMail = true;
@@ -4624,20 +4636,21 @@ check(
     && $migSecondStore->countAccountData(Store::LEGACY_ACCOUNT_ID) === $migCounts,
     'Umstellung einer Datenbank aus dem Einzelbetrieb: Sicherungskopie, alle Daten und Designs gehören dem bisherigen Konto, nur einmal ausgeführt'
 );
-$migStore->migrateDesignLibrary(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png');
-$migSecondStore->migrateDesignLibrary(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png');
+$migStore->migrateDesignLibrary($withdrawnCard);
+$migSecondStore->migrateDesignLibrary($withdrawnCard);
 $migLegacyDesigns = $migStore->listDesigns();
 $migStationDesign = $migLegacyDesigns[0] ?? [];
 check(
-    array_column($migLegacyDesigns, 'name') === ['Bisheriges Design Stationsprofil 1', 'DO4XY-Karte (bisherige Vorgabe)']
-    && array_column($migLegacyDesigns, 'scope') === [Store::DESIGN_OWN, Store::DESIGN_OWN]
+    array_column($migLegacyDesigns, 'name') === ['Bisheriges Design Stationsprofil 1']
+    && array_column($migLegacyDesigns, 'scope') === [Store::DESIGN_OWN]
     && ($migStationDesign['station_id'] ?? null) === 1
     && file_get_contents($migStore->designFilePath($migStationDesign)) === file_get_contents($migDir . '/designs/1/1.png')
     && is_file($migDir . '/designs/1/1.png')
     && $migStore->getSetting(Store::designChoiceSetting(1)) === (string) $migStationDesign['id']
-    && $migStore->getSetting(Store::SETTING_DESIGN_DEFAULT) === (string) ($migLegacyDesigns[1]['id'] ?? '')
-    && $migStore->getGlobalSetting(Store::DESIGN_LIBRARY_FLAG) !== null,
-    'Design-Migration: bisheriges Stationsdesign wird eigenes Design und bleibt für die Station vorausgewählt, DO4XY-Vorgabe wird eigenes Design, alte Datei bleibt, nur einmal ausgeführt'
+    && $migStore->getSetting(Store::SETTING_DESIGN_DEFAULT) === null
+    && $migStore->getGlobalSetting(Store::DESIGN_LIBRARY_FLAG) !== null
+    && !in_array('DO4XY-Karte (bisherige Vorgabe)', array_column($migLegacyDesigns, 'name'), true),
+    'Design-Migration: bisheriges Stationsdesign wird eigenes Design und bleibt für die Station vorausgewählt, fehlende zurückgezogene Karte bricht nicht ab, alte Datei bleibt, nur einmal ausgeführt'
 );
 $migStore->useAccount(5);
 check(
@@ -4656,7 +4669,7 @@ file_put_contents($migMultiDir . '/designs/1/11.png', pngBytes(296, 210));
 file_put_contents($migMultiDir . '/designs/7/16.png', pngBytes(210, 296));
 file_put_contents($migMultiDir . '/designs/7/standard/16-abc.png', pngBytes(296, 210));
 $migMultiStore = new Store($migMultiDir);
-$migMultiStore->migrateDesignLibrary(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png');
+$migMultiStore->migrateDesignLibrary($withdrawnCard);
 $migMultiStore->useAccount(7);
 $migMultiSeven = $migMultiStore->listDesigns();
 $migMultiSevenDefault = $migMultiStore->getSetting(Store::SETTING_DESIGN_DEFAULT);
@@ -4669,9 +4682,19 @@ check(
     && file_get_contents($migMultiStore->designFilePath($migMultiSeven[0])) === file_get_contents($migMultiDir . '/designs/7/16.png')
     && $migMultiSevenChoice === (string) ($migMultiSeven[0]['id'] ?? '') && $migMultiSevenDefault === null
     && is_file($migMultiDir . '/designs/7/16.png')
-    && array_column($migMultiLegacy, 'name') === ['Bisheriges Design Stationsprofil 11', 'DO4XY-Karte (bisherige Vorgabe)']
+    && array_column($migMultiLegacy, 'name') === ['Bisheriges Design Stationsprofil 11']
     && $migMultiStore->visibleDesign((int) ($migMultiSeven[0]['id'] ?? 0)) === null,
-    'Design-Migration im Mehrbenutzerbetrieb: jedes Konto behält sein Stationsdesign als eigenes Design, generierte Standardkarten werden nicht übernommen'
+    'Design-Migration im Mehrbenutzerbetrieb: jedes Konto behält sein Stationsdesign als eigenes Design, generierte Standardkarten und die zurückgezogene Karte werden nicht übernommen'
+);
+
+$migKeepDir = tempDir();
+$migKeepStore = new Store($migKeepDir);
+$migKeepStore->migrateDesignLibrary(testCardPath());
+$migKeepNames = array_column($migKeepStore->listDesigns(), 'name');
+check(
+    $migKeepNames === ['Bisherige Vorgabe-Karte']
+    && $migKeepStore->getSetting(Store::SETTING_DESIGN_DEFAULT) === (string) ($migKeepStore->listDesigns()[0]['id'] ?? ''),
+    'Eine noch vorhandene andere Vorgabedatei wird weiter als eigenes Design übernommen'
 );
 
 // ---------------------------------------------------------------------------
@@ -4781,7 +4804,7 @@ $pleskConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: $pleskData,
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
     authMode: 'local',
 );
 $pleskStore = new Store($pleskData);
@@ -4995,7 +5018,7 @@ $cardConfig = new Config(
     smtpHost: 'smtp.test',
     smtpFrom: 'qsl@example.org',
     dataDir: $cardData,
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: $withdrawnCard,
     authMode: 'local',
     cardsDir: $cardData . '/karten',
 );
@@ -5047,7 +5070,7 @@ $cardExpected = static fn(string $call, string $city, string $grid): string => C
 ]);
 $cardNeuExpected = $cardExpected('DL5NEU', 'Hamburg', 'JO53AN');
 $cardZweiExpected = $cardExpected('DL6ZWO', 'München', 'JN58TD');
-$cardDo4xy = Cards::toPng((string) file_get_contents(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png'));
+$cardFixture = Cards::toPng((string) file_get_contents(testCardPath()));
 $cardNeuFiles = glob($cardData . '/designs/' . $cardAccountId('neu') . '/standard/15-*.png') ?: [];
 $cardZweiFiles = glob($cardData . '/designs/' . $cardAccountId('zwei') . '/standard/16-*.png') ?: [];
 check(
@@ -5060,12 +5083,11 @@ check(
     $cardNeuDesign->status === 200 && $cardNeuDesign->body === $cardNeuExpected
     && $cardZweiDesign->status === 200 && $cardZweiDesign->body === $cardZweiExpected
     && $cardNeuExpected !== $cardZweiExpected
-    && cardArtHash($cardNeuDesign->body) !== cardArtHash($cardDo4xy) && cardArtHash($cardZweiDesign->body) !== cardArtHash($cardDo4xy)
+    && cardArtHash($cardNeuDesign->body) !== cardArtHash($cardFixture) && cardArtHash($cardZweiDesign->body) !== cardArtHash($cardFixture)
     && Cards::a6Dimensions(874, 620) === [(int) imagesx(imagecreatefromstring($cardNeuDesign->body)), (int) imagesy(imagecreatefromstring($cardNeuDesign->body))]
     && count($cardNeuFiles) === 1 && count($cardZweiFiles) === 1
-    && (glob($cardData . '/designs/1/standard/*.png') ?: []) === []
-    && $cardThomasDesign->body === $cardDo4xy,
-    'Zwei neue Benutzer bekommen je die Standardkarte ihrer eigenen Wavelog-Station (eigener Ordner data/designs/<konto>/), das Altkonto behält die DO4XY-Karte'
+    && $cardThomasDesign->status === 200 && $cardThomasDesign->body !== $cardFixture,
+    'Zwei neue Benutzer bekommen je die Standardkarte ihrer eigenen Wavelog-Station (eigener Ordner data/designs/<konto>/), die zurückgezogene Karte wird nicht verteilt'
 );
 check(
     str_contains($cardNeuPage->body, 'Verfügbare Kartendesigns für <span class="callsign">DL5NEU</span>')
@@ -5073,14 +5095,14 @@ check(
     && str_contains($cardNeuPage->body, 'Standardkarte aus dem Wavelog-Stationsprofil')
     && !str_contains($cardNeuPage->body, 'DO4XY-Karte') && !str_contains($cardNeuPage->body, 'DL6ZWO')
     && str_contains($cardZweiPage->body, 'Verfügbare Kartendesigns für <span class="callsign">DL6ZWO</span>') && !str_contains($cardZweiPage->body, 'DL5NEU')
-    && str_contains($cardThomasPage->body, '<strong class="design-name">DO4XY-Karte (bisherige Vorgabe)</strong>')
-    && str_contains($cardThomasPage->body, 'Zuletzt für DO4XY genutzt'),
+    && !str_contains($cardThomasPage->body, 'DO4XY-Karte')
+    && str_contains($cardThomasPage->body, 'Standardkarte'),
     'Kartendesign-Seite nennt je Benutzer die eigene Station und woher die Vorgabe kommt'
 );
 check(
     $cardNeuForeign->status === 200 && $cardNeuForeign->body !== $cardZweiExpected && $cardNeuForeign->body !== $cardNeuExpected
-    && cardArtHash($cardNeuForeign->body) !== cardArtHash($cardDo4xy),
-    'Fremde Station-ID liefert weder die Karte des anderen Benutzers noch die DO4XY-Karte'
+    && cardArtHash($cardNeuForeign->body) !== cardArtHash($cardFixture),
+    'Fremde Station-ID liefert weder die Karte des anderen Benutzers noch eine zurückgezogene Vorgabekarte'
 );
 
 $cardSendCsrf = csrfFrom($cardGet('neu', '/', ['station_id' => '15'])->body);
@@ -5706,6 +5728,16 @@ foreach ($helpPages as $helpLabel => $helpPage) {
 check($helpMissing === [], 'Jede geprüfte Seite außer der Anmeldung hat eine Hilfe zu genau dieser Seite' . ($helpMissing !== [] ? ': ' . implode(', ', $helpMissing) : ''));
 
 $helpOverview = $helpPages['Übersicht']->body;
+$helpCardDesign = $helpPages['Kartendesign']->body;
+check(
+    preg_match('/<span class="station-select">\s*<select name="station_id"[^>]*>.*?<\/select>\s*<span class="help-tip">/s', $helpOverview) === 1
+    && preg_match('/<span class="station-select">\s*<select name="station_id"[^>]*>.*?<\/select>\s*<span class="help-tip">/s', $helpCardDesign) === 1
+    && !preg_match('/Stationsprofil\s*<span class="help-tip">/', $helpOverview)
+    && !preg_match('/Stationsprofil\s*<span class="help-tip">/', $helpCardDesign)
+    && str_contains($cssRule((string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css'), '.station-select'), 'display: flex;')
+    && str_contains($cssRule((string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css'), 'header.qsl-header'), 'z-index: 2100;'),
+    'Fragezeichen der Stationsprofil-Hilfe steht direkt neben dem Selektor'
+);
 check(
     str_contains($helpOverview, 'class="help-tip"')
     && str_contains($helpOverview, 'aria-expanded="false"')
@@ -5919,6 +5951,7 @@ putenv('QSLMAIL_CONFIG=' . $langToml);
 putenv('QSLMAIL_LANGUAGE');
 $missingLanguage = Config::load();
 check($missingLanguage->language === 'de', 'Fehlender Sprachschlüssel in der Konfiguration bleibt Deutsch');
+check((new Config())->defaultDesign === '' && !is_file(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png'), 'Ohne Vorgabedatei bleibt defaultDesign leer und zeigt nicht auf die zurückgezogene Karte');
 if ($previousConfig === false) {
     putenv('QSLMAIL_CONFIG');
 } else {
@@ -5938,7 +5971,7 @@ $langMake = static function (string $language, string $authMode = Auth::MODE_OFF
         smtpHost: 'smtp.test',
         smtpFrom: 'qsl@example.org',
         dataDir: $langDir . '/' . $language . '-' . $authMode . '-' . bin2hex(random_bytes(3)),
-        defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+        defaultDesign: testCardPath(),
         authMode: $authMode,
         language: $language,
     );
@@ -6086,6 +6119,35 @@ check(
     'Bisherige Blanko-Karte wird in den gemeinsamen Ordner übernommen und bleibt erhalten'
 );
 
+$withdrawnData = tempDir();
+$withdrawnCards = $withdrawnData . '/karten';
+mkdir($withdrawnCards, 0775, true);
+mkdir($withdrawnData . '/designs/blanko', 0775, true);
+file_put_contents($withdrawnCards . '/do4xy-qsl-card.png', pngBytes(592, 420));
+file_put_contents($withdrawnCards . '/Moon.png', (string) file_get_contents(QSLMAIL_ROOT . '/assets/karten/Moon.png'));
+file_put_contents($withdrawnCards . '/Leuchtturm.png', $folderPng(592, 420, 20, 80, 40));
+file_put_contents($withdrawnData . '/designs/blanko/do4xy-qsl-card.png', pngBytes(592, 420));
+$withdrawnStore = new Store($withdrawnData, $withdrawnCards);
+$withdrawnStore->migrateDesignLibrary($withdrawnCard);
+$withdrawnStore->syncSharedCards();
+$withdrawnNames = array_column($withdrawnStore->listDesigns(), 'name');
+$withdrawnApp = new Application(new Config(
+    dataDir: $withdrawnData,
+    defaultDesign: $withdrawnCard,
+    cardsDir: $withdrawnCards,
+));
+check(
+    !in_array('do4xy-qsl-card', $withdrawnNames, true)
+    && !in_array('DO4XY-Karte (bisherige Vorgabe)', $withdrawnNames, true)
+    && in_array('Moon', $withdrawnNames, true)
+    && in_array('Leuchtturm', $withdrawnNames, true)
+    && is_file($withdrawnCards . '/do4xy-qsl-card.png')
+    && is_file($withdrawnData . '/designs/blanko/do4xy-qsl-card.png')
+    && is_file($withdrawnCards . '/Moon.png')
+    && $withdrawnApp->handle('GET', '/kartendesign')->status === 200,
+    'Fehlende oder liegengebliebene do4xy-qsl-card.png wird weder migriert noch synchronisiert; andere Karten bleiben und der Start bricht nicht ab'
+);
+
 $lockedData = tempDir();
 $lockedCards = $lockedData . '/karten';
 mkdir($lockedCards, 0775, true);
@@ -6126,7 +6188,7 @@ $headingMake = static function (string $language, bool $withStation) use ($headi
         wavelogToken: $withStation ? 'wl2_test' : '',
         publicBaseUrl: 'https://qsl.example.org',
         dataDir: $dataDir,
-        defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+        defaultDesign: testCardPath(),
         language: $language,
         cardsDir: $dataDir . '/karten',
     );
@@ -7615,7 +7677,7 @@ $txCfg->inboxPort = 1;
 $txCfg->inboxSecurity = 'none';
 $txCfg->inboxUsername = 'inbox@example.org';
 $txCfg->inboxPassword = 'x';
-$txBase = Cards::toPng((string) file_get_contents(QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png'));
+$txBase = Cards::toPng((string) file_get_contents(testCardPath()));
 $txMarks = static fn(string $png): array => [boxChangedPixels($txBase, $png, [48, 948, 73, 972]) > 10, boxChangedPixels($txBase, $png, [205, 948, 230, 972]) > 10];
 $txTicks = static function (int $id) use ($txStore): array { $o = $txStore->cardOptions($id) ?? []; return [$o['pse_qsl'] ?? null, $o['tnx_qsl'] ?? null]; };
 
@@ -7678,7 +7740,7 @@ $syncOffConfig = new Config(
     wavelogToken: '',
     publicBaseUrl: 'http://testserver',
     dataDir: $syncOffData,
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
     authMode: 'local',
     cardsDir: $syncOffData . '/karten',
 );
@@ -8075,7 +8137,7 @@ copy(QSLMAIL_ROOT . '/assets/karten/Moon.png', $defaultCards . '/Moon.png');
 copy(QSLMAIL_ROOT . '/assets/karten/kartenlayouts.json', $defaultCards . '/kartenlayouts.json');
 $defaultConfig = new Config(
     dataDir: $defaultData,
-    defaultDesign: QSLMAIL_ROOT . '/assets/do4xy-qsl-card.png',
+    defaultDesign: testCardPath(),
     cardsDir: $defaultCards,
 );
 $defaultStore = new Store($defaultData, $defaultCards);
