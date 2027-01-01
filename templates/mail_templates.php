@@ -237,7 +237,7 @@ $editorToolbar = static function (string $target) use ($h, $tr): void {
             <?= $h($tr('templates.sample')) ?><strong class="callsign"><?= $h($sampleVariables['{{callsign}}'] ?? 'DL1SEP') ?></strong>
             (<?= $h($sampleVariables['{{name}}'] ?? '') ?>) ·
             <?= $h($sampleVariables['{{date}}'] ?? '') ?> <?= $h($sampleVariables['{{time}}'] ?? '') ?> UTC ·
-            <?= $h($sampleVariables['{{band}}'] ?? '') ?> MHz · <?= $h($sampleVariables['{{mode}}'] ?? '') ?> ·
+            <?= $h($sampleVariables['{{band}}'] ?? '') ?> · <?= $h($sampleVariables['{{freq}}'] ?? '') ?> MHz · <?= $h($sampleVariables['{{mode}}'] ?? '') ?> ·
             RST <?= $h($sampleVariables['{{rst}}'] ?? '') ?>
           </p>
           <div class="mail-preview-box">

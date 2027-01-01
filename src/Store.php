@@ -325,6 +325,7 @@ final class Store
         $this->pdo->exec('CREATE INDEX IF NOT EXISTS idx_notify_queue_open ON notify_queue (account_id, sent_at)');
         $this->ensureColumn('mail_templates', 'kind', 'TEXT NOT NULL DEFAULT \'\'');
         $this->ensureAdminMailTemplates();
+        $this->migrateBandFrequencyPlaceholders();
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS callsign_locks (
                 account_id INTEGER NOT NULL,
@@ -814,6 +815,35 @@ final class Store
         $stmt = $this->pdo->prepare('DELETE FROM mail_templates WHERE id = ? AND account_id = ?');
         $stmt->execute([$id, $this->accountId]);
         return true;
+    }
+
+    /**
+     * {{band}} used to insert the frequency. Existing texts that wrote "{{band}} MHz"
+     * keep showing the frequency through {{freq}}. Other uses of {{band}} stay unchanged.
+     */
+    private function migrateBandFrequencyPlaceholders(): void
+    {
+        if ($this->getGlobalSetting('mail_freq_placeholder') === '1') {
+            return;
+        }
+        $rows = $this->pdo->query('SELECT id, subject, body FROM mail_templates')->fetchAll(\PDO::FETCH_ASSOC);
+        $update = $this->pdo->prepare('UPDATE mail_templates SET subject = ?, body = ? WHERE id = ?');
+        foreach ($rows as $row) {
+            $subject = str_replace('{{band}} MHz', '{{freq}} MHz', (string) $row['subject']);
+            $body = str_replace('{{band}} MHz', '{{freq}} MHz', (string) $row['body']);
+            if ($subject !== (string) $row['subject'] || $body !== (string) $row['body']) {
+                $update->execute([$subject, $body, (int) $row['id']]);
+            }
+        }
+        $thanks = $this->pdo->query("SELECT account_id, key, value FROM settings WHERE key IN ('thanks_mail_subject', 'thanks_mail_body')")->fetchAll(\PDO::FETCH_ASSOC);
+        $write = $this->pdo->prepare('UPDATE settings SET value = ? WHERE account_id = ? AND key = ?');
+        foreach ($thanks as $row) {
+            $value = str_replace('{{band}} MHz', '{{freq}} MHz', (string) $row['value']);
+            if ($value !== (string) $row['value']) {
+                $write->execute([$value, (int) $row['account_id'], (string) $row['key']]);
+            }
+        }
+        $this->setGlobalSetting('mail_freq_placeholder', '1');
     }
 
     private function ensureAdminMailTemplates(): void

@@ -3,12 +3,12 @@
     "default": {
         "name": "Standard (EN)",
         "subject": "QSL {{station}} <> {{callsign}}",
-        "body": "<p><span>{{logo}}</span></p><p><span>Dear {{callsign}},</span><br></p><p>with pleasure I hereby confirm our QSO on {{date}} at {{time}} UTC in {{mode}}. </p><p>I received you at {{band}} MHz {{rst}}.</p><p>You will find attached to this email my QSL card.</p><p>Please confirm receipt and optionally upload your card at:<br>\n{{confirm_link}} or simply reply to this email with your QSL card (PNG, JPEG or WebP) embedded or attached.</p><p>73 de {{station}} from {{station_city}}, {{station_country}}  {{station_locator}}<br>\n</p>"
+        "body": "<p><span>{{logo}}</span></p><p><span>Dear {{callsign}},</span><br></p><p>with pleasure I hereby confirm our QSO on {{date}} at {{time}} UTC in {{mode}}. </p><p>I received you at {{freq}} MHz {{rst}}.</p><p>You will find attached to this email my QSL card.</p><p>Please confirm receipt and optionally upload your card at:<br>\n{{confirm_link}} or simply reply to this email with your QSL card (PNG, JPEG or WebP) embedded or attached.</p><p>73 de {{station}} from {{station_city}}, {{station_country}}  {{station_locator}}<br>\n</p>"
     },
     "tnx": {
         "name": "TNX QSL (EN)",
         "subject": "QSL {{station}} <> {{callsign}}",
-        "body": "<p><span>{{logo}}</span></p><p><span>Dear {{callsign}},</span><br></p><p>thank you for our QSO on {{date}} at {{time}} UTC in {{mode}}.</p><p>I received you at {{band}} MHz {{rst}}.</p><p>You will find attached to this email my QSL card.</p><p>This completes our QSL exchange.</p><p>73 de {{station}} from {{station_city}}, {{station_country}} {{station_locator}}<br>\n</p>"
+        "body": "<p><span>{{logo}}</span></p><p><span>Dear {{callsign}},</span><br></p><p>thank you for our QSO on {{date}} at {{time}} UTC in {{mode}}.</p><p>I received you at {{freq}} MHz {{rst}}.</p><p>You will find attached to this email my QSL card.</p><p>This completes our QSL exchange.</p><p>73 de {{station}} from {{station_city}}, {{station_country}} {{station_locator}}<br>\n</p>"
     },
     "thanks": {
         "name": "Dank für erhaltene Karte (DE/EN)",

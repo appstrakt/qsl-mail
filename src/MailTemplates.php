@@ -72,7 +72,8 @@ final class MailTemplates
             ['token' => '{{name}}', 'label' => 'Name', 'group' => 'Kontakt', 'description' => 'Vor- und Nachname oder gemeinsamer Wavelog-Name'],
             ['token' => '{{date}}', 'label' => 'Datum UTC', 'group' => 'QSO', 'description' => 'QSO-Datum in UTC (JJJJ-MM-TT)'],
             ['token' => '{{time}}', 'label' => 'Zeit UTC', 'group' => 'QSO', 'description' => 'QSO-Uhrzeit in UTC (HH:MM)'],
-            ['token' => '{{band}}', 'label' => 'Band / MHz', 'group' => 'QSO', 'description' => 'Frequenz bzw. Band in MHz'],
+            ['token' => '{{band}}', 'label' => 'Band', 'group' => 'QSO', 'description' => 'Band, etwa 20m'],
+            ['token' => '{{freq}}', 'label' => 'Frequenz', 'group' => 'QSO', 'description' => 'Frequenz in MHz, etwa 14.2'],
             ['token' => '{{mode}}', 'label' => 'Mode', 'group' => 'QSO', 'description' => 'Betriebsart (z. B. SSB, FT8, CW)'],
             ['token' => '{{rst}}', 'label' => 'RST', 'group' => 'QSO', 'description' => 'Gesendeter Rapport (RST)'],
             ['token' => '{{via}}', 'label' => 'QSL Via', 'group' => 'QSO', 'description' => 'QSL-Via aus dem QSO'],
@@ -241,6 +242,11 @@ final class MailTemplates
             $tnx => 'TNX QSL',
             default => '',
         };
+        $band = Mapping::cardBand($fields['band'] ?? '', $fields['band_mhz'] ?? $fields['freq'] ?? '');
+        $freq = trim((string) ($fields['band_mhz'] ?? ''));
+        if ($freq === '') {
+            $freq = Mapping::formatBandMhz($fields['freq'] ?? '', $fields['band'] ?? '');
+        }
 
         return self::withLegacyAliases([
             '{{callsign}}' => $theirCall,
@@ -249,7 +255,8 @@ final class MailTemplates
             '{{name}}' => $displayName,
             '{{date}}' => Mapping::text($fields['date_utc'] ?? ''),
             '{{time}}' => Mapping::text($fields['time_utc'] ?? ''),
-            '{{band}}' => Mapping::text($fields['band_mhz'] ?? ''),
+            '{{band}}' => $band,
+            '{{freq}}' => Mapping::bandOnCard($freq),
             '{{mode}}' => Mapping::text($fields['mode'] ?? ''),
             '{{rst}}' => Mapping::text($fields['rst'] ?? ''),
             '{{via}}' => Mapping::text($fields['via'] ?? ''),
@@ -291,6 +298,7 @@ final class MailTemplates
             'via' => 'DIRECT',
             'date_utc' => '2026-12-26',
             'time_utc' => '14:15',
+            'band' => '40m',
             'band_mhz' => '7.074',
             'mode' => 'SSB',
             'rst' => '59',

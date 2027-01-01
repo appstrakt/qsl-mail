@@ -1786,6 +1786,7 @@ $tplVars = QslMail\MailTemplates::variablesFromFields([
     'via' => 'DIRECT',
     'date_utc' => '2026-12-26',
     'time_utc' => '14:15',
+    'band' => '40m',
     'band_mhz' => '7.074',
     'mode' => 'SSB',
     'rst' => '59',
@@ -1799,9 +1800,9 @@ $tplVars = QslMail\MailTemplates::variablesFromFields([
 ], 'http://testserver/bestaetigen/tok-123');
 $tplRendered = QslMail\MailTemplates::render(
     [
-        'subject' => 'QSL {{station}} <> {{rufzeichen}} ({{band}} MHz {{mode}})',
+        'subject' => 'QSL {{station}} <> {{rufzeichen}} ({{freq}} MHz {{mode}})',
         'body' => "Hallo {{vorname}} {{nachname}} ({{rufzeichen}}),\n"
-            . "QSO am {{datum}} um {{zeit}} UTC auf {{band}} MHz in {{mode}}, RST {{rst}}, Via {{via}}.\n"
+            . "QSO am {{datum}} um {{zeit}} UTC auf {{band}} {{freq}} MHz in {{mode}}, RST {{rst}}, Via {{via}}.\n"
             . "Status: {{pse_tnx}} ({{pse_qsl}}/{{tnx_qsl}}) · {{kommentar}}\n"
             . "Von {{station}} aus {{station_ort}} ({{station_locator}}, {{station_land}}).\n"
             . "{{qsl_karte}}\n"
@@ -1813,7 +1814,9 @@ $tplRendered = QslMail\MailTemplates::render(
 check(
     $tplRendered['subject'] === 'QSL DO4XY <> DL1SEP (7.074 MHz SSB)'
     && str_contains($tplRendered['text'], 'Hallo Thomas Sachs (DL1SEP),')
-    && str_contains($tplRendered['text'], '2026-12-26 um 14:15 UTC auf 7.074 MHz in SSB, RST 59, Via DIRECT.')
+    && str_contains($tplRendered['text'], '2026-12-26 um 14:15 UTC auf 40m 7.074 MHz in SSB, RST 59, Via DIRECT.')
+    && ($tplVars['{{band}}'] ?? '') === '40m'
+    && ($tplVars['{{freq}}'] ?? '') === '7.074'
     && str_contains($tplRendered['text'], 'Status: PSE QSL (PSE QSL/)')
     && str_contains($tplRendered['text'], 'Von DO4XY aus Kelkheim (JO40FD, Germany).')
     && str_contains($tplRendered['text'], '[QSL-Karte im Anhang: qsl-DO4XY-DL1SEP.png]')
@@ -1821,6 +1824,22 @@ check(
     && str_contains((string) $tplRendered['html'], 'src="cid:qsl-card@qsl-mail"')
     && !str_contains((string) $tplRendered['html'], '<script>'),
     'MailTemplates ersetzt alle Wavelog-Variablen und bettet die QSL-Karte sicher per CID ein'
+);
+
+$freqMigrateDir = sys_get_temp_dir() . '/qsl-freq-migrate-' . bin2hex(random_bytes(4));
+$freqMigrateStore = new QslMail\Store($freqMigrateDir);
+$freqMigrateDb = new PDO('sqlite:' . $freqMigrateDir . '/qslmail.db');
+$freqMigrateDb->exec("UPDATE mail_templates SET body = replace(replace(body, '{{freq}} MHz', '{{band}} MHz'), '{{freq}}', '{{band}}')");
+$freqMigrateDb->exec("DELETE FROM settings WHERE account_id = 0 AND key = 'mail_freq_placeholder'");
+$freqMigrateDb = null;
+$freqMigrateAgain = new QslMail\Store($freqMigrateDir);
+$freqMigrateBody = $freqMigrateAgain->adminMailTemplate('pse')['body'];
+check(
+    str_contains($freqMigrateBody, '{{freq}} MHz')
+    && !str_contains($freqMigrateBody, '{{band}} MHz')
+    && (QslMail\MailTemplates::variablesFromFields(['band' => '20m', 'band_mhz' => '14.2 MHz'], '')['{{freq}}'] ?? '') === '14.2'
+    && (QslMail\MailTemplates::variablesFromFields(['band' => '20m', 'band_mhz' => '14.2'], '')['{{band}}'] ?? '') === '20m',
+    'Gespeicherte Vorlagen mit {{band}} MHz behalten die Frequenz über {{freq}}, Band bleibt das Band'
 );
 
 $mimeTestMailer = new SmtpMailer($nameConfig);
@@ -1888,6 +1907,9 @@ check(
     $editorPage->status === 200
     && str_contains($editorPage->body, 'E-Mail-Vorlagen')
     && str_contains($editorPage->body, '{{first_name}}')
+    && str_contains($editorPage->body, '{{freq}}')
+    && str_contains($editorPage->body, 'Frequenz')
+    && str_contains($editorPage->body, '7.074 MHz')
     && str_contains($editorPage->body, '{{qsl_card}}')
     && str_contains($editorPage->body, '{{comment}}')
     && str_contains($editorPage->body, '{{logo}}')
@@ -1903,7 +1925,7 @@ $createTplResp = $tplApp->handle('POST', '/vorlagen/speichern', [], [
     'name' => 'Persönlich mit Karte',
     'subject' => 'Danke {{vorname}} · QSL {{station}} <> {{rufzeichen}}',
     'body' => "Lieber {{vorname}} {{nachname}},\n"
-        . "danke für das {{mode}}-QSO auf {{band}} MHz (RST {{rst}}, {{pse_tnx}})!\n"
+        . "danke für das {{mode}}-QSO auf {{freq}} MHz (RST {{rst}}, {{pse_tnx}})!\n"
         . "{{kommentar}}\n{{qsl_karte}}\n{{bestaetigungslink}}\n",
     'kind' => 'pse',
     'is_default' => '1',
