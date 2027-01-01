@@ -80,6 +80,30 @@ final class Mapping
         return self::BAND_MHZ[$bandKey] ?? self::text($band);
     }
 
+    /**
+     * Band name for the card layout, for example 20m.
+     * Uses the logged band; if that is empty, derives the band from the frequency.
+     */
+    public static function cardBand(mixed $band, mixed $freq = ''): string
+    {
+        $text = self::text($band);
+        if ($text !== '') {
+            return $text;
+        }
+        $rawFreq = str_replace(',', '.', self::bandOnCard($freq));
+        if ($rawFreq === '') {
+            return '';
+        }
+        if (preg_match('/^\d+(?:\.\d+)?(?:m|cm|mm)$/i', $rawFreq) === 1) {
+            return strtolower($rawFreq);
+        }
+        $mhz = self::formatBandMhz($rawFreq, '');
+        if ($mhz === '' || !is_numeric($mhz)) {
+            return '';
+        }
+        return QslRequest::bandFor((float) $mhz);
+    }
+
     /** Band value for the QSL card, without a trailing MHz unit. Other text stays unchanged. */
     public static function bandOnCard(mixed $band): string
     {
@@ -163,6 +187,7 @@ final class Mapping
             'via' => self::text($qso['qsl_via'] ?? ''),
             'date_utc' => $dateUtc,
             'time_utc' => $timeUtc,
+            'band' => self::cardBand($qso['band'] ?? '', $qso['freq'] ?? ''),
             'band_mhz' => self::formatBandMhz($qso['freq'] ?? '', $qso['band'] ?? ''),
             'mode' => strtoupper($mode),
             'rst' => self::text($qso['rst_sent'] ?? ''),

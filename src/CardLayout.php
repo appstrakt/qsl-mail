@@ -27,6 +27,7 @@ final class CardLayout
         'date' => 'Datum',
         'time' => 'UTC',
         'band' => 'Band',
+        'freq' => 'Frequenz',
         'mode' => 'Modus',
         'rst_sent' => 'RST gesendet',
         'rst_rcvd' => 'RST empfangen',
@@ -173,12 +174,17 @@ final class CardLayout
         if ($name === '') {
             $name = trim((string) ($fields['full_name'] ?? ''));
         }
-        $band = trim((string) ($fields['band_mhz'] ?? ''));
+        $band = Mapping::cardBand($fields['band'] ?? $qso['band'] ?? '', $qso['freq'] ?? $fields['band_mhz'] ?? '');
+        $freq = trim((string) ($fields['band_mhz'] ?? ''));
+        if ($freq === '') {
+            $freq = Mapping::formatBandMhz($qso['freq'] ?? '', $qso['band'] ?? '');
+        }
         return [
             'call' => strtoupper(trim((string) ($fields['to_radio'] ?? ''))),
             'date' => trim((string) ($fields['date_utc'] ?? '')),
             'time' => trim((string) ($fields['time_utc'] ?? '')),
-            'band' => Mapping::bandOnCard($band),
+            'band' => $band,
+            'freq' => Mapping::bandOnCard($freq),
             'mode' => strtoupper(trim((string) ($fields['mode'] ?? ''))),
             'rst_sent' => trim((string) ($fields['rst'] ?? '')),
             'rst_rcvd' => trim(Mapping::text($qso['rst_rcvd'] ?? '')),

@@ -184,7 +184,7 @@ $fields = Mapping::cardFields([
 check($fields['to_radio'] === 'DL1ABC', 'To Radio');
 check($fields['via'] === 'DL9XYZ', 'Via');
 check($fields['date_utc'] === '2026-06-01' && $fields['time_utc'] === '14:05', 'Date/Time UTC');
-check($fields['band_mhz'] === '14.2' && $fields['mode'] === 'USB' && $fields['rst'] === '59', 'Band Mode RST');
+check($fields['band'] === '20m' && $fields['band_mhz'] === '14.2' && $fields['mode'] === 'USB' && $fields['rst'] === '59', 'Band Mode RST');
 check(
     Mapping::bandOnCard('14.2') === '14.2'
     && Mapping::bandOnCard('14.2 MHz') === '14.2'
@@ -194,10 +194,18 @@ check(
     && Mapping::bandOnCard('14.2  mhz') === '14.2'
     && Mapping::bandOnCard('20m') === '20m'
     && Mapping::bandOnCard('') === ''
-    && (CardLayout::values($fields)['band'] ?? null) === '14.2'
-    && (CardLayout::values(['band_mhz' => '7.074 MHz'])['band'] ?? null) === '7.074'
-    && (CardLayout::values(['band_mhz' => '40m'])['band'] ?? null) === '40m',
-    'Bandfeld auf der Karte lässt die Einheit MHz weg und behält einen Wert ohne Einheit'
+    && Mapping::cardBand('20m', '14200000') === '20m'
+    && Mapping::cardBand('', '14200000') === '20m'
+    && Mapping::cardBand('', '7.074') === '40m'
+    && (CardLayout::values($fields)['band'] ?? null) === '20m'
+    && (CardLayout::values($fields)['freq'] ?? null) === '14.2'
+    && (CardLayout::values(['band_mhz' => '7.074 MHz'])['freq'] ?? null) === '7.074'
+    && (CardLayout::values(['band_mhz' => '7.074 MHz'])['band'] ?? null) === '40m'
+    && (CardLayout::values(['band' => '40m', 'band_mhz' => '7'])['band'] ?? null) === '40m'
+    && (CardLayout::values(['band_mhz' => '40m'])['band'] ?? null) === '40m'
+    && (CardLayout::values(['band_mhz' => '40m'])['freq'] ?? null) === '40m'
+    && isset(CardLayout::FIELDS['band'], CardLayout::FIELDS['freq']),
+    'Layoutfeld Band zeigt das Band, Frequenz lässt die Einheit MHz weg'
 );
 check($fields['pse_qsl'] === true && $fields['tnx_qsl'] === false, 'PSE QSL ohne Empfang');
 check($fields['comment'] === '', 'Kommentar ist ohne Vorgabe leer');
@@ -337,17 +345,28 @@ $bandLayout = ['elements' => [[
     'id' => 'band1', 'type' => 'field', 'field' => 'band', 'x' => 0.55, 'y' => 0.40, 'w' => 0.30,
     'font' => 'sans', 'size' => 16, 'bold' => true, 'color' => '#0c1c5c', 'align' => 'left',
 ]]];
+$freqLayout = ['elements' => [[
+    'id' => 'freq1', 'type' => 'field', 'field' => 'freq', 'x' => 0.55, 'y' => 0.40, 'w' => 0.30,
+    'font' => 'sans', 'size' => 16, 'bold' => true, 'color' => '#0c1c5c', 'align' => 'left',
+]]];
 $plainBand = pngBytes(874, 620);
 $layoutBandPlain = Cards::renderBytes($plainBand, $fields, $bandLayout);
 $layoutBandUnit = Cards::renderBytes($plainBand, $bandWithUnit, $bandLayout);
-$layoutBandBare = Cards::renderBytes($plainBand, ['band_mhz' => '20m', 'mode' => 'USB'], $bandLayout);
-checkA6Png($layoutBandPlain, true, 'Karte mit Bandfeld ohne Einheit');
+$layoutFreqPlain = Cards::renderBytes($plainBand, $fields, $freqLayout);
+$layoutFreqUnit = Cards::renderBytes($plainBand, $bandWithUnit, $freqLayout);
+$layoutBandBare = Cards::renderBytes($plainBand, ['band' => '40m', 'band_mhz' => '7', 'mode' => 'USB'], $bandLayout);
+checkA6Png($layoutBandPlain, true, 'Karte mit Bandfeld');
+checkA6Png($layoutFreqPlain, true, 'Karte mit Frequenzfeld ohne Einheit');
 check(
     $bandUnitPng === $png
     && $layoutBandUnit === $layoutBandPlain
+    && $layoutFreqUnit === $layoutFreqPlain
     && $layoutBandBare !== $layoutBandPlain
+    && $layoutFreqPlain !== $layoutBandPlain
+    && (CardLayout::values($fields)['band'] ?? null) === '20m'
+    && (CardLayout::values($fields)['freq'] ?? null) === '14.2'
     && (CardLayout::values($fields)['mode'] ?? null) === 'USB',
-    'Standardbeschriftung und Layout drucken dasselbe Band mit und ohne angehängtes MHz'
+    'Standardbeschriftung und Frequenzfeld lassen MHz weg; das Layoutfeld Band zeigt das Band'
 );
 $savedSans = CardLayout::normalize(['elements' => [[
     'id' => 'call1', 'type' => 'field', 'field' => 'call', 'x' => 0.08, 'y' => 0.12, 'w' => 0.40,
@@ -5626,6 +5645,7 @@ $neuPreviewBefore = $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15'
 check(
     $neuDesigner->status === 200
     && str_contains($neuDesigner->body, 'data-field="call"') && str_contains($neuDesigner->body, 'data-field="rst_rcvd"')
+    && str_contains($neuDesigner->body, 'data-field="band"') && str_contains($neuDesigner->body, 'data-field="freq"')
     && str_contains($neuDesigner->body, 'data-field="my_call"') && str_contains($neuDesigner->body, 'data-field="qth"')
     && str_contains($neuDesigner->body, 'data-field="pse_qsl"') && str_contains($neuDesigner->body, 'data-field="tnx_qsl"')
     && str_contains($neuDesigner->body, 'data-field="comment"')

@@ -331,6 +331,7 @@ return array (
     'field.date' => 'Datum',
     'field.time' => 'UTC',
     'field.band' => 'Band',
+    'field.freq' => 'Frequenz',
     'field.mode' => 'Modus',
     'field.rst_sent' => 'RST gesendet',
     'field.rst_rcvd' => 'RST empfangen',
@@ -1139,7 +1140,7 @@ return array (
       'items' => 
       array (
         0 => 'QSO für die Vorschau: füllt die Felder mit einem echten QSO der Station. Ohne QSO zeigt die Karte nur freie Texte.',
-        1 => 'Felder: antippen oder auf die Karte ziehen. Verfügbar sind Rufzeichen, Datum, UTC, Band, Modus, RST gesendet und empfangen, Name, QTH, Locator, eigenes Rufzeichen, QTH, Locator und Land sowie PSE QSL, TNX QSL und Kommentar.',
+        1 => 'Felder: antippen oder auf die Karte ziehen. Verfügbar sind Rufzeichen, Datum, UTC, Band, Frequenz, Modus, RST gesendet und empfangen, Name, QTH, Locator, eigenes Rufzeichen, QTH, Locator und Land sowie PSE QSL, TNX QSL und Kommentar. Band zeigt das Band, etwa 20m. Frequenz zeigt die Frequenz in MHz, etwa 14.2.',
         2 => 'PSE QSL und TNX QSL: gedruckt wird nur ein Kreuz, und nur wenn das Häkchen in der Übersicht gesetzt ist. Der Feldtext erscheint nicht. Das Feld ist ein Zeichen breit und hoch, passend zur Schriftgröße. Ist das Häkchen aus, bleibt die Stelle leer. Ein schon platziertes Feld übernimmt Kreuz und Zeichengröße, ohne neu gesetzt zu werden. Ein leerer Kommentar bleibt leer. Es wird höchstens eines der beiden Kreuze gedruckt.',
         3 => 'Freier Text: bis zu 200 Zeichen, danach auf der Karte verschieben.',
         4 => 'Eigenschaften: Schrift Sans, Serif oder Mono, Größe 6 bis 48 pt, Fett, Farbe, Ausrichtung links, Mitte oder rechts, Breite 5 bis 100 Prozent der Karte. PSE QSL und TNX QSL bleiben ein Zeichen breit; die Breite folgt der Schriftgröße. Neue Felder starten mit Mono und 9 pt.',
@@ -1477,7 +1478,7 @@ return array (
       'title' => 'Kartendesigner',
       'paragraphs' => 
       array (
-        0 => 'Auf der Kartendesign-Seite öffnet „Layout bearbeiten“ den Designer. Felder und freie Texte setzt man auf die Karte. Schrift, Größe, Farbe, Fett, Ausrichtung und Breite gelten für das gewählte Element. PSE QSL und TNX QSL drucken nur ein Kreuz, wenn das Häkchen in der Übersicht gesetzt ist. Das Feld ist ein Zeichen groß. Schon platzierte Felder übernehmen das ohne neues Setzen. Außerdem lässt sich ein Logo als PNG, JPEG oder WebP mit höchstens 2 MB auf die Karte setzen, verschieben und in der Breite ändern.',
+        0 => 'Auf der Kartendesign-Seite öffnet „Layout bearbeiten“ den Designer. Felder und freie Texte setzt man auf die Karte. Band zeigt das Band, etwa 20m. Frequenz zeigt die Frequenz in MHz. Schrift, Größe, Farbe, Fett, Ausrichtung und Breite gelten für das gewählte Element. PSE QSL und TNX QSL drucken nur ein Kreuz, wenn das Häkchen in der Übersicht gesetzt ist. Das Feld ist ein Zeichen groß. Schon platzierte Felder übernehmen das ohne neues Setzen. Außerdem lässt sich ein Logo als PNG, JPEG oder WebP mit höchstens 2 MB auf die Karte setzen, verschieben und in der Breite ändern.',
         1 => 'Ein echtes QSO der Station dient als Vorschau. Speichern gilt für dieses Design. Bei einer gemeinsamen Standardkarte speichert ein Administrator das Layout für alle Benutzer ohne eigenes Layout. Andere Benutzer speichern je Station eine eigene Kopie. Die Kartendatei bleibt unverändert. „Bisherige Beschriftung wiederherstellen“ löscht das Layout. Bei einer eigenen Kopie gilt dann wieder das Layout des Administrators, ohne jedes Layout die bisherige Beschriftung.',
         2 => 'Moon.png, Space.png und Vintage-Shack.png haben ein Vorgabelayout in assets/karten/kartenlayouts.json. Es gilt, solange kein eigenes Layout gespeichert ist. Ein eigenes Layout bleibt unverändert. Weitere Admin-Layouts der Standardkarten liegen in der Datenbank. php bin/kartenlayouts.php export <verzeichnis> schreibt die gemeinsamen Layouts und ihre Logos, zugeordnet über den Dateinamen in assets/karten. php bin/kartenlayouts.php import <verzeichnis> liest sie auf einer Installation ein, die schon einmal gestartet wurde. Eigene Layouts der Benutzer, Konten und Token bleiben unberührt.',
       ),
