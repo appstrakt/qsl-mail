@@ -2033,6 +2033,7 @@ final class Application
         return Response::html($this->render('notice_texts', [
             'texts' => $draft ?? $this->noticeTextFormValues(),
             'languages' => I18n::languages(),
+            'variables' => self::translatedVariables(),
             'notice' => isset($query['gespeichert']) ? I18n::t('notices.saved') : null,
             'error' => $error ?? (isset($query['fehler']) ? I18n::t('notices.error') : null),
             'station_id' => (int) ($query['station_id'] ?? 0),
@@ -3741,23 +3742,146 @@ final class Application
         }
         $lines = [];
         if ($received !== []) {
-            $lines[] = $this->noticeMailText('mail_received', implode(', ', $received));
+            $lines[] = ['text' => $this->noticeMailText('mail_received', implode(', ', $received)), 'calls' => $received];
         }
         if ($requested !== []) {
-            $lines[] = $this->noticeMailText('mail_requested', implode(', ', $requested));
+            $lines[] = ['text' => $this->noticeMailText('mail_requested', implode(', ', $requested)), 'calls' => $requested];
         }
         if ($lines === []) {
             return false;
         }
         $from = $this->config->smtpFrom !== '' ? $this->config->smtpFrom : 'qsl@localhost';
         $url = $this->config->resolvedPublicBaseUrl() . '/erhaltene-karten';
-        $text = implode("\n\n", $lines) . "\n\n" . $this->noticeMailText('mail_footer', $url);
+        $allCalls = array_values(array_unique(array_merge($received, $requested)));
+        $previousId = $this->store->accountId();
+        $previousHadAccount = $this->account !== null;
         try {
-            $this->mailer->send(SmtpMailer::plain($from, $email, $this->noticeMailText('mail_subject'), $text));
+            $this->activateAccount($accountId, $this->auth === null && $accountId === Store::LEGACY_ACCOUNT_ID);
+            $subject = MailTemplates::replaceNoticeSubject(
+                $this->noticeMailText('mail_subject'),
+                $this->noticeVariables($allCalls),
+            );
+            $filled = [];
+            $usesLogo = false;
+            foreach ($lines as $line) {
+                $filled[] = $this->noticeFilledText($line['text'], $line['calls']);
+                $usesLogo = $usesLogo || MailTemplates::containsLogo($line['text']);
+            }
+            $footerRaw = $this->noticeMailText('mail_footer', $url);
+            $usesLogo = $usesLogo || MailTemplates::containsLogo($footerRaw);
+            $filled[] = $this->noticeFilledText($footerRaw, $allCalls);
+            $text = implode("\n\n", $filled);
+            $message = SmtpMailer::plain($from, $email, $subject, $text);
+            if ($usesLogo) {
+                $rendered = MailTemplates::renderNotice($text, []);
+                $message['text'] = (string) ($rendered['text'] ?? $text);
+                $message['html'] = (string) ($rendered['html'] ?? '');
+                $message['uses_logo'] = true;
+                $message['inline_logo_cid'] = MailTemplates::INLINE_LOGO_CID;
+                $message['inline_logo'] = MailTemplates::logoBytes();
+            }
+            $this->mailer->send($message);
             return true;
         } catch (\Throwable) {
             return false;
+        } finally {
+            $this->restoreNoticeAccount($previousId, $previousHadAccount);
         }
+    }
+
+    /** @param list<string> $callsigns */
+    private function noticeFilledText(string $text, array $callsigns): string
+    {
+        $variables = $this->noticeVariables($callsigns);
+        $keepLogo = $variables;
+        $keepLogo['{{logo}}'] = '{{logo}}';
+        $keepLogo['{{qsl_card}}'] = '';
+        $keepLogo['{{qsl_karte}}'] = '';
+        return strtr($text, MailTemplates::withLegacyAliases($keepLogo));
+    }
+
+    /**
+     * @param list<string> $callsigns
+     * @return array<string, string>
+     */
+    private function noticeVariables(array $callsigns): array
+    {
+        $calls = [];
+        foreach ($callsigns as $callsign) {
+            $clean = strtoupper(trim($callsign));
+            if ($clean !== '' && !in_array($clean, $calls, true)) {
+                $calls[] = $clean;
+            }
+        }
+        $fields = ['to_radio' => implode(', ', $calls)];
+        $station = $this->tryLoadStation(0);
+        $qso = count($calls) === 1 ? $this->noticeQso($calls[0]) : null;
+        if ($qso !== null) {
+            $stationId = (int) ($qso['station_id'] ?? 0);
+            if ($stationId > 0) {
+                $station = $this->tryLoadStation($stationId) ?? $station;
+            }
+            $fields = Mapping::cardFields($qso, $station ?? []);
+        } elseif ($station !== null) {
+            $fields['station_callsign'] = $station['callsign'] ?? '';
+            $fields['station_city'] = $station['city'] ?? '';
+            $fields['station_gridsquare'] = $station['gridsquare'] ?? '';
+            $fields['station_country'] = $station['country'] ?? '';
+        }
+        if ($calls !== []) {
+            $fields['to_radio'] = implode(', ', $calls);
+        }
+        return MailTemplates::variablesFromFields($fields, '');
+    }
+
+    /** @return array<string, mixed>|null */
+    private function noticeQso(string $callsign): ?array
+    {
+        if ($this->wavelog === null || $callsign === '') {
+            return null;
+        }
+        $until = gmdate('Y-m-d');
+        $since = '2000-01-01';
+        try {
+            $stations = $this->wavelog->listStations();
+        } catch (\Throwable) {
+            return null;
+        }
+        foreach ($stations as $station) {
+            $stationId = (int) ($station['id'] ?? 0);
+            if ($stationId < 1) {
+                continue;
+            }
+            try {
+                $found = $this->wavelog->findQsos($stationId, $callsign, $since, $until);
+            } catch (\Throwable) {
+                continue;
+            }
+            for ($i = count($found) - 1; $i >= 0; $i--) {
+                $qso = $found[$i];
+                if (strtoupper(trim((string) ($qso['call'] ?? ''))) === $callsign) {
+                    if (empty($qso['station_id'])) {
+                        $qso['station_id'] = $stationId;
+                    }
+                    return $qso;
+                }
+            }
+        }
+        return null;
+    }
+
+    private function restoreNoticeAccount(int $previousId, bool $previousHadAccount): void
+    {
+        if ($previousHadAccount) {
+            $this->activateAccount($previousId, $this->auth === null && $previousId === Store::LEGACY_ACCOUNT_ID);
+            return;
+        }
+        if ($previousId === Store::GLOBAL_ACCOUNT_ID) {
+            $this->deactivateAccount();
+            return;
+        }
+        $this->deactivateAccount();
+        $this->store->useAccount($previousId);
     }
 
     /**

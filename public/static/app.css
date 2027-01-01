@@ -1178,6 +1178,8 @@ h2 .callsign,
   padding: 0.75rem 0.85rem;
 }
 
+.notice-texts .var-panel { margin: 0.2rem 0 1rem; }
+
 .var-panel-head {
   display: flex;
   flex-wrap: wrap;

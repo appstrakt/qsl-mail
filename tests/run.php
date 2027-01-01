@@ -8479,8 +8479,66 @@ check(
     && ($resetNotice->headers['Location'] ?? '') === '/hinweistexte?gespeichert=1'
     && ($defaultMail['subject'] ?? '') === 'Neue QSL-Karte · QSL-Mail'
     && str_contains((string) ($defaultMail['text'] ?? ''), 'Neue QSL-Karte erhalten: DL7XXX')
+    && ($defaultMail['html'] ?? '') === ''
     && $mailNotice->store->getGlobalSetting('notice_text_de_mail_subject') === null,
     'Administrator speichert Hinweistexte für Deutsch und Englisch, der Versand nimmt sie, Betreiber dürfen nicht ändern'
+);
+$noticeVarPage = $mailNotice->handle('GET', '/hinweistexte', [], [], [], null, $hinweisCookies);
+$noticeVarTokens = [];
+foreach (\QslMail\MailTemplates::variableDefinitions() as $noticeVar) {
+    $noticeVarTokens[] = (string) $noticeVar['token'];
+}
+$noticeVarMissing = [];
+foreach ($noticeVarTokens as $noticeVarToken) {
+    if (!str_contains($noticeVarPage->body, 'data-token="' . $noticeVarToken . '"')) {
+        $noticeVarMissing[] = $noticeVarToken;
+    }
+}
+$saveVarNotice = $mailNotice->handle('POST', '/hinweistexte', [], [
+    'csrf_token' => csrfFrom($noticeVarPage->body),
+    'de_mail_subject' => 'Hinweis {{callsign}}',
+    'de_mail_received' => 'Karte erhalten: %s auf {{freq}} {{logo}}',
+    'de_mail_requested' => 'Neue QSL-Karte angefragt: %s',
+    'de_mail_footer' => 'Die Karten liegen unter %s. Die Hinweiswahl lässt sich unter Konto ändern.',
+    'en_mail_subject' => 'New QSL card · QSL-Mail',
+    'en_mail_received' => 'New QSL card received: %s',
+    'en_mail_requested' => 'New QSL card requested: %s',
+    'en_mail_footer' => 'The cards are at %s. You can change the notice choice under Account.',
+], [], null, $hinweisCookies);
+$mailNotice->notifyAccount($mailNotice->store->accountId(), Store::NOTICE_RECEIVED, 'DL1ABC');
+$varNoticeMail = $mailNoticeEnv->sent[count($mailNoticeEnv->sent) - 1] ?? [];
+$varNoticeMime = (new SmtpMailer(new Config(smtpHost: 'smtp.test', smtpFrom: 'qsl@example.org')))->mime($varNoticeMail);
+$resetVarNotice = $mailNotice->handle('POST', '/hinweistexte', [], [
+    'csrf_token' => csrfFrom($mailNotice->handle('GET', '/hinweistexte', [], [], [], null, $hinweisCookies)->body),
+    'de_mail_subject' => 'Neue QSL-Karte · QSL-Mail',
+    'de_mail_received' => 'Neue QSL-Karte erhalten: %s',
+    'de_mail_requested' => 'Neue QSL-Karte angefragt: %s',
+    'de_mail_footer' => 'Die Karten liegen unter %s. Die Hinweiswahl lässt sich unter Konto ändern.',
+    'en_mail_subject' => '',
+    'en_mail_received' => '',
+    'en_mail_requested' => '',
+    'en_mail_footer' => '',
+], [], null, $hinweisCookies);
+check(
+    $noticeVarMissing === []
+    && in_array('{{freq}}', $noticeVarTokens, true)
+    && in_array('{{logo}}', $noticeVarTokens, true)
+    && str_contains($noticeVarPage->body, 'data-token="{{freq}}"')
+    && str_contains($noticeVarPage->body, 'data-token="{{logo}}"')
+    && ($saveVarNotice->headers['Location'] ?? '') === '/hinweistexte?gespeichert=1'
+    && ($varNoticeMail['subject'] ?? '') === 'Hinweis DL1ABC'
+    && str_contains((string) ($varNoticeMail['text'] ?? ''), 'Karte erhalten: DL1ABC auf 14.2')
+    && !str_contains((string) ($varNoticeMail['text'] ?? ''), '{{freq}}')
+    && !str_contains((string) ($varNoticeMail['text'] ?? ''), '{{logo}}')
+    && str_contains((string) ($varNoticeMail['html'] ?? ''), 'width="90"')
+    && str_contains((string) ($varNoticeMail['html'] ?? ''), 'cid:qsl-logo@qsl-mail')
+    && str_contains((string) ($varNoticeMail['html'] ?? ''), '14.2')
+    && !empty($varNoticeMail['uses_logo'])
+    && str_contains($varNoticeMime, 'Content-ID: <qsl-logo@qsl-mail>')
+    && str_contains($varNoticeMime, 'image/png')
+    && str_contains($varNoticeMime, 'width="90"')
+    && ($resetVarNotice->headers['Location'] ?? '') === '/hinweistexte?gespeichert=1',
+    'Hinweistexte bieten dieselben Variablen wie die Vorlagen, der Versand setzt Frequenz und Logo mit 90 Pixeln ein'
 );
 
 $wlForgot = $wlApp->handle('GET', '/anmelden');

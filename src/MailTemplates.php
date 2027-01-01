@@ -489,11 +489,66 @@ final class MailTemplates
             . '" style="display:block;max-width:100%;width:520px;height:auto;border:1px solid #d7d1c4;border-radius:6px;"></div>';
     }
 
-    private static function logoHtml(string $imgSrc): string
+    /**
+     * Notice mails use the logo at the size named for those mails: 90 pixels.
+     * Card mails keep the same logo markup.
+     */
+    public const NOTICE_LOGO_PX = 90;
+
+    /**
+     * Replaces notice placeholders. {{logo}} stays in the HTML source and is left out of the plain text.
+     *
+     * @param array<string, string> $variables
+     * @return array{text:string,html:?string,uses_logo:bool}
+     */
+    public static function renderNotice(string $text, array $variables): array
+    {
+        $variables = self::withLegacyAliases($variables);
+        $usesLogo = self::containsLogo($text);
+        $plainVars = $variables;
+        $plainVars['{{qsl_card}}'] = '';
+        $plainVars['{{qsl_karte}}'] = '';
+        $plainVars['{{logo}}'] = '';
+        $plain = strtr($text, $plainVars);
+        if (!$usesLogo) {
+            return ['text' => $plain, 'html' => null, 'uses_logo' => false];
+        }
+        $htmlVars = $variables;
+        $htmlVars['{{qsl_card}}'] = '';
+        $htmlVars['{{qsl_karte}}'] = '';
+        $escaped = htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $replacements = [];
+        foreach ($htmlVars as $token => $value) {
+            if ($token === '{{logo}}') {
+                continue;
+            }
+            $replacements[htmlspecialchars($token, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')] = htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        }
+        $replacements['{{logo}}'] = self::logoHtml('cid:' . self::INLINE_LOGO_CID, self::NOTICE_LOGO_PX);
+        $fragment = nl2br(strtr($escaped, $replacements), false);
+        $html = '<!DOCTYPE html><html lang="de"><body style="font-family:Segoe UI,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1c1a16;">'
+            . $fragment
+            . '</body></html>';
+        return ['text' => $plain, 'html' => $html, 'uses_logo' => true];
+    }
+
+    /** @param array<string, string> $variables */
+    public static function replaceNoticeSubject(string $subject, array $variables): string
+    {
+        $variables = self::withLegacyAliases($variables);
+        $variables['{{qsl_card}}'] = '';
+        $variables['{{qsl_karte}}'] = '';
+        $variables['{{logo}}'] = '';
+        $subject = strtr($subject, $variables);
+        return trim((string) preg_replace('/[\r\n]+/', ' ', $subject));
+    }
+
+    private static function logoHtml(string $imgSrc, int $size = 90): string
     {
         $safeSrc = htmlspecialchars($imgSrc, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $size = max(1, $size);
         return '<div style="margin:0 0 12px;"><img src="' . $safeSrc
-            . '" alt="QSL-Mail" width="90" height="90" style="display:block;width:90px;height:90px;"></div>';
+            . '" alt="QSL-Mail" width="' . $size . '" height="' . $size . '" style="display:block;width:' . $size . 'px;height:' . $size . 'px;"></div>';
     }
 
     private static function restoreConfirmLink(string $html, string $confirmUrl, string $linkSentinel): string

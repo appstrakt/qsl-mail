@@ -154,8 +154,38 @@ final class SmtpMailer implements Mailer
                 'Date: ' . date(DATE_RFC2822),
             ];
             if (!empty($message['html'])) {
-                $boundary = 'qslplain-' . bin2hex(random_bytes(8));
                 $htmlText = str_replace(["\r\n", "\r"], "\n", (string) $message['html']);
+                $logoBytes = (string) ($message['inline_logo'] ?? '');
+                if ($logoBytes === '' && (!empty($message['uses_logo']) || str_contains($htmlText, 'cid:' . MailTemplates::INLINE_LOGO_CID))) {
+                    $logoBytes = MailTemplates::logoBytes();
+                }
+                if ($logoBytes !== '') {
+                    $relBoundary = 'qslrel-' . bin2hex(random_bytes(8));
+                    $altBoundary = 'qslplain-' . bin2hex(random_bytes(8));
+                    $logoCid = self::sanitizeHeader((string) ($message['inline_logo_cid'] ?? MailTemplates::INLINE_LOGO_CID));
+                    $headers[] = 'Content-Type: multipart/related; boundary="' . $relBoundary . '"';
+                    $body = implode("\r\n", $headers) . "\r\n\r\n";
+                    $body .= '--' . $relBoundary . "\r\n";
+                    $body .= 'Content-Type: multipart/alternative; boundary="' . $altBoundary . "\"\r\n\r\n";
+                    $body .= '--' . $altBoundary . "\r\n";
+                    $body .= "Content-Type: text/plain; charset=UTF-8\r\n";
+                    $body .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
+                    $body .= str_replace("\n", "\r\n", $plainText) . "\r\n";
+                    $body .= '--' . $altBoundary . "\r\n";
+                    $body .= "Content-Type: text/html; charset=UTF-8\r\n";
+                    $body .= "Content-Transfer-Encoding: 8bit\r\n\r\n";
+                    $body .= str_replace("\n", "\r\n", $htmlText) . "\r\n";
+                    $body .= '--' . $altBoundary . "--\r\n";
+                    $body .= '--' . $relBoundary . "\r\n";
+                    $body .= "Content-Type: image/png; name=\"qsl-mail-logo.png\"\r\n";
+                    $body .= "Content-Transfer-Encoding: base64\r\n";
+                    $body .= 'Content-ID: <' . $logoCid . ">\r\n";
+                    $body .= "Content-Disposition: inline; filename=\"qsl-mail-logo.png\"\r\n\r\n";
+                    $body .= chunk_split(base64_encode($logoBytes)) . "\r\n";
+                    $body .= '--' . $relBoundary . "--\r\n";
+                    return $body;
+                }
+                $boundary = 'qslplain-' . bin2hex(random_bytes(8));
                 $headers[] = 'Content-Type: multipart/alternative; boundary="' . $boundary . '"';
                 $body = implode("\r\n", $headers) . "\r\n\r\n";
                 $body .= '--' . $boundary . "\r\n";
