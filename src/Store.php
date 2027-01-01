@@ -633,6 +633,12 @@ final class Store
         $this->writeSetting(self::GLOBAL_ACCOUNT_ID, $key, $value);
     }
 
+    public function deleteGlobalSetting(string $key): void
+    {
+        $this->pdo->prepare('DELETE FROM settings WHERE account_id = ? AND key = ?')
+            ->execute([self::GLOBAL_ACCOUNT_ID, $key]);
+    }
+
     private function readSetting(int $accountId, string $key, ?string $default): ?string
     {
         $stmt = $this->pdo->prepare('SELECT value FROM settings WHERE account_id = ? AND key = ?');

@@ -307,6 +307,12 @@ final class Application
             if ($method === 'POST' && $path === '/posteingang') {
                 return $this->switchInbox($post);
             }
+            if ($method === 'GET' && $path === '/hinweistexte') {
+                return $this->noticeTextsPage($query);
+            }
+            if ($method === 'POST' && $path === '/hinweistexte') {
+                return $this->saveNoticeTexts($post);
+            }
             if ($method === 'GET' && $path === '/protokoll') {
                 return $this->protocolPage($query);
             }
@@ -2008,6 +2014,132 @@ final class Application
         return $this->config->inboxConfigured() && $this->inboxSwitchedOn();
     }
 
+    /** @var list<string> */
+    private const NOTICE_TEXT_KEYS = ['mail_subject', 'mail_received', 'mail_requested', 'mail_footer'];
+
+    /** @var array<string, int> */
+    private const NOTICE_TEXT_LIMITS = [
+        'mail_subject' => 180,
+        'mail_received' => 300,
+        'mail_requested' => 300,
+        'mail_footer' => 500,
+    ];
+
+    private function noticeTextsPage(array $query, ?array $draft = null, ?string $error = null, int $status = 200): Response
+    {
+        if (!$this->isAdmin()) {
+            return $this->accessDenied(I18n::t('msg.admin_only'), 403);
+        }
+        return Response::html($this->render('notice_texts', [
+            'texts' => $draft ?? $this->noticeTextFormValues(),
+            'languages' => I18n::languages(),
+            'notice' => isset($query['gespeichert']) ? I18n::t('notices.saved') : null,
+            'error' => $error ?? (isset($query['fehler']) ? I18n::t('notices.error') : null),
+            'station_id' => (int) ($query['station_id'] ?? 0),
+        ]), $status);
+    }
+
+    private function saveNoticeTexts(array $post): Response
+    {
+        if (!$this->isAdmin()) {
+            return $this->accessDenied(I18n::t('msg.admin_only'), 403);
+        }
+        $draft = [];
+        foreach (array_keys(I18n::languages()) as $language) {
+            foreach (self::NOTICE_TEXT_KEYS as $key) {
+                $draft[$language][$key] = trim((string) ($post[$language . '_' . $key] ?? ''));
+            }
+        }
+        $problem = $this->noticeTextProblem($draft);
+        if ($problem !== null) {
+            return $this->noticeTextsPage(['station_id' => (string) (int) ($post['station_id'] ?? 0)], $draft, $problem, 400);
+        }
+        foreach ($draft as $language => $texts) {
+            foreach ($texts as $key => $value) {
+                $setting = $this->noticeSettingKey($language, $key);
+                $default = I18n::text($language, 'notice.' . $key);
+                if ($value === '' || $value === $default) {
+                    $this->store->deleteGlobalSetting($setting);
+                } else {
+                    $this->store->setGlobalSetting($setting, $value);
+                }
+            }
+        }
+        $stationId = (int) ($post['station_id'] ?? 0);
+        return Response::redirect($this->localUrl('/hinweistexte?gespeichert=1' . ($stationId > 0 ? '&station_id=' . $stationId : '')));
+    }
+
+    /** @return array<string, array<string, string>> */
+    private function noticeTextFormValues(): array
+    {
+        $values = [];
+        foreach (array_keys(I18n::languages()) as $language) {
+            foreach (self::NOTICE_TEXT_KEYS as $key) {
+                $values[$language][$key] = $this->noticeTextTemplate($language, $key);
+            }
+        }
+        return $values;
+    }
+
+    /** @param array<string, array<string, string>> $draft */
+    private function noticeTextProblem(array $draft): ?string
+    {
+        foreach ($draft as $language => $texts) {
+            foreach (self::NOTICE_TEXT_KEYS as $key) {
+                $value = $texts[$key] ?? '';
+                if ($value === '') {
+                    continue;
+                }
+                $limit = self::NOTICE_TEXT_LIMITS[$key];
+                $length = function_exists('mb_strlen') ? mb_strlen($value) : strlen($value);
+                if ($length > $limit) {
+                    return I18n::t('notices.error_long', $limit);
+                }
+                $needed = $this->noticePlaceholderCount(I18n::text($language, 'notice.' . $key));
+                if ($needed === null || $this->noticePlaceholderCount($value) !== $needed) {
+                    return I18n::t('notices.error_placeholder');
+                }
+            }
+        }
+        return null;
+    }
+
+    private function noticePlaceholderCount(string $text): ?int
+    {
+        $stripped = str_replace('%%', '', $text);
+        if (preg_match('/%(?!s)/', $stripped) === 1) {
+            return null;
+        }
+        return substr_count($stripped, '%s');
+    }
+
+    private function noticeMailText(string $key, mixed ...$args): string
+    {
+        $template = $this->noticeTextTemplate(I18n::language(), $key);
+        if ($args === []) {
+            return $template;
+        }
+        try {
+            return sprintf($template, ...$args);
+        } catch (\ValueError) {
+            return sprintf(I18n::text(I18n::language(), 'notice.' . $key), ...$args);
+        }
+    }
+
+    private function noticeTextTemplate(string $language, string $key): string
+    {
+        $custom = $this->store->getGlobalSetting($this->noticeSettingKey($language, $key));
+        if (is_string($custom) && trim($custom) !== '') {
+            return $custom;
+        }
+        return I18n::text($language, 'notice.' . $key);
+    }
+
+    private function noticeSettingKey(string $language, string $key): string
+    {
+        return 'notice_text_' . $language . '_' . $key;
+    }
+
     private function inboxAdminPage(array $query): Response
     {
         if (!$this->isAdmin()) {
@@ -3609,19 +3741,19 @@ final class Application
         }
         $lines = [];
         if ($received !== []) {
-            $lines[] = I18n::t('notice.mail_received', implode(', ', $received));
+            $lines[] = $this->noticeMailText('mail_received', implode(', ', $received));
         }
         if ($requested !== []) {
-            $lines[] = I18n::t('notice.mail_requested', implode(', ', $requested));
+            $lines[] = $this->noticeMailText('mail_requested', implode(', ', $requested));
         }
         if ($lines === []) {
             return false;
         }
         $from = $this->config->smtpFrom !== '' ? $this->config->smtpFrom : 'qsl@localhost';
         $url = $this->config->resolvedPublicBaseUrl() . '/erhaltene-karten';
-        $text = implode("\n\n", $lines) . "\n\n" . I18n::t('notice.mail_footer', $url);
+        $text = implode("\n\n", $lines) . "\n\n" . $this->noticeMailText('mail_footer', $url);
         try {
-            $this->mailer->send(SmtpMailer::plain($from, $email, I18n::t('notice.mail_subject'), $text));
+            $this->mailer->send(SmtpMailer::plain($from, $email, $this->noticeMailText('mail_subject'), $text));
             return true;
         } catch (\Throwable) {
             return false;
@@ -3932,6 +4064,7 @@ final class Application
         $context['faviconVersion'] = self::faviconVersion();
         $context['authUser'] = $this->session?->user;
         $context['backupNav'] = $this->isAdmin();
+        $context['noticeNav'] = $this->isAdmin();
         $context['inboxNav'] = $this->isAdmin() && ($name === 'inbox_admin' || $this->auth !== null || $this->config->inboxHost !== '');
         $context['csrfField'] = $this->session !== null
             ? '<input type="hidden" name="csrf_token" value="' . htmlspecialchars($this->session->csrfToken, ENT_QUOTES, 'UTF-8') . '">'

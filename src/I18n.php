@@ -86,13 +86,22 @@ final class I18n
 
     public static function t(string $key, mixed ...$args): string
     {
-        $text = self::lookup(self::$language, $key);
-        if ($text === null && self::$language !== self::FALLBACK) {
+        return self::format(self::text(self::$language, $key), $args);
+    }
+
+    /** Catalog text for one language, without inserting placeholders. */
+    public static function text(string $language, string $key): string
+    {
+        $text = self::lookup($language, $key);
+        if ($text === null && $language !== self::FALLBACK) {
             $text = self::lookup(self::FALLBACK, $key);
         }
-        if ($text === null) {
-            $text = $key;
-        }
+        return $text ?? $key;
+    }
+
+    /** @param list<mixed> $args */
+    private static function format(string $text, array $args): string
+    {
         if ($args === []) {
             return $text;
         }

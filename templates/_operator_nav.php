@@ -53,6 +53,13 @@ if (!empty($inboxNav)) {
         'icon' => '<path d="M7.25 1h1.5v6.2l2.2-2.2 1.05 1.05L8 10.06 4 6.05 5.05 5l2.2 2.2zM1 9h4l1 2.5h4L11 9h4v6H1zm1.5 1.5v3h11v-3h-1.55L11 12.5H5l-.95-2z"/>',
     ];
 }
+if (!empty($noticeNav)) {
+    $navItems['notices'] = [
+        'label' => $tr('nav.notices'),
+        'path' => '/hinweistexte',
+        'icon' => '<path d="M1.5 2.5h13c.55 0 1 .45 1 1v.4L8 9 .5 3.9v-.4c0-.55.45-1 1-1M.5 5.4 8 10.5l7.5-5.1v6.6c0 .8-.7 1.5-1.5 1.5H2c-.8 0-1.5-.7-1.5-1.5z"/>',
+    ];
+}
 if (!empty($backupNav)) {
     $navItems['backup'] = [
         'label' => $tr('nav.backup'),
