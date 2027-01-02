@@ -269,8 +269,8 @@
                         "type": "field",
                         "field": "comment",
                         "text": "",
-                        "x": 0.2515,
-                        "y": 0.8825,
+                        "x": 0.2521,
+                        "y": 0.8869,
                         "w": 0.32,
                         "font": "mono",
                         "size": 8,
@@ -426,6 +426,18 @@
                         "align": "left"
                     }
                 ]
+            }
+        },
+        {
+            "file": "Cornwall-Marconi-Station.png",
+            "layout": {
+                "elements": []
+            }
+        },
+        {
+            "file": "Satellite-over-Europe.png",
+            "layout": {
+                "elements": []
             }
         }
     ]
