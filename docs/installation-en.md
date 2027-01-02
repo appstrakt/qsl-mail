@@ -144,4 +144,4 @@ Send the daily QSL notices once a day:
 
 The same commands can be started by hand. A second run does not start while the first still holds its lock.
 
-`bin/benutzer.php` is not a scheduled job. The handbook documents it for local users: `php bin/benutzer.php admin-anlegen <name>` creates an administrator, `php bin/benutzer.php passwort-setzen <name>` sets a new password, and `php bin/benutzer.php liste` lists users. The guided installer already creates the start administrator and requires the password change.
+`bin/benutzer.php` is not a scheduled job. The [README](../README.md#own-users-mode--local) documents it for local users: `php bin/benutzer.php admin-anlegen <name>` creates an administrator, `php bin/benutzer.php passwort-setzen <name>` sets a new password, and `php bin/benutzer.php liste` lists users. The guided installer already creates the start administrator and requires the password change.

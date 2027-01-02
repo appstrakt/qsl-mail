@@ -1,5 +1,5 @@
 # Kopie nach config.toml. Die Datei config.toml wird nicht committed.
-# Werte können auch über Umgebungsvariablen gesetzt werden (siehe README).
+# Werte können auch über Umgebungsvariablen gesetzt werden (siehe README.de.md).
 
 wavelog_url = "https://log.example.org"
 # Token des bisherigen Betriebs: Modus "off" nutzt nur ihn. Mit Anmeldung gehört er dem Konto, das die

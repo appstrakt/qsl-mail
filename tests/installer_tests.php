@@ -185,7 +185,20 @@ $locked = $installer->handle('GET', '/install', ['lang' => 'en'], []);
 check($locked->status === 404 && str_contains($locked->body, 'already installed') && !str_contains($locked->body, 'Write configuration'), 'Nach der Installation ist der Installer ohne Dateisystemzugriff gesperrt');
 
 $readme = (string) file_get_contents(QSLMAIL_ROOT . '/README.md');
-check(is_dir(QSLMAIL_ROOT . '/tests') && is_dir(QSLMAIL_ROOT . '/docs') && str_contains($readme, 'Installer') && str_contains($readme, '0.8'), 'Beta-Paket 0.8 enthält Tests und docs, die README nennt den Installer');
+$readmeDe = (string) @file_get_contents(QSLMAIL_ROOT . '/README.de.md');
+check(is_dir(QSLMAIL_ROOT . '/tests') && is_dir(QSLMAIL_ROOT . '/docs') && stripos($readme, 'installer') !== false && str_contains($readme, '0.8')
+    && str_contains($readmeDe, 'Installer') && str_contains($readmeDe, '0.8'), 'Beta-Paket 0.8 enthält Tests und docs, die README nennt den Installer');
+$readmeTop = static fn(string $text): string => implode("\n", array_slice(explode("\n", $text), 0, 4));
+check(str_contains($readme, '## Setup') && str_contains($readmeDe, '## Einrichtung')
+    && str_contains($readmeTop($readme), '](README.de.md)') && str_contains($readmeTop($readmeDe), '](README.md)'), 'README ist englisch, README.de.md deutsch, beide oben verlinkt');
+$readmeCmds = static function (string $text): array {
+    preg_match_all('#php bin/[a-z]+\.php(?: (?:export|import|admin-anlegen|passwort-setzen|liste))?#', $text, $m);
+    $cmds = array_values(array_unique($m[0]));
+    sort($cmds);
+    return $cmds;
+};
+check($readmeCmds($readme) === $readmeCmds($readmeDe) && count($readmeCmds($readme)) >= 10
+    && preg_match_all('/^#{2,3} /m', $readme) === preg_match_all('/^#{2,3} /m', $readmeDe), 'Beide README-Fassungen nennen dieselben Befehle und Abschnitte');
 
 $wlMin = $installRoot . '/Wavelog-min';
 mkdir($wlMin . '/application/config', 0775, true);

@@ -1,84 +1,117 @@
 # QSL-Mail
 
-Begleit-App in PHP, die offene Papierkarten aus Wavelog als gestaltete QSL per E-Mail verschickt. Der Empfänger kann den Empfang bestätigen und die eigene Karte hochladen. Optional geht das auch als Antwort auf die E-Mail. Über die öffentliche Seite `/request` können andere Funkamateure selbst eine Karte anfordern.
+**English** | [Deutsch](README.de.md)
 
-Wavelog wird nur über **API v2** angesprochen. Stationen, Logbücher und die Wavelog-Konfiguration werden nicht geschrieben. Nach erfolgreichem Versand setzt die App bei PSE QSL nur `qsl_sent=R`, sonst `qsl_sent=Y`, `qsl_sent_via=E` und `qslsdate` auf das heutige Datum. Bei TNX QSL gilt das QSO danach als endgültig bestätigt: lokal und in Wavelog mit `qsl_rcvd=Y`, `qsl_rcvd_via=E` und `qslrdate`. Nach der Bestätigung eines PSE-Versands setzt sie dieselben Empfangsfelder. Hochgeladene Gegenkarten bleiben in dieser App, weil Wavelog dafür keine API hat.
+A companion app in PHP that designs QSL cards for QSOs from Wavelog and sends them by email. The recipient can confirm receipt and upload their own card. Optionally this also works as a reply to the email. Other radio amateurs can request a card themselves on the public page `/request`.
 
-Es wird **Wavelog 3.2.6 oder neuer** benötigt. Die PHP-Mindestversion ist die von Wavelog, derzeit PHP 8.2 laut dessen Installer. Verlangt die lokale Wavelog-Installation eine höhere Version, gilt diese. Dazu kommen die Erweiterungen `curl`, `gd`, `pdo_sqlite`, `mbstring` und `fileinfo`, für gespeicherte Wavelog-Token pro Konto außerdem `sodium` oder `openssl` (in PHP-Standardpaketen enthalten). Der ZIP-Export unter **Konto** braucht `zip`, der E-Mail-Empfang `openssl`. Zum Lesen der Wavelog-Mail-Einstellungen braucht der Installer `mysqli`.
+Wavelog is accessed only through **API v2**. Stations, logbooks and the Wavelog configuration are never written. After a successful send, the app sets only `qsl_sent=R` for PSE QSL, otherwise `qsl_sent=Y`, `qsl_sent_via=E` and `qslsdate` to today's date. With TNX QSL the QSO then counts as finally confirmed, locally and in Wavelog with `qsl_rcvd=Y`, `qsl_rcvd_via=E` and `qslrdate`. Confirming a PSE send sets the same received fields. The status can be changed by hand in the [callsign window](#callsign-window). Uploaded return cards stay in this app because Wavelog has no API for them.
 
-Das Beta-Paket 0.8 enthält `tests/` und `docs/`.
+**Wavelog 3.2.6 or newer** is required. The minimum PHP version is that of Wavelog, currently PHP 8.2 according to its installer. If the local Wavelog installation requires a higher version, that one applies. The installer requires the extensions `curl`, `gd`, `pdo_sqlite`, `mbstring`, `fileinfo`, `openssl` and `zip`. Stored Wavelog tokens are encrypted with `sodium` or, as a fallback, `openssl`. `mysqli` is optional and needed for the installer to read mail settings and users from a local Wavelog database.
 
-## Einrichtung
+The 0.8 beta package includes `tests/` and `docs/`.
 
-Die englische Installationsanleitung steht in [`docs/installation-en.md`](docs/installation-en.md).
+## Setup
 
-Neue Installationen öffnen den Installer im Browser. Er prüft die Voraussetzungen, übernimmt auf demselben Server Werte aus Wavelog nur lesend, schreibt `config.toml` und sperrt sich danach. Ein eigener Schritt fragt, ob die Benutzer aus Wavelog übernommen oder lokale Benutzer angelegt werden. Bei der Übernahme wird die Benutzertabelle nur gelesen. Die gefundenen Benutzer stehen in einem Fenster mit fester Höhe und Bildlauf. Wavelog-Administratoren (`user_type` 99) erscheinen rot und haben darunter eine Tickbox, ob sie in QSL-Mail Administrator bleiben. Im Datenbankmodus darf der Web-Token des lokalen Administrators fehlen; die Übernahme bleibt dann möglich. Andere Benutzer tragen ihren Token weiter nach der Anmeldung ein. Der Anmeldemodus `local` oder `wavelog` bleibt eine getrennte Wahl. Ohne `config.toml` zeigt die App den Installer. Eine bestehende `config.toml` bleibt beim Update erhalten. Der Administrator bekommt ein neues Passwort mit mindestens 8 Zeichen; das Startpasswort wird dabei nicht abgefragt und darf nicht `admin` bleiben. Über die Schritte lässt sich eine frühere Seite korrigieren, eingegebene Werte bleiben stehen.
+A step-by-step guide is in [`docs/installation-en.md`](docs/installation-en.md).
 
-Nach der Installation `php bin/adressen.php` etwa alle 15 Minuten einplanen, `php bin/posteingang.php` wenn der Mailempfang an ist, und `php bin/hinweise.php` einmal am Tag. Als denselben Benutzer ausführen, unter dem die Website läuft. Der Installer zeigt dafür eine Copy-Paste-Vorlage mit den Pfaden dieser Installation.
+New installations open the installer in the browser (`/install/`). It starts in English; German can be selected. It checks the requirements, reads values from Wavelog on the same server without changing them, writes `config.toml` and then locks itself. An existing `config.toml` is kept on updates.
+
+- If Wavelog is on the same server, the API token may stay empty in the installer. Otherwise it is required. Other users enter their token after signing in.
+- A separate step asks whether to take over users from Wavelog or create local users. Taking over needs Wavelog on the same server and a readable database. Wavelog administrators (`user_type` 99) appear in red; a checkbox decides whether they become administrators in QSL-Mail.
+- Imported users are created as local accounts with a random password. Wavelog passwords are not copied. In `local` mode an administrator sets a start password for them under **Users**. In `wavelog` mode they sign in with their Wavelog credentials, and the role chosen in the installer does not apply.
+- The sign-in mode `local` or `wavelog` is a separate choice.
+- The initial administrator `admin` may be renamed and gets a new password of at least 8 characters that must not be `admin`. The initial password is not asked for.
+- The steps let you go back and correct an earlier page; entered values are kept.
+
+After installation, schedule `php bin/adressen.php` about every 15 minutes, `php bin/posteingang.php` about every 10 minutes if mail reception is on, and `php bin/hinweise.php` once a day. Run them as the same user the website runs as. The installer shows a copy-and-paste template with the paths of this installation.
+
+### Manual setup
+
+Without the installer, copy the template and fill it in:
 
 ```bash
 cp config.example.toml config.toml
 ```
 
-Die manuelle Kopie bleibt möglich, wenn der Installer nicht verwendet wird.
+`config.toml` stays in the repository root, is not copied to `public/` and must not be committed. Alternatively set the same values as environment variables:
 
-`config.toml` lokal ausfüllen. Die Datei gehört nicht ins Repository. Alternativ dieselben Werte als Umgebungsvariablen setzen:
-
-| Zweck | TOML | Umgebung |
+| Purpose | TOML | Environment |
 | --- | --- | --- |
-| Wavelog-Basis-URL | `wavelog_url` | `WAVELOG_URL` |
-| API-v2-Token | `wavelog_token` | `WAVELOG_TOKEN` |
-| Öffentliche HTTPS-Adresse für Bestätigungslinks | `public_base_url` | `PUBLIC_BASE_URL` |
-| Sprache der Betreiberseiten (`de` oder `en`, Standard `de`) | `language` | `QSLMAIL_LANGUAGE` |
-| QRZ-Benutzer und Passwort | `[qrz]` | `QRZ_USERNAME`, `QRZ_PASSWORD` |
-| HamQTH-Benutzer und Passwort | `[hamqth]` | `HAMQTH_USERNAME`, `HAMQTH_PASSWORD` |
+| Wavelog base URL | `wavelog_url` | `WAVELOG_URL` |
+| API v2 token | `wavelog_token` | `WAVELOG_TOKEN` |
+| Public HTTPS address for confirmation links | `public_base_url` | `PUBLIC_BASE_URL` |
+| Language of the operator pages (`de` or `en`, default `de`) | `language` | `QSLMAIL_LANGUAGE` |
+| QRZ user and password | `[qrz]` | `QRZ_USERNAME`, `QRZ_PASSWORD` |
+| HamQTH user and password | `[hamqth]` | `HAMQTH_USERNAME`, `HAMQTH_PASSWORD` |
 | SMTP | `[smtp]` | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`, `SMTP_STARTTLS`, `SMTP_SSL` |
-| Gegenkarten per E-Mail-Antwort (optional) | `[inbox]` | `INBOX_ENABLED`, `INBOX_REPLY_ADDR`, `INBOX_IMAP_HOST`, `INBOX_IMAP_USERNAME`, `INBOX_IMAP_PASSWORD` usw. |
-| Anmeldung (`off`, `local`, `wavelog`) | `[auth]` `mode` | `QSLMAIL_AUTH_MODE` |
-| Mindestlänge neuer Passwörter (Standard 8) | `[auth]` `min_password_length` | `QSLMAIL_MIN_PASSWORD_LENGTH` |
-| Abmeldung nach Inaktivität in Minuten (Standard 10) | `[auth]` `idle_timeout_minutes` | `QSLMAIL_IDLE_TIMEOUT_MINUTES` |
-| Datenverzeichnis (Standard `data/`) | `data_dir` | `QSLMAIL_DATA` |
-| Schlüssel für gespeicherte Wavelog-Token (optional) | `[auth]` `secret_key` | `QSLMAIL_SECRET_KEY` |
+| Return cards by email reply (optional) | `[inbox]` | `INBOX_ENABLED`, `INBOX_REPLY_ADDR`, `INBOX_IMAP_HOST`, `INBOX_IMAP_USERNAME`, `INBOX_IMAP_PASSWORD` etc. |
+| Sign-in (`off`, `local`, `wavelog`; default `off`) | `[auth]` `mode` | `QSLMAIL_AUTH_MODE` |
+| Minimum length of new passwords (6 to 128, default 8) | `[auth]` `min_password_length` | `QSLMAIL_MIN_PASSWORD_LENGTH` |
+| Sign-out after inactivity in minutes (1 to 1440, default 10) | `[auth]` `idle_timeout_minutes` | `QSLMAIL_IDLE_TIMEOUT_MINUTES` |
+| Data directory (default `data/`) | `data_dir` | `QSLMAIL_DATA` |
+| Key for stored Wavelog tokens (optional) | `[auth]` `secret_key` | `QSLMAIL_SECRET_KEY` |
 
-QRZ- und HamQTH-Zugänge sowie SMTP liegen danach in der Konfiguration **dieser App**. Der Installer darf sie auf demselben Server aus Wavelog nur lesen und als änderbare Vorgabe zeigen. Der laufende Betrieb liest sie nicht erneut aus Wavelog. QRZ, HamQTH und SMTP dürfen leer bleiben.
+QRZ and HamQTH credentials and SMTP then live in the configuration of **this app**. On the same server the installer may read them from Wavelog and show them as editable defaults. During operation they are not read from Wavelog again. QRZ, HamQTH and SMTP may stay empty.
 
-`public_base_url` ist die öffentliche HTTPS-Adresse, unter der die App wirklich erreichbar ist, inklusive Unterordner und ohne abschließenden Schrägstrich. Liegt die App neben Wavelog unter `https://do4xy.de/qsl-mail/public/`, ist das `https://do4xy.de/qsl-mail/public`. Bestätigungslinks in den E-Mails verwenden genau diese Adresse. Auch die unter **QSL-Anfragen** angezeigte Adresse von `/request` baut darauf auf. Ist der Wert keine öffentliche HTTPS-Adresse, verwendet qsl-mail `https://do4xy.de/qsl-mail`.
+`public_base_url` is the public HTTPS address where the app is actually reachable, including any subdirectory and without a trailing slash. If the app sits next to Wavelog at `https://example.org/qsl-mail/public/`, use `https://example.org/qsl-mail/public`. Confirmation links, password reset links, links in notifications and the `/request` address shown under **QSL requests** are built from it. If the value is not a public HTTPS address, qsl-mail uses `https://do4xy.de/qsl-mail`.
 
-## Installation neben Wavelog
+## Installation next to Wavelog
 
-Die App läuft auf Apache2 unter Plesk und kann parallel zu Wavelog liegen. Der Document-Root muss nicht auf `public/` zeigen. Die App erkennt selbst, ob sie über das Repo-Root, über `public/` oder über einen Unterordner wie `/qsl-mail/public` aufgerufen wird.
+The app runs on Apache2 under Plesk and can sit alongside Wavelog. The document root does not have to point to `public/`. The app detects whether it is reached through the repository root, through `public/` or through a subdirectory such as `/qsl-mail/public`.
 
-1. Das Repository in einen Ordner neben oder unterhalb der Wavelog-Installation legen, zum Beispiel `qsl-mail/`.
-2. `config.toml` im Repo-Root anlegen und `data/` für den PHP-Benutzer von Plesk beschreibbar machen.
-3. Die Domain per HTTPS ausliefern.
-4. `public_base_url` auf die öffentliche Adresse setzen, die zur gewählten Startseite gehört.
-5. Apache muss `.htaccess` auswerten (`AllowOverride`). Die Regeln sperren `config.toml`, `bin/`, `src/`, `data/`, `templates/`, `tests/` und `assets/`, auch wenn das Document-Root oberhalb von `public/` liegt. Vorhandene Dateien in `public/` werden direkt ausgeliefert, alle anderen App-Pfade gehen an `index.php`.
+1. Put the repository in a folder next to or below the Wavelog installation, for example `qsl-mail/`.
+2. Make `data/`, and for the installer also the repository root, writable for the Plesk PHP user.
+3. Serve the domain over HTTPS.
+4. Open the installer or create `config.toml` by hand, and set `public_base_url` to the address of the chosen start page.
+5. Apache must evaluate `.htaccess` (`AllowOverride`). The rules block `config.toml`, `bin/`, `src/`, `data/`, `templates/`, `tests/` and `assets/`, even if the document root is above `public/`. Existing files in `public/` are served directly; all other app paths go to `index.php`.
 
-Startseite, jeweils mit und ohne `index.php`:
+Start page, with and without `index.php`:
 
-| Ablage | Startseite |
+| Location | Start page |
 | --- | --- |
-| Document-Root ist `public/` | `https://…/` oder `https://…/index.php` |
-| Document-Root ist das Repo | `https://…/` oder `https://…/index.php`, außerdem `https://…/public/` |
-| App liegt unter `/qsl-mail` | `https://…/qsl-mail/` oder `https://…/qsl-mail/index.php`, außerdem `https://…/qsl-mail/public/` und `https://…/qsl-mail/public/index.php` |
+| Document root is `public/` | `https://…/` or `https://…/index.php` |
+| Document root is the repository | `https://…/` or `https://…/index.php`, also `https://…/public/` |
+| App is under `/qsl-mail` | `https://…/qsl-mail/` or `https://…/qsl-mail/index.php`, also `https://…/qsl-mail/public/` and `https://…/qsl-mail/public/index.php` |
 
-Danach Station wählen, offene QSOs prüfen, ein Kartendesign für den Versandlauf wählen und bestätigen, Karten senden. Ein Kartenbild aus Wavelog übernimmt qsl-mail nicht, weil die Wavelog-API v2 keines bereitstellt; eigene Motive unter **Kartendesign** hochladen.
+Then sign in, store your own token under **Account**, choose a station, check the QSOs, choose and confirm a card design for the send run, and send the cards. The interface takes over the theme of the Wavelog installation. qsl-mail does not import a card image from Wavelog because Wavelog API v2 does not provide one; upload your own artwork under **Card design**.
 
-## Sprache und Cookies
+## Language and cookies
 
-Die Betreiberseiten gibt es auf Deutsch und Englisch. Die Sprachauswahl steht im Menü oben rechts unter den Menüpunkten, mit Anmeldung also unter **Konto**. Auf der Anmeldeseite, in der Vorschau, auf der Cookie-Seite und bei verweigertem Zugriff steht sie oben auf der Seite. Es gilt in dieser Reihenfolge `?lang=`, das Cookie `qslmail_lang`, die Browsersprache und zuletzt `language` aus der Konfiguration.
+The operator pages are available in German and English. The language choice is in the menu at the top right below the menu items, so below **Account** when signed in. On the sign-in page, in the preview, on the cookie page and on access denied it is at the top of the page. The order of precedence is `?lang=`, the `qslmail_lang` cookie, the browser language and finally `language` from the configuration.
 
-Das Sprach-Cookie wird nur mit Zustimmung gesetzt. Die Wahl lässt sich über **Cookies** in der Fußzeile ändern. Die öffentlichen Seiten `/bestaetigen` und `/request` haben eine eigene Auswahl mit 11 Sprachen.
+The language cookie is set only with consent. The choice can be changed via **Cookies** in the footer. The public pages `/bestaetigen` and `/request` have their own choice of 11 languages.
 
-## Bestätigungsseite
+## Overview and sending
 
-Über den Link aus der PSE-QSL-E-Mail sieht die Gegenstation die versendete Karte und bestätigt den Empfang. Optional lädt sie ihre eigene Karte als PNG, JPEG oder WebP bis 8 MB hoch. Eine TNX-QSL-E-Mail enthält diesen Link nicht; mit dem Versand ist das QSO abgeschlossen.
+The **Overview** shows the QSOs of the selected station profile.
 
-- Die Dateiauswahl (**Datei auswählen**, **Keine Datei ausgewählt**) ist in alle 11 Sprachen der Seite übersetzt.
-- Das Bild lässt sich auch per Drag-and-drop in das Feld ziehen. Format und Größe werden dabei sofort geprüft.
-- Wer zum ersten Mal ohne Bild bestätigt, wird gefragt, ob stattdessen ein Foto hochgeladen werden soll. **Ohne Karte bestätigen** schließt trotzdem ab.
+- **Filters:** "Hide paper QSLs marked as sent" (off by default), "Hide electronically confirmed QSOs" for LoTW, eQSL, Club Log and QRZ (on by default) and a search for part of a callsign. Filters and rows per page are remembered.
+- **PSE QSL and TNX QSL:** At most one of the two boxes is ticked; both may be empty. Without a choice of your own, TNX QSL applies if the QSO counts as received in Wavelog, otherwise PSE QSL. In the overview one clears the other. If both still arrive or both were stored earlier, TNX QSL applies. Ticks and comment are saved when changed.
+- **Template:** TNX QSL uses the TNX template. PSE QSL and sends without a tick use the PSE template with a confirmation link. The overview shows which templates are used.
+- **Design:** Choose and confirm exactly one design before each run, see [Card designs](#card-designs).
 
-### Ablauf vom QSO bis zur Gegenkarte
+### Callsign window
+
+Clicking the callsign on the overview, **Received cards** and **QSL requests** opens the available QSO data, the owner's details, the status with dates and the email address.
+
+After an extra confirmation the window changes the status locally and in Wavelog:
+
+- **Mark confirmed** confirms the QSO.
+- **Reopen confirmation** withdraws the confirmation (`qsl_rcvd=N`).
+- **Reset upload** unlinks the return card and also reopens the confirmation.
+- **Reset send** discards the send, invalidates its confirmation link and sets `qsl_sent` and `qsl_rcvd` in Wavelog to `N`.
+
+An address entered or corrected here takes precedence over the address in the QSO and can apply to other QSOs with the same callsign. Afterwards the callsign can be locked against QRZ, HamQTH and later sources. The lock appears as a red closed padlock; clicking it unlocks the address.
+
+## Confirmation page
+
+Through the link in the PSE QSL email (`/bestaetigen/<token>`) the other station sees the card that was sent and confirms receipt. Optionally they upload their own card as PNG, JPEG or WebP up to 8 MB. A TNX QSL email has no such link; sending it closes the QSO.
+
+- The file picker (**Choose file**, **No file selected**) is translated into all 11 languages of the page.
+- The image can also be dragged and dropped into the field. Format and size are checked immediately.
+- Anyone confirming without an image for the first time is asked whether to upload a photo instead. **Confirm without a card** finishes anyway.
+
+### Flow from QSO to return card
 
 ```mermaid
 flowchart TD
@@ -91,6 +124,7 @@ flowchart TD
     M --> TNX["TNX: card by email, QSO closed, no upload"]
     S --> W1["Wavelog: qsl_sent = R for PSE, else Y"]
     TNX --> W1T["Wavelog: qsl_sent = Y and qsl_rcvd = Y"]
+    W1T --> E
 
     W1 --> C["/bestaetigen"]
     W1 --> E["Reply by email, if inbox is on"]
@@ -106,7 +140,8 @@ flowchart TD
     F -->|"no, or send failed"| G["Approval under /anfragen"]
     G -->|"approved"| D
     G -->|"rejected"| X["Uploaded card is deleted"]
-    D -->|"no"| S
+    D -->|"no, PSE"| S
+    D -->|"no, TNX"| TNX
     D -->|"yes"| T["Thank-you mail with TNX QSL, qsl_sent = Y, QSO closed"]
     T --> U
 
@@ -115,112 +150,124 @@ flowchart TD
     U --> V["Shown under /erhaltene-karten and in the overview"]
 ```
 
-Nach einer Bestätigung ohne Karte lässt sich eine Gegenkarte später nachreichen. Schlägt die Aktualisierung in Wavelog fehl, bleibt die Karte gespeichert: Bei E-Mail-Antworten versucht es der nächste Lauf erneut, bei `/request` mit Karte gibt es keinen automatischen Neuversuch.
+After a confirmation without a card, a return card can be added later. All return cards are under **Received cards** and can be downloaded there individually or together. If the update in Wavelog fails, the card stays stored: for email replies the next run tries again; for `/request` with a card there is no automatic retry.
 
-## Kartendesigns
+## Card designs
 
-- **Kartendesign** zeigt alle Designs, die das Konto nutzen kann: eigene Designs, die Standardkarten aus `assets/karten/` und die Standardkarte der gewählten Station (Rufzeichen, QTH, Land und Locator aus dem eigenen Wavelog-Stationsprofil; sie entsteht, sobald der eigene Token unter **Konto** hinterlegt ist, und wird neu erzeugt, wenn sich das Profil in Wavelog ändert).
-- **Eigene Designs:** Jedes Konto kann beliebig viele hochladen, umbenennen und entfernen. Sie sieht nur dieses Konto, auch Administratoren nicht.
-- **Standardkarten im Ordner `assets/karten/`:** Mitgelieferte Karten und die Karten, die ein Administrator bereitstellt, liegen in diesem Repo-Ordner. Eine passende Bilddatei dort abzulegen reicht. Nur Administratoren legen solche Karten ab, benennen sie um oder entfernen sie; sie stehen allen Benutzern zur Auswahl. Entfernen geht nur, solange kein laufender Versand die Karte nutzt. Normale Benutzer wählen die Karte und speichern nur ihr eigenes Layout. Für alle fünf mitgelieferten Karten gilt das Vorgabelayout aus `assets/karten/kartenlayouts.json`, solange kein eigenes Layout gespeichert ist. Kann der Server den Ordner nicht beschreiben, bleiben neue Uploads unter `data/designs/blanko/`; die Dateien in `assets/karten/` liest die App trotzdem. Bisherige Blanko-Karten aus `data/designs/blanko/` übernimmt qsl-mail beim Start in `assets/karten/`, wenn der Ordner beschreibbar ist. Die alten Dateien bleiben liegen.
-- **Admin-Layouts übernehmen:** `php bin/kartenlayouts.php export <verzeichnis>` schreibt die gemeinsamen Layouts und Logos der Standardkarten, zugeordnet über den Dateinamen. `php bin/kartenlayouts.php import <verzeichnis>` liest sie auf einer Installation ein, die schon einmal gestartet wurde. Benutzerkopien, Konten und Token sind nicht enthalten. Für das Repo `kartenlayouts.json` und den Ordner `logos/` aus dem Export nach `assets/karten/` kopieren. Die App lädt Layout und Logo dann als Vorgabe, ohne Import. Gespeicherte Layouts behalten Vorrang und ihr eigenes Logo. Persönliche Kopien der Benutzer übernehmen das Logo der Standardkarte. Ältere Kopien ohne Logo bekommen es einmalig dazu; entfernt ein Benutzer es danach, bleibt es entfernt.
-- **Admin-Vorgaben der E-Mail-Texte übernehmen:** Der Administrator legt die Vorlagen für PSE QSL und TNX QSL fest. Andere Konten sehen die Vorgaben, können sie nicht ändern und speichern eigene Texte nur für das eigene Konto. `php bin/mailtexte.php export <verzeichnis>` schreibt die Admin-Vorgaben und den Dankestext nach `mailtexte.json`. `php bin/mailtexte.php import <verzeichnis>` liest sie auf einer Installation ein, die schon einmal gestartet wurde. Dieselbe Datei exportiert und importiert der Administrator auf der Seite **E-Mail-Vorlagen**. Die mitgelieferte Vorgabe liegt in `assets/mailtexte.json`. Eigene Vorlagen der Konten, Konten und Token sind nicht enthalten.
-- **Format:** DIN A6, 148 × 105 mm quer (105 × 148 mm hoch geht auch). Uploads und Dateien in `assets/karten/` (PNG, JPEG, WebP) müssen ungefähr dieses Seitenverhältnis haben (±12 %) und werden auf 874 × 620 Pixel (150 dpi) skaliert. Die Orientierung folgt dem Bild. Rückseite und Textfelder werden wie bisher eingedruckt. Eingedruckte Feldrahmen erzeugen kein automatisches Layout.
-- **Versand:** Vor jedem manuellen Versandlauf auf der Übersicht genau ein Design wählen und bestätigen. Ohne Wahl und Bestätigung wird nichts versendet. Die Wahl gilt für alle Karten des Laufs und steht im **Protokoll** („Design: … · Versandlauf …“). Vorausgewählt ist die Voreinstellung der Station, sonst das zuletzt für die Station genutzte Design; die Bestätigung muss trotzdem gesetzt werden. Die **Vorschau** zeigt das gewählte Design.
-- **Geänderte Standardkarten:** Speichert ein Benutzer ohne Adminrechte ein eigenes Layout für eine Standardkarte, entsteht eine Kopie für die gewählte Station (Schlüssel `d:<id>@<station>` in `card_layouts`; für die Stationskarte `station:<id>`, dort auch bei Administratoren). Sie steht auf der Kartendesign-Seite unter **Eigene Designs**, ist als geänderte Standardkarte markiert und nennt die Station. **Kopie löschen** entfernt nur dieses Layout samt Logo; danach gilt für die Station wieder die unveränderte Standardkarte. Ältere, kontoweit gespeicherte Kopien gelten weiter für alle Stationen und werden bei der ersten Änderung oder Löschung auf die einzelnen Stationen verteilt.
-- **Voreinstellung (Defaultkarte):** **Als Voreinstellung festlegen** wählt je Konto und Station eine Karte, die beim Versand immer vorausgewählt wird. **Voreinstellung aufheben** nimmt die Wahl zurück. Ohne Voreinstellung bleibt es beim zuletzt genutzten Design. Wird die gewählte Karte oder Kopie gelöscht, greift wieder dieses bisherige Verhalten und ein Hinweis erscheint auf Übersicht und Kartendesign. Gespeichert wird die Wahl in `settings` unter `default_design_station_<id>`. Der automatische Versand für QSL-Anfragen liest sie über `Store::defaultDesign($stationId)`.
-- **Dateinamen gesendeter Karten:** Jede Karte bekommt einen eigenen Namen nach dem Muster `qsl-DO4XY-DL1ABC-2026-12-29-3f9a1c0b7d2e4a61.png` (eigene Station, Gegenstation, Datum des Versands in UTC, zufällige Kennung). Derselbe Name gilt für die Datei in `data/cards/`, den E-Mail-Anhang und den Konto-Export. Früher gespeicherte Karten behalten ihren Dateinamen auf dem Server und erscheinen im Export unter einem gleichbleibenden Namen nach demselben Muster, ohne eigene Station.
-- **Bestätigungslinks** zeigen die Karte, wie sie versendet wurde. Spätere Umbenennungen oder entfernte Designs ändern daran nichts.
-- **PSE QSL und TNX QSL:** Höchstens eines der beiden Häkchen ist gesetzt, beide dürfen leer sein. Ohne eigene Wahl gilt TNX QSL, wenn das QSO in Wavelog als empfangen gilt, sonst PSE QSL. In der Übersicht entfernt das eine das andere. Kommen trotzdem beide an oder sind beide aus früherer Zeit gespeichert, gilt TNX QSL.
-- **Kartendesigner:** auf der Kartendesign-Seite „Layout bearbeiten“. Felder (Rufzeichen, Datum (UTC), Time (UTC), Band, Frequenz, Modus, RST gesendet und empfangen, Name, QTH, Locator, eigenes Rufzeichen, Stationsdaten, PSE QSL, TNX QSL und Kommentar) und freie Texte auf die Karte ziehen oder antippen. PSE QSL und TNX QSL werden nur gedruckt, wenn das Häkchen auf der Übersicht gesetzt ist. Schrift, Größe, Farbe, Fett und Ausrichtung einstellen, mit einem echten QSO der Station prüfen und speichern. Neue Felder starten mit Mono und 9 pt. Zusätzlich lässt sich ein Logo (PNG, JPEG oder WebP, höchstens 2 MB und 2000 Pixel je Seite) einsetzen, verschieben und in der Breite ändern. Das Layout gilt für dieses Design. Bei einer gemeinsamen Standardkarte speichert ein Administrator das Layout für alle, die kein eigenes haben; andere Benutzer speichern je Station eine eigene Kopie. Die Kartendatei bleibt unverändert. „Bisherige Beschriftung wiederherstellen“ löscht das Layout. Bei einer eigenen Kopie gilt danach wieder das Admin-Layout, ohne jedes Layout die bisherige Beschriftung.
+- **Card design** shows all designs the account can use: own designs, the standard cards from `assets/karten/` and the standard card of the selected station (callsign, QTH, country and locator from your own Wavelog station profile; it is created once your token is stored under **Account** and regenerated when the profile changes in Wavelog).
+- **Own designs:** Each account can upload, rename and remove any number of them. Only that account sees them, not even administrators.
+- **Standard cards in `assets/karten/`:** Bundled cards and cards provided by an administrator live in this repository folder. Putting a suitable image file there is enough. Only administrators add, rename or remove such cards; all users can choose them. A card can be removed only while no running send uses it. Regular users choose the card and save only their own layout. For all five bundled cards the default layout with logo from `assets/karten/kartenlayouts.json` applies until a user or an administrator saves a layout of their own. If the server cannot write to the folder, new uploads stay in `data/designs/blanko/`; the app still reads the files in `assets/karten/`. On startup qsl-mail takes over earlier blank cards from `data/designs/blanko/` into `assets/karten/` if the folder is writable. The old files stay in place.
+- **Transferring admin layouts:** `php bin/kartenlayouts.php export <directory>` writes the shared layouts and logos of the standard cards, matched by file name. `php bin/kartenlayouts.php import <directory>` reads them on an installation that has been started at least once. User copies, accounts and tokens are not included. For the repository, copy `kartenlayouts.json` and the `logos/` folder from the export to `assets/karten/`. The app then loads layout and logo as the default without an import. Saved layouts keep precedence and their own logo. Users' personal copies take over the logo of the standard card. Older copies without a logo get it once; if a user removes it afterwards, it stays removed.
+- **Format:** DIN A6, 148 × 105 mm landscape (105 × 148 mm portrait works too). Uploads and files in `assets/karten/` (PNG, JPEG, WebP) must have roughly this aspect ratio (±12 %) and are scaled to 874 × 620 pixels (150 dpi). The orientation follows the image. Fields are printed according to the layout, or with the previous fixed lettering if there is none. Printed field boxes do not create an automatic layout.
+- **Sending:** Before each manual send run, choose and confirm exactly one design on the overview. Without choice and confirmation nothing is sent. The choice applies to all cards of the run and appears in the **Log** ("Design: … · Versandlauf …"). The station's default is preselected, otherwise the design last used for the station; the confirmation must still be ticked. The **Preview** shows the chosen design.
+- **Modified standard cards:** When a user without admin rights saves their own layout for a standard card, a copy is created for the selected station (key `d:<id>@<station>` in `card_layouts`; `station:<id>` for the station card, there also for administrators). It appears on the card design page under **Own designs**, is marked as a modified standard card and names the station. **Delete copy** removes only this layout and its logo; the unmodified standard card then applies to the station again. Older copies saved for the whole account still apply to all stations and are split per station on the first change or deletion.
+- **Default card:** **Set as default** chooses one card per account and station that is always preselected for sending. **Clear default** undoes the choice. Without a default the last used design applies. If the chosen card or copy is deleted, that earlier behaviour applies again and a notice appears on the overview and card design pages. The choice is stored in `settings` under `default_design_station_<id>`. Automatic sending for QSL requests reads it via `Store::defaultDesign($stationId)`.
+- **File names of sent cards:** Each card gets its own name in the pattern `qsl-DO4XY-DL1ABC-2026-12-29-3f9a1c0b7d2e4a61.png` (own station, other station, send date in UTC, random identifier). The same name is used for the file in `data/cards/`, the email attachment and the account export. Cards stored earlier keep their file name on the server and appear in the export under a stable name in the same pattern, without the own station.
+- **Confirmation links** show the card as it was sent. Later renaming or removing designs does not change that.
+- **Card designer:** **Edit layout** on the card design page. Drag or tap fields (callsign, Date (UTC), Time (UTC), band, frequency, mode, RST sent and received, name, QTH, locator, own callsign, station data, PSE QSL, TNX QSL and comment) and free text onto the card. PSE QSL and TNX QSL print only a cross when the box is ticked on the overview. Set font, size, colour, bold, alignment and width, check with a real QSO of the station and save. Administrators can choose **Sample data** with PSE QSL or TNX QSL instead. New fields start in Mono at 9 pt. A logo (PNG, JPEG or WebP, at most 2 MB and 2000 pixels per side) can also be added, moved and resized in width. Unsaved changes are saved before a logo upload and before switching QSO or language.
+- **Scope of a layout:** The layout applies to this design. For a shared standard card an administrator saves the layout for everyone without their own; other users save their own copy per station. The card file stays unchanged. **Restore previous lettering** deletes the saved layout. The next available layout then applies: the administrator's, then the bundled default layout, otherwise the previous fixed lettering.
 
-### Umstellung auf mehrere Designs
+### Migration to multiple designs
 
-Läuft beim ersten Aufruf nach dem Update automatisch und nur einmal (Merker `design_library_migrated_at`):
+Runs automatically and only once on the first request after the update (flag `design_library_migrated_at`):
 
-1. Jedes bisherige Stationsdesign `data/designs/<konto>/<station>.png` wird ein eigenes Design dieses Kontos namens „Bisheriges Design Stationsprofil <station>“ und ist für diese Station vorausgewählt.
-2. Liegt noch eine Vorgabedatei unter `default_design` und ist das nicht die zurückgezogene Datei `assets/do4xy-qsl-card.png`, bekommt das bisherige Konto (Konto 1) diese Karte als eigenes Design „Bisherige Vorgabe-Karte“; sie ist für Stationen ohne eigenes Design vorausgewählt. Fehlt die Datei, läuft die Umstellung weiter. Die zurückgezogene Karte wird nicht übernommen.
-3. Generierte Standardkarten werden nicht übernommen, sie bleiben als Auswahl „Standardkarte <Rufzeichen>“.
-4. Die alten Dateien bleiben liegen. Neue eigene Designs liegen in `data/designs/<konto>/eigene/`. Standardkarten, auch die vom Administrator bereitgestellten, liegen in `assets/karten/`. Zurück auf die alte Version geht ohne weitere Schritte; die neuen Tabellen `card_designs` und `send_runs` und die neuen Spalten in `sends` ignoriert sie. Nach dem Update hochgeladene Designs kennt sie nicht.
+1. Each earlier station design `data/designs/<account>/<station>.png` becomes an own design of that account named "Bisheriges Design Stationsprofil <station>" and is preselected for that station.
+2. If a default file still exists at `default_design` and it is not the withdrawn file `assets/do4xy-qsl-card.png`, the earlier account (account 1) gets this card as an own design "Bisherige Vorgabe-Karte", preselected for stations without their own design. If the file is missing, the migration continues. The withdrawn card is not taken over.
+3. Generated standard cards are not migrated; they remain available as "Standard card <callsign>".
+4. The old files stay in place. New own designs are in `data/designs/<account>/eigene/`. Standard cards, including those provided by the administrator, are in `assets/karten/`. Going back to the old version needs no further steps; it ignores the new tables `card_designs` and `send_runs` and the new columns in `sends`. It does not know designs uploaded after the update.
 
-`config.toml` bleibt im Repository-Root und wird nicht nach `public/` kopiert.
+## Email templates
 
-## Anmeldung
+Under **Email templates** (`/vorlagen`) the administrator defines the defaults for PSE QSL and TNX QSL. Other accounts see the defaults, cannot change them and save their own texts for their own account only. If an own template of that kind exists, it is used for sending, preferring the one marked as default, otherwise the newest. The admin default applies only when there is no own template. The same page holds the thank-you text for QSL requests with an upload.
 
-Ohne Einstellung (`[auth] mode = "off"`) sind die Betreiberseiten wie bisher ohne Anmeldung erreichbar. Mit `mode = "local"` oder `mode = "wavelog"` sind alle Seiten geschützt, außer den öffentlichen Seiten: Anfrageseite `/request`, Cookie-Seite `/cookies`, Bestätigungsseite mit Token, Kartenbild, hochgeladene Karte, die Logos (`/app-logo` für QSL-Mail im Header, `/logo` für AppStrakt im Footer), das Favicon (`/favicon.ico`) Stylesheet, Flaggen und Schriften. Die Vorschau der Bestätigungsseite gehört zum Betreiberbereich.
+- The HTML editor formats the text. Placeholders such as `{{callsign}}`, `{{band}}`, `{{freq}}` and `{{confirm_link}}` are replaced when sending. Older German placeholders remain valid.
+- The card is always attached as PNG. `{{qsl_card}}` also embeds it, and `{{logo}}` inserts the QSL-Mail logo.
+- **Export and import:** `php bin/mailtexte.php export <directory>` writes the admin defaults and the thank-you text to `mailtexte.json`. `php bin/mailtexte.php import <directory>` reads them on an installation that has been started at least once. The administrator exports and imports the same file on the **Email templates** page. The bundled default is in `assets/mailtexte.json`. Accounts' own templates, accounts and tokens are not included.
 
-Für beide Modi gilt:
+## Sign-in
 
-- Eine Sitzung gilt höchstens 12 Stunden. Ohne Seiten- oder Formularanfrage endet sie nach `idle_timeout_minutes` (Vorgabe 10). Mit „Angemeldet bleiben“ auf der Anmeldeseite gilt die Sitzung 30 Tage ab der Anmeldung, auch nach einem Neustart des Browsers und ohne Inaktivitätsfrist. Abmelden, eine Passwortänderung sowie Sperren oder Löschen des Kontos beenden sie vorher; nach einer eigenen Passwortänderung läuft im selben Browser eine neue, gewöhnliche Sitzung weiter. Änderungen direkt in Wavelog, etwa ein neues Wavelog-Passwort, erkennt qsl-mail erst bei der nächsten Anmeldung. Nach 5 Fehlversuchen für einen Namen (oder 50 insgesamt) innerhalb von 15 Minuten wird die Anmeldung vorübergehend gesperrt.
-- Das Anmeldeprotokoll unter **Benutzer** speichert Ereignis, Name, Grund und Zeit, keine IP-Adressen, Passwörter oder Token.
-- Das Sitzungs-Cookie ist `Secure`. Lokal mit dem PHP-Built-in-Server funktioniert die Anmeldung daher nur über `http://localhost`.
-- Beim Umschalten auf `local` gelten bestehende Wavelog-Sitzungen nicht mehr. Im Modus `wavelog` bleibt die Sitzung des lokalen Administrators gültig.
+Without a setting (`[auth] mode = "off"`) the operator pages are reachable without signing in, as before. With `mode = "local"` or `mode = "wavelog"` all pages are protected except the public ones: the sign-in page, password reset pages, registration when enabled, the request page `/request`, the cookie page `/cookies`, the confirmation page with token, the card image, the uploaded card, the logos (`/app-logo` for QSL-Mail in the header, `/logo` for AppStrakt in the footer), the favicon (`/favicon.ico`), the stylesheet, the scripts for the editor and callsign window, the landing page teaser image, flags and fonts. The preview of the confirmation page belongs to the operator area.
 
-### Eigene Benutzer (`mode = "local"`)
+Both modes:
 
-Vor dem Einschalten den ersten Administrator per SSH auf dem Server anlegen. Das Passwort wird verdeckt abgefragt:
+- A session lasts at most 12 hours. Without a page or form request it ends after `idle_timeout_minutes` (default 10). With "Stay signed in" on the sign-in page the session lasts 30 days from sign-in, even after a browser restart and without an idle timeout. Signing out, a password change, and disabling or deleting the account end it earlier; after changing your own password a new, ordinary session continues in the same browser. qsl-mail notices changes made directly in Wavelog, such as a new Wavelog password, only at the next sign-in. After 5 failed attempts for one name (or 50 in total) within 15 minutes, sign-in is blocked temporarily.
+- The sign-in log under **Users** stores event, name, reason and time, but no IP addresses, passwords or tokens.
+- The session cookie is `Secure`. Locally with the PHP built-in server, sign-in therefore works only via `http://localhost`.
+- When switching to `local`, existing Wavelog sessions are no longer valid. In `wavelog` mode the local administrator's session stays valid.
+
+### Own users (`mode = "local"`)
+
+The installer creates the first administrator. For a manual setup, create it on the server via SSH before enabling this mode. The password is asked for without echo:
 
 ```bash
-cd /pfad/zu/qsl-mail
+cd /path/to/qsl-mail
 php bin/benutzer.php admin-anlegen <name>
 ```
 
-Den Befehl als derselbe Systembenutzer ausführen, unter dem PHP für die Domain läuft (unter Plesk der Systembenutzer des Abonnements), damit `data/qslmail.db` für die Website schreibbar bleibt. Danach in `config.toml` unter `[auth]` `mode = "local"` setzen.
+Run the command as the same system user that runs PHP for the domain (under Plesk the subscription's system user) so that `data/qslmail.db` stays writable for the website. Then set `mode = "local"` under `[auth]` in `config.toml`.
 
-- Weitere Benutzer legt ein Administrator unter **Benutzer** an. Rollen: **Administrator** (alles, inklusive Benutzerverwaltung, Standardkarten, E-Mail-Empfang und Systemeinstellungen der QSL-Anfragen) und **Betreiber** (alle Seiten außer Benutzerverwaltung und E-Mail-Empfang).
-- Die öffentliche Registrierung ist standardmäßig aus. Unter **Benutzer** kann ein Administrator sie einschalten. Dann zeigt die Anmeldeseite **Registrieren**. Ausgeschaltet fehlt der Button, und `/registrieren` ist nicht erreichbar.
-- Neue Benutzer und zurückgesetzte Passwörter müssen beim nächsten Anmelden ein eigenes Passwort festlegen.
-- Unter **Konto** trägt jedes Konto eine E-Mail-Adresse ein. Im lokalen Anmeldemodus steht auf der Anmeldeseite **Passwort vergessen**. Der Link geht an die hinterlegte Adresse und gilt eine Stunde. Ohne Adresse bleibt die Antwort gleich. Im Datenbankmodus bleibt die Wavelog-Anmeldung; der lokale Administrator ist einbezogen, wenn er eine Adresse hat. Hinweise zu erhaltenen oder angefragten QSL-Karten sind optional: keine Mail, sofort oder einmal pro Tag. Die Texte dieser Mails gestaltet ein Administrator im Menü unter **Benachrichtigung** (`/benachrichtigung`, bisher `/hinweistexte`) im HTML-Editor, auf Deutsch und Englisch. Dort lassen sich dieselben Variablen wie in den E-Mail-Vorlagen verwenden, einschließlich `{{freq}}` und `{{logo}}`. Ohne eigene Änderung gelten die bisherigen Texte. Unter **Konto** bleibt nur die Wahl, ob und wann die Mail kommt.
-- Eigenes Passwort ändern: **Konto** im Menü. Neue Passwörter brauchen mindestens `min_password_length` Zeichen (Standard 8).
-- Jeder Benutzer hinterlegt unter **Konto** seinen eigenen Wavelog-API-Token (siehe [Getrennte Konten](#getrennte-konten)). Der erste Administrator übernimmt die bisherigen Daten und arbeitet ohne eigenen Token mit `wavelog_token` aus `config.toml` weiter.
-- Ausgesperrt: `php bin/benutzer.php passwort-setzen <name>` setzt ein neues Passwort und beendet alle Sitzungen dieses Benutzers. `php bin/benutzer.php liste` zeigt alle Benutzer.
+- An administrator creates further users under **Users**. Roles: **Administrator** (everything, including user management, standard cards, email template defaults, email reception, notification texts, backup and the system settings under **QSL requests**) and **Operator** (the remaining pages). Users can also be disabled, have their password reset and be deleted there.
+- Public registration is off by default. An administrator can enable it under **Users**. The sign-in page then shows **Register**. In `local` mode this creates an operator account; in `wavelog` mode it leads to account creation in Wavelog. When disabled, the button is missing and `/registrieren` redirects to sign-in.
+- New users and users whose password was reset must set their own password at the next sign-in.
+- Each account enters an email address under **Account**. The sign-in page shows **Forgot password**. The link goes to the stored address and is valid for one hour. Without an address the response stays the same. In `wavelog` mode this applies only to local accounts such as the local administrator; Wavelog passwords are managed in Wavelog.
+- **Notifications** about received or requested QSL cards are chosen by each account under **Account**: no email (default), immediately or once a day. `php bin/hinweise.php` sends the daily email; the result is in `data/hinweise.log`:
 
-### Wavelog-Konten (`mode = "wavelog"`)
+  ```bash
+  15 7 * * * php /path/to/qsl-mail/bin/hinweise.php
+  ```
 
-Im Modus `wavelog` meldet sich der lokale Administrator mit dem Namen und dem Passwort an, die der Installer gesetzt hat. Jeder andere Benutzer der Wavelog-Instanz aus `wavelog_url` meldet sich mit seinem **Wavelog-Benutzernamen und Wavelog-Passwort** an. qsl-mail prüft diese Angaben bei der Wavelog-Anmeldung und speichert das Wavelog-Passwort nicht. Bei falschem Passwort erscheint der Hinweis, dass das Passwort in Wavelog geändert worden sein kann. Der lokale Administrator sieht diesen Hinweis nicht. Es braucht keinen MySQL-Zugang; nur in `config.toml` unter `[auth]` `mode = "wavelog"` setzen.
+- An administrator designs the texts of these emails under **Notification** in the menu (`/benachrichtigung`, formerly `/hinweistexte`) in the HTML editor, in German and English. `%s` stands for the callsigns and, in the footer, for the link to the received cards. Variables from the email templates such as `{{freq}}` and `{{logo}}` are allowed; QSO details are filled only for exactly one callsign, and `{{confirm_link}}` and `{{qsl_card}}` stay empty. Without changes the previous texts apply.
+- Change your own password: **Account** in the menu. New passwords need at least `min_password_length` characters (default 8).
+- Each user stores their own Wavelog API token under **Account** (see [Separate accounts](#separate-accounts)). The first administrator takes over earlier data and, without an own token, keeps working with `wavelog_token` from `config.toml`.
+- Locked out: `php bin/benutzer.php passwort-setzen <name>` sets a new password and ends all sessions of that user. `php bin/benutzer.php liste` shows all users.
 
-- **Nach der Anmeldung:** Den persönlichen API-v2-Token (`wl2_…`, Scopes siehe [Wavelog-Token](#wavelog-token)) trägt man unter **Konto** ein. Er ist keine Voraussetzung der Anmeldung. qsl-mail prüft ihn über `GET /api/v2/token` und speichert ihn verschlüsselt für dieses Konto.
-- **Token widerrufen:** Lehnt Wavelog den gespeicherten Token ab, ruft qsl-mail für dieses Konto nichts mehr ab und verlangt unter **Konto** einen neuen Token.
-- Rollen: Der lokale Administrator bleibt Administrator. Außerdem ist das Wavelog-Konto **Administrator**, dem der in qsl-mail eingetragene `wavelog_token` gehört; alle anderen Wavelog-Konten sind **Betreiber**. Der erste dieser Administratoren, der sich anmeldet, übernimmt die bisherigen Daten, sofern sie noch niemandem gehören.
-- Ist Wavelog bei der Anmeldung nicht erreichbar, lehnt qsl-mail sie mit derselben Meldung ab wie bei falschen Angaben. Laufende Sitzungen bleiben bis zum Ablauf gültig.
-- **Benutzer** zeigt in diesem Modus, wer sich angemeldet hat. Anlegen, Rollen und Passwort-Reset für Wavelog-Konten gibt es hier nicht; diese Konten werden in Wavelog verwaltet. Das Passwort des lokalen Administrators ändert er unter **Konto**.
+### Wavelog accounts (`mode = "wavelog"`)
 
-## Getrennte Konten
+In `wavelog` mode the local administrator signs in with the name and password set by the installer. Every other user of the Wavelog instance at `wavelog_url` signs in with their **Wavelog username and Wavelog password**. qsl-mail checks these against the Wavelog login and does not store the Wavelog password. A wrong password shows a hint that the password may have been changed in Wavelog. The local administrator does not see this hint. No MySQL access is needed; just set `mode = "wavelog"` under `[auth]` in `config.toml`.
 
-Mit Anmeldung (`local` oder `wavelog`) hat jeder Benutzer ein eigenes Konto. Es sieht und bearbeitet nur seine eigenen QSOs, gesendeten Karten, erhaltenen Gegenkarten, QSL-Anfragen, Kartendesigns, eigenen E-Mail-Vorlagen, Kartenfelder, Filter und Seiteneinstellungen, das Protokoll und die Zahlen dazu. Das gilt auch für Administratoren; sie verwalten zusätzlich die Benutzer, die Standardkarten für alle (siehe [Kartendesigns](#kartendesigns)), die Vorgaben der E-Mail-Vorlagen, den [E-Mail-Empfang](#gegenkarten-per-e-mail-antwort) und die Systemeinstellungen der [QSL-Anfragen](#qsl-anfragen-über-request).
+- **After signing in:** Enter the personal API v2 token (`wl2_…`, scopes see [Wavelog token](#wavelog-token)) under **Account**. It is not required for signing in. qsl-mail checks it via `GET /api/v2/token` and stores it encrypted for this account.
+- **Revoked token:** If Wavelog rejects the stored token, qsl-mail fetches nothing more for this account and asks for a new token under **Account**.
+- Roles: The local administrator remains administrator. The Wavelog account that owns the `wavelog_token` configured in qsl-mail is also **Administrator**; all other Wavelog accounts are **Operators**. If the owner cannot be determined, for example without a token, a known account keeps its previous role. The first of these administrators to sign in takes over earlier data if nobody owns it yet.
+- If Wavelog is unreachable at sign-in, qsl-mail rejects it with the same message as for wrong credentials. Running sessions stay valid until they expire.
+- In this mode **Users** shows who has signed in. Creating, roles and password reset for Wavelog accounts are not available here; these accounts are managed in Wavelog. The local administrator changes their password under **Account**.
 
-- **Eigenes QTH:** Vorrang hat das QTH aus dem jeweiligen Wavelog-Stationsprofil. Unter **Konto** lässt sich für jede Stations-ID ein eigenes QTH mit bis zu 80 Zeichen eintragen. Es gilt nur für diese Station und nur, wenn in Wavelog kein QTH steht oder **QTH aus Wavelog ersetzen** angehakt ist. Verwendet wird es auf der Standardkarte der Station, in der Fußzeile von Karten ohne eigenes Layout, im Designerfeld „Eigenes QTH“, im Platzhalter `{{station_city}}` und in der Stationsauswahl. Freie Texte im Designer, ein fest im Kartenbild enthaltener Ort und bereits verschickte Karten bleiben unverändert. Ein leeres Feld stellt das QTH aus Wavelog wieder her. In Wavelog wird nichts geändert.
-- **Eigener Wavelog-Token:** unter **Konto** hinterlegen, ersetzen und mit **Verbindung prüfen** testen. qsl-mail prüft den Token vor dem Speichern bei Wavelog (im Modus `wavelog` muss er zum angemeldeten Wavelog-Konto gehören). QSO-Abruf, Stationsprofile und Wavelog-Updates des Kontos laufen nur mit diesem Token. Ohne Token zeigt qsl-mail dem Konto keine QSOs.
-- **Administrator ohne QSO-Übertragung:** Fehlt der Token, nennt die Übersicht für Administratoren den Token und das Ausschalten der Synchronisation. Unter **Konto** schaltet **Sync deaktivieren** die Synchronisation für dieses Administratorkonto aus; **Sync aktivieren** schaltet sie wieder ein. Bei ausgeschalteter Synchronisation zeigt die Übersicht das QSL-Mail-Logo, den Text „Synchronisation deaktiviert“ und eine Statistik aus den lokalen Daten: Benutzer, verschickte QSLs, erhaltene QSLs, Requests und Top User, jeweils für Tag, Monat, Jahr und Insgesamt. Normale Benutzer behalten den bisherigen Hinweis und brauchen weiter ihren Token.
-- Der Token wird nie wieder angezeigt, nur seine letzten vier Zeichen. Er liegt verschlüsselt in `data/qslmail.db` (libsodium secretbox, sonst AES-256-GCM) und wird nicht protokolliert.
-- **Schlüssel:** `[auth] secret_key` bzw. `QSLMAIL_SECRET_KEY`, sonst legt qsl-mail beim ersten Speichern `data/secret.key` an (nur für den PHP-Benutzer lesbar). Die Datei zusammen mit der Datenbank sichern. Geht der Schlüssel verloren oder ändert er sich, müssen alle Konten ihren Token neu hinterlegen; sonst geht nichts verloren.
-- **Bestätigungslinks** für Gegenstationen funktionieren weiter ohne Anmeldung. qsl-mail findet die Karte über den Link, ordnet sie dem Konto zu, das sie verschickt hat, und bestätigt mit dessen Token in Wavelog.
-- **Bisherige Daten:** Alles aus dem Betrieb ohne Konten gehört dem ersten Konto, im Modus `local` dem ersten angelegten Benutzer, im Modus `wavelog` dem Besitzer von `wavelog_token`. Dieses Konto arbeitet ohne eigenen Token mit `wavelog_token` aus `config.toml` weiter.
-- **Modus `off`** arbeitet unverändert mit `wavelog_token` aus `config.toml` und den bisherigen Daten.
-- **Export:** **Karten exportieren** unter **Konto** lädt eine ZIP-Datei mit den verschickten Karten (`karten/`), den eingegangenen Antworten (`antworten/`) und den Bildern aus offenen QSL-Anfragen (`anfragen/`) dieses Kontos herunter. Dafür ist die PHP-Erweiterung `zip` nötig.
-- **Löschen:** Wird ein lokaler Benutzer unter **Benutzer** gelöscht oder löscht jemand unter **Konto** sein eigenes Konto, entfernt qsl-mail endgültig alle Daten und Dateien dieses Kontos: verschickte und erhaltene Karten, eigene Designs, Layouts, Logos, Vorlagen, QSL-Anfragen, Protokoll, Einstellungen und den gespeicherten Token. Die Sitzungen enden, und die Bestätigungslinks des Kontos gelten nicht mehr. Gemeinsame Standardkarten, Einträge im Anmeldeprotokoll, Mails im Antwortpostfach und die Daten in Wavelog bleiben erhalten. Der letzte aktive lokale Administrator lässt sich nicht löschen.
+## Separate accounts
 
-### Umstellung einer bestehenden Installation
+With sign-in (`local` or `wavelog`) each user has their own account. It sees and edits only its own QSOs, sent cards, received return cards, QSL requests, card designs, own email templates, card fields, filters and page settings, the log and the related figures. This also applies to administrators; in addition they manage users, the standard cards for everyone (see [Card designs](#card-designs)), the defaults of the [email templates](#email-templates), [email reception](#return-cards-by-email-reply), the notification texts, the [backup](#backup-and-restore) and the system settings of [QSL requests](#qsl-requests-via-request).
 
-Die Umstellung läuft beim ersten Aufruf nach dem Update automatisch und nur einmal:
+- **Own QTH:** The QTH from the respective Wavelog station profile takes precedence. Under **Account** you can enter an own QTH of up to 80 characters for each station ID. It applies only to that station and only if Wavelog has no QTH or **Replace QTH from Wavelog** is ticked. It is used on the station's standard card, in the footer of cards without their own layout, in the designer field "Own QTH", in the placeholder `{{station_city}}` and in the station selection. Free text in the designer, a place that is part of the card image and cards already sent stay unchanged. An empty field restores the QTH from Wavelog. Nothing is changed in Wavelog.
+- **Own Wavelog token:** Store and replace it under **Account** and test it with **Check connection**. qsl-mail checks the token with Wavelog before saving (in `wavelog` mode it must belong to the signed-in Wavelog account). QSO retrieval, station profiles and Wavelog updates of the account use only this token. Without a token qsl-mail shows the account no QSOs.
+- **Administrator without QSO transfer:** If the token is missing, the overview points administrators to the token and to disabling sync. Under **Account**, **Disable sync** turns sync off for this administrator account; **Enable sync** turns it back on. With sync disabled the overview shows the QSL-Mail logo, the text "Sync disabled" and statistics from local data: users, QSLs sent, QSLs received, requests and top user, each for day, month, year and all time. Regular users keep the previous notice and still need their token.
+- The token is never shown again, only its last four characters. It is stored encrypted in `data/qslmail.db` (libsodium secretbox, otherwise AES-256-GCM) and is not logged.
+- **Key:** `[auth] secret_key` or `QSLMAIL_SECRET_KEY`; otherwise qsl-mail creates `data/secret.key` on first save (readable only by the PHP user). Back up the file together with the database. If the key is lost or changes, all accounts must store their token again; nothing else is lost.
+- **Confirmation links** for other stations keep working without sign-in. qsl-mail finds the card through the link, assigns it to the account that sent it and confirms in Wavelog with that account's token.
+- **Earlier data:** Everything from operation without accounts belongs to the first account, whichever signs in first: the first local user created or, in `wavelog` mode, the owner of `wavelog_token`. Without an own token this account keeps working with `wavelog_token` from `config.toml`.
+- **Mode `off`** works unchanged with `wavelog_token` from `config.toml` and the earlier data.
+- **Export:** **Export cards** under **Account** downloads a ZIP file with this account's sent cards (`karten/`), received replies (`antworten/`) and images from open QSL requests (`anfragen/`). This needs the PHP extension `zip`.
+- **Deletion:** When a local user is deleted under **Users** or someone deletes their own account under **Account**, qsl-mail permanently removes all data and files of that account: sent and received cards, own designs, layouts, logos, templates, QSL requests, log, settings and the stored token. Sessions end and the account's confirmation links stop working. Shared standard cards, sign-in log entries, emails in the reply mailbox and the data in Wavelog are kept. The last active local administrator cannot be deleted.
 
-1. qsl-mail schreibt eine Sicherungskopie `data/qslmail.vor-benutzertrennung-<Datum>-<Zeit>.db`.
-2. Alle vorhandenen Versände, Protokolleinträge, Vorlagen, Kartenfelder, Callbook-Ergebnisse, Namen und Einstellungen bekommen das Konto „Bisheriger Betrieb“. Der Wavelog-Theme-Cache bleibt gemeinsam.
-3. Kartendesigns wandern von `data/designs/<station>.png` nach `data/designs/1/<station>.png`.
-4. Bei der nächsten Anmeldung übernimmt der erste lokale Administrator (im Modus `wavelog` auch der Besitzer von `wavelog_token`, falls die Daten noch niemandem gehören) dieses Konto. Alle anderen Benutzer bekommen ein leeres Konto und hinterlegen unter **Konto** ihren eigenen Token.
+### Migrating an existing installation
 
-Vor dem Update `data/` sichern. Zurück auf die alte Version: Sicherungskopie wieder als `data/qslmail.db` einsetzen und die Designs aus `data/designs/1/` zurück nach `data/designs/` legen.
+The migration runs automatically and only once on the first request after the update:
 
-## Optional: PHP-Built-in-Server
+1. qsl-mail writes a backup copy `data/qslmail.vor-benutzertrennung-<date>-<time>.db`.
+2. All existing sends, log entries, templates, card fields, callbook results, names and settings are assigned to the account "Bisheriger Betrieb". The Wavelog theme cache stays shared.
+3. Card designs move from `data/designs/<station>.png` to `data/designs/1/<station>.png`.
+4. At the next sign-in the first local administrator (in `wavelog` mode also the owner of `wavelog_token`, if nobody owns the data yet) takes over this account. All other users get an empty account and store their own token under **Account**.
 
-Der PHP-Built-in-Server ist nur ein optionaler Hinweis für lokale Versuche. Er ist nicht der Betriebsweg unter Plesk.
+Back up `data/` before updating. To return to the old version, put the backup copy back as `data/qslmail.db` and move the designs from `data/designs/1/` back to `data/designs/`.
+
+## Optional: PHP built-in server
+
+The PHP built-in server is only an optional hint for local trials. It is not the way to operate under Plesk.
 
 ```bash
 php -S 127.0.0.1:8080 -t public public/router.php
 ```
 
-## Wavelog-Token
+## Wavelog token
 
-Ein API-v2-Token (`wl2_…`) mit diesen Scopes anlegen:
+Create an API v2 token (`wl2_…`) with these scopes:
 
 - `qso:read`
 - `qso:write`
@@ -228,106 +275,98 @@ Ein API-v2-Token (`wl2_…`) mit diesen Scopes anlegen:
 - `lookup:read`
 - `confirmation:read`
 
-`lookup:read` und `confirmation:read` gehören zum vorgesehenen Token. Die Empfängeradresse holt die App zuerst aus dem QSO-Feld `email`, sonst bei QRZ und danach bei HamQTH.
+`lookup:read` is used for name lookup through Wavelog, `confirmation:read` for faster detection of electronic confirmations.
 
-Dieselben Scopes braucht jeder persönliche Token, den ein Konto unter **Konto** hinterlegt oder mit dem es sich im Modus `wavelog` zum ersten Mal anmeldet. Ohne `station:read`, `qso:read` oder `qso:write` speichert **Konto** den Token nicht und nennt das fehlende Recht; fehlen nur `lookup:read` oder `confirmation:read`, wird er gespeichert und die Einschränkung erklärt.
+Every personal token an account stores under **Account** needs the same scopes. Without `station:read`, `qso:read` or `qso:write`, **Account** does not save the token and names the missing permission; if only `lookup:read` or `confirmation:read` is missing, it is saved and the limitation is explained.
 
-qsl-mail schickt jeden Token als `Authorization: Bearer …` und zusätzlich als `X-API-Key`, weil Apache unter Plesk den Header `Authorization` oft nicht an PHP weiterreicht. Leitet `wavelog_url` weiter (etwa von `http://` auf `https://`), folgt qsl-mail mit Token nur auf demselben Host; sonst `wavelog_url` auf die endgültige Adresse setzen. Lehnt Wavelog einen Token ab, stehen der Grund auf **Konto** und im Anmeldeprotokoll unter **Benutzer**, nie der Token selbst.
+qsl-mail sends every token as `Authorization: Bearer …` and additionally as `X-API-Key`, because Apache under Plesk often does not pass the `Authorization` header to PHP. If `wavelog_url` redirects (for example from `http://` to `https://`), qsl-mail follows with the token only on the same host; otherwise set `wavelog_url` to the final address. If Wavelog rejects a token, the reason appears on **Account** and in the sign-in log under **Users**, never the token itself.
 
-## Flaggen
+## Flags
 
-Hinter dem Rufzeichen zeigt die Übersicht die Flagge des Herkunftslands. Das Land kommt aus den QSO-Daten von Wavelog (DXCC oder Landesname). Die JSON-Liste von API v2 enthält diese Felder derzeit nicht; qsl-mail liest sie deshalb aus dem ADIF-Export derselben QSO-Liste. Fehlt das Land oder gibt es keine Flagge, bleibt die Stelle leer.
+The overview, **Received cards**, **Log** and **Preview** show the flag of the country of origin after the callsign. The country comes from the Wavelog QSO data (DXCC or country name). The JSON list of API v2 does not currently include these fields, so qsl-mail reads them from the ADIF export of the same QSO list. If the country is missing or there is no flag, the spot stays empty.
 
-Die Flaggen liegen lokal unter `public/static/flags/`. Es gibt keine Abrufe bei einem fremden Dienst. Die SVG-Dateien stammen aus [flag-icons](https://github.com/lipis/flag-icons) und stehen unter der MIT-Lizenz, siehe `public/static/flags/LICENSE.txt`.
+The flags are stored locally in `public/static/flags/`. Nothing is fetched from a third-party service. The SVG files come from [flag-icons](https://github.com/lipis/flag-icons) and are under the MIT licence, see `public/static/flags/LICENSE.txt`.
 
-## Hintergrundlauf für Adressen
+## Background run for addresses
 
-Die Übersicht zeigt nur Adressen aus dem Wavelog-QSO oder aus dem gespeicherten Ergebnis. Fehlt die Adresse, holt `php bin/adressen.php` sie bei QRZ und danach bei HamQTH und speichert sie je Konto. Solange die Adresse fehlt, steht auf der Übersicht „Adresse wird gesucht“ und das QSO lässt sich nicht zum Versand auswählen.
+A locked or manually entered address comes first, then the QSO field `email`, then the stored result. If the address is missing, `php bin/adressen.php` fetches it from QRZ and then HamQTH and stores it per account. During the lookup the overview shows "Looking up address"; without a match or without a configured callbook it shows "no email". Without an address the QSO cannot be selected for sending.
 
-`php bin/adressen.php` etwa alle 15 Minuten einplanen, als geplante Aufgabe in Plesk oder in der crontab. Als denselben Benutzer ausführen, unter dem die Website läuft. Zum Beispiel:
-
-```bash
-*/15 * * * * php /pfad/zu/qsl-mail/bin/adressen.php
-```
-
-Von Hand geht derselbe Befehl. Ein zweiter Lauf startet nicht, solange der erste die Sperre `data/adressen.lock` hält. Das Zeitbudget ist 60 Sekunden, änderbar mit `--budget=90`. Das Ergebnis steht in `data/adressen.log`, ohne Token oder Passwörter. Den Befehl als denselben Benutzer ausführen, unter dem die Website läuft.
-
-## Gegenkarten per E-Mail-Antwort
-
-Die Funktion ist standardmäßig aus. Solange sie aus oder unvollständig eingerichtet ist, bleibt der Versand unverändert. Die PHP-Erweiterung `imap` wird nicht gebraucht, `openssl` für TLS schon.
-
-Administratoren schalten den Empfang auf der Seite **E-Mail-Empfang** (`/posteingang`) ein und aus. `[inbox] enabled` ist nur der Anfangswert; nach der ersten Benutzung gilt der Schalter, auch für `bin/posteingang.php`. Dieselbe Seite zeigt die Belegung des Postfachs: das Kontingent, wenn der Server eines meldet, und immer Anzahl und Größe der Mails in den drei Ordnern. Im Anmeldemodus `off` erscheint der Menüpunkt erst mit eingetragenem `imap_host`.
-
-1. Ein eigenes Postfach für Antworten anlegen, zum Beispiel `qsl-antwort@example.org`, und IMAP-Zugang dafür erlauben. Unterstützt wird die Anmeldung mit Benutzername und Passwort, kein OAuth.
-2. In `config.toml` den Abschnitt `[inbox]` ausfüllen (alle Schlüssel stehen in `config.example.toml`) und `enabled = true` setzen. Jeder Schlüssel geht auch als Umgebungsvariable `INBOX_<SCHLÜSSEL>`. Fehlende Zielordner legt qsl-mail selbst an. Verlangt der Server Ordner unterhalb von `INBOX`, wird daraus automatisch etwa `INBOX.QSL-Verarbeitet`, und ein `/` im Namen wird durch das Trennzeichen des Servers ersetzt. Vorhandene Ordner werden weiterverwendet. Lehnt der Server das Anlegen ab, nennt die Fehlermeldung den Ordner und die Antwort des Servers.
-3. `plus_addressing = true` nur setzen, wenn der Mailserver `name+kennung@example.org` zustellt. Sonst gehen Antworten verloren.
-4. Wenn der Mailempfang an ist, `php bin/posteingang.php` einmal von Hand starten und danach als geplante Aufgabe einrichten. Als denselben Benutzer ausführen, unter dem die Website läuft:
+Schedule `php bin/adressen.php` about every 15 minutes as a scheduled task in Plesk or in the crontab. Run it as the same user the website runs as. For example:
 
 ```bash
-*/10 * * * * php /pfad/zu/qsl-mail/bin/posteingang.php
+*/15 * * * * php /path/to/qsl-mail/bin/adressen.php
 ```
 
-Die Tageshinweise zu QSL-Karten einmal am Tag einplanen, ebenfalls als derselbe Benutzer wie die Website:
+The same command works by hand. A second run does not start while the first holds the lock `data/adressen.lock`. The time budget is 60 seconds, adjustable with `--budget=90`. The result is in `data/adressen.log`, without tokens or passwords.
+
+## Return cards by email reply
+
+The feature is off by default. While it is off or incompletely configured, sending is unchanged. The PHP extension `imap` is not needed, but `openssl` is for TLS.
+
+Administrators switch reception on and off on the **E-mail receipt** page (`/posteingang`). `[inbox] enabled` is only the initial value; after first use the switch applies, also for `bin/posteingang.php`. The same page shows mailbox usage: the quota if the server reports one, and always the number and size of emails in the three folders. In sign-in mode `off` the menu item appears only once `imap_host` is set.
+
+1. Create a dedicated mailbox for replies, for example `qsl-reply@example.org`, and allow IMAP access. Sign-in with username and password is supported, OAuth is not.
+2. Fill in the `[inbox]` section in `config.toml` (all keys are in `config.example.toml`) and set `enabled = true`. Every key also works as an environment variable `INBOX_<KEY>`. qsl-mail creates missing target folders itself. If the server requires folders below `INBOX`, this automatically becomes something like `INBOX.QSL-Verarbeitet`, and a `/` in the name is replaced by the server's separator. Existing folders are reused. If the server refuses to create a folder, the error message names the folder and the server's response.
+3. Set `plus_addressing = true` only if the mail server delivers `name+id@example.org`. Otherwise replies are lost.
+4. When mail reception is on, start `php bin/posteingang.php` once by hand and then set it up as a scheduled task. Run it as the same user the website runs as:
 
 ```bash
-15 7 * * * php /pfad/zu/qsl-mail/bin/hinweise.php
+*/10 * * * * php /path/to/qsl-mail/bin/posteingang.php
 ```
 
-Ab dann trägt jede verschickte Mail eine zufällige `Message-ID`, `Reply-To` und einen deutsch-englischen Hinweis am Ende des Textes, auch bei gespeicherten Vorlagen. Ausgenommen ist die Dankesmail für QSL-Anfragen mit Upload.
+From then on every QSL email sent carries a random `Message-ID` and `Reply-To`, including TNX QSL. The thank-you email for QSL requests with an upload is excluded. qsl-mail does not append a note about replying; add one to the template if you want it.
 
-Gelesen wird `folder` (Standard `INBOX`). Danach wandern Mails nach `processed_folder` (Standard `QSL-Verarbeitet`) oder `review_folder` (Standard `QSL-Pruefen`).
+`folder` is read (default `INBOX`). Afterwards emails move to `processed_folder` (default `QSL-Verarbeitet`) or `review_folder` (default `QSL-Pruefen`).
 
-- **Zuordnung:** Plus-Adresse und `In-Reply-To`, dann `References`, dann ein zitierter Bestätigungslink. Über den Link werden auch Antworten auf ältere Mails erkannt, wenn sie in diesem Postfach ankommen. Die Absenderadresse spielt keine Rolle.
-- **Übernahme:** Das Bild wird wie ein Upload gespeichert und das QSO in Wavelog bestätigt. Schlägt das fehl, versucht es jeder weitere Lauf erneut. Bei mehreren Bildern zählt das mit den meisten Pixeln. Ignoriert werden die eigene Karte (auch verkleinert oder neu komprimiert), Bilder unter 300 × 200 Pixeln, Signaturen, Visitenkarten und Termine. Automatische Antworten, Bounces und ein erneut geschicktes identisches Bild wandern ohne Änderung in `processed_folder`.
-- **Prüfung:** Unklare oder fehlende Zuordnung, Mails ohne Karte, abgelehnte Formate, zu große Dateien und Mails mit einem anderen Bild zu einer schon vorhandenen Gegenkarte kommen in `review_folder`. Ist das Konto bekannt, gibt es einen Protokolleintrag „E-Mail zur Prüfung“.
-- **Grenzen:** `max_message_mb` (Standard 25), `max_per_run` (Standard 50), Bilder bis 8 MB und 40 Megapixel. Mit `since = "JJJJ-MM-TT"` bleiben ältere Mails unberührt, was in einem schon benutzten Postfach sinnvoll ist.
-- **Verschlüsselung:** Für entfernte Server ist TLS Pflicht. `imap_security = "ssl"` verschlüsselt ab dem Verbindungsaufbau (IMAPS, üblicher Port 993) und wird empfohlen. `"starttls"` beginnt unverschlüsselt und wechselt vor der Anmeldung auf TLS (üblicher Port 143); bietet der Server das nicht an, bricht qsl-mail ab. Steht `imap_port` in der Datei, muss der Wert dazu passen. Zertifikat und Servername werden immer geprüft, abschalten lässt sich das nicht. `imap_host` muss der Name aus dem Zertifikat sein.
-- **Aufbewahrung:** `processed_retention_days` (Standard 90) löscht verarbeitete Mails nach dieser Zahl von Tagen endgültig. `review_retention_days` (Standard 0) gilt getrennt für den Prüfordner. `0` bedeutet nie, ein ungültiger Wert ebenfalls. Die Frist beginnt, wenn der Lauf die Mail im Zielordner erfasst. Unverarbeitete Mails im Eingangsordner werden nie gelöscht. Gelöscht wird nur bei eingeschaltetem Empfang und nur mit `UIDPLUS`; jede Löschrunde steht in `data/posteingang.log`.
-- **Doppelte Antworten:** Eine bytegleiche Mail wird nur in denselben Ordner verschoben. Eine neue Mail mit demselben Bild wird ignoriert, eine mit einem anderen Bild kommt in den Prüfordner. Die vorhandene Karte bleibt in jedem Fall erhalten.
-- **Betrieb:** Mails werden nie beantwortet. Der Server muss `MOVE` oder `UIDPLUS` können. Bereits verarbeitete Mails merkt sich die Datenbank. Die Sperre liegt in `data/posteingang.lock`, das Ergebnis ohne Zugangsdaten und Mailinhalte in `data/posteingang.log`. Wird ein Konto gelöscht, verschwinden seine Einträge aus der Datenbank; die Mails im Postfach bleiben.
+- **Matching:** Plus address and `In-Reply-To`, then `References`, then a quoted confirmation link. The link also identifies replies to older emails if they arrive in this mailbox. The sender address does not matter.
+- **Acceptance:** The image is stored like an upload and the QSO is confirmed in Wavelog. If that fails, every further run tries again. With several images the one with the most pixels counts. Ignored are your own card (also scaled down or recompressed), images below 300 × 200 pixels, signatures, business cards and appointments. Automatic replies, bounces and an identical image sent again move to `processed_folder` without changes.
+- **Review:** Unclear or missing matches, emails without a card, rejected formats, oversized files and emails with a different image for an existing return card go to `review_folder`. If the account is known, there is a log entry "E-mail for review".
+- **Limits:** `max_message_mb` (default 25), `max_per_run` (default 50), images up to 8 MB and 40 megapixels. With `since = "YYYY-MM-DD"` older emails are left untouched, which is useful in a mailbox already in use.
+- **Encryption:** TLS is mandatory for remote servers. `imap_security = "ssl"` encrypts from connection setup (IMAPS, usual port 993) and is recommended. `"starttls"` starts unencrypted and switches to TLS before sign-in (usual port 143); if the server does not offer it, qsl-mail aborts. If `imap_port` is in the file, the value must match. Certificate and server name are always checked and this cannot be disabled. `imap_host` must be the name in the certificate.
+- **Retention:** `processed_retention_days` (default 90) permanently deletes processed emails after that many days. `review_retention_days` (default 0) applies separately to the review folder. `0` means never, as does an invalid value. The period starts when the run records the email in the target folder. Unprocessed emails in the inbox folder are never deleted. Deletion happens only with reception on and only with `UIDPLUS`; each deletion round is in `data/posteingang.log`.
+- **Duplicate replies:** A byte-identical email is only moved to the same folder. A new email with the same image is ignored; one with a different image goes to the review folder. The existing card is kept in every case.
+- **Operation:** Emails are never answered. The server must support `MOVE` or `UIDPLUS`. The database remembers emails already processed. The lock is in `data/posteingang.lock`, the result without credentials or email content in `data/posteingang.log`. When an account is deleted, its entries disappear from the database; the emails in the mailbox remain.
 
-## QSL-Anfragen über /request
+## QSL requests via /request
 
-Unter `/request` können andere Funkamateure ohne Anmeldung eine QSL-Karte anfordern. Die Seite gibt es in denselben 11 Sprachen wie die Bestätigungsseite.
+At `/request` other radio amateurs can request a QSL card without signing in. The page is available in the same 11 languages as the confirmation page.
 
-1. Der Anfragende gibt beide Rufzeichen, Datum und Uhrzeit in UTC, Frequenz (MHz, kHz oder Band), Betriebsart, RST und seine E-Mail-Adresse ein. Alle Felder sind Pflicht.
-2. Verglichen werden die Rufzeichen, die Zeit innerhalb der Toleranz, das Band und die Gruppe der Betriebsart (Sprechfunk, CW, digital). Fehlt Band oder Betriebsart im Log, entfällt dieser Vergleich. Der RST-Wert wird nicht verglichen, weil Richtung und Schreibweise oft abweichen.
-3. Bei einem Treffer kann der Anfragende die Karte anfordern und optional ein eigenes Bild hochladen. Dafür gelten dieselben Regeln wie auf der Bestätigungsseite.
+1. The requester enters both callsigns, date and time in UTC, frequency (MHz, kHz or band), mode, RST and their email address. All fields are required.
+2. Compared are the callsigns, the time within the tolerance, the band and the mode group (phone, CW, digital). If band or mode is missing in the log, that comparison is skipped. The RST value is not compared because direction and notation often differ.
+3. On a match the requester can request the card and optionally upload their own image. The same rules as on the confirmation page apply.
 
-- **Automatischer Versand:** Die Voreinstellung der Station geht sofort an die angegebene Adresse. Ohne Voreinstellung gilt das zuletzt genutzte Design, sonst die Stationskarte. Eine hochgeladene Gegenkarte wird dem QSO zugeordnet und in Wavelog bestätigt. Die E-Mail-Adresse wird vor dem Versand nicht überprüft. Jedes Konto kann die Automatik unter **QSL-Anfragen** (`/anfragen`) abschalten.
-- **Freigabe:** Ohne Automatik, nach einem fehlgeschlagenen Versand und wenn qsl-mail für das QSO schon eine Karte verschickt hat, wartet die Anfrage. Die Übersicht meldet offene Anfragen. Unter **QSL-Anfragen** stehen Logdaten, Eingaben und das hochgeladene Bild. **Freigeben und senden** verschickt das gewählte Design, **Ablehnen** verwirft die Anfrage samt Bild. Je QSO ist nur eine Anfrage möglich.
-- **Systemeinstellungen:** Administratoren schalten auf derselben Seite die Funktion für alle ein oder aus und stellen die Zeittoleranz von 0 bis 120 Minuten ein (Standard 15).
-- **Hinweis auf die Landingpage:** Unter dem Inhalt der Anmelde-, Bestätigungs- und Anfrageseite lädt ein Hinweis zum Besuch der Landingpage ein. Deutsche Seiten öffnen die eingestellte Adresse (Vorgabe `https://do4xy.de/qsl-mail-landingpage/`), alle anderen `en.html` daneben, sofern die Adresse auf ein Verzeichnis oder `index.html` zeigt. Administratoren schalten den Hinweis unter **QSL-Anfragen** für alle drei Seiten gemeinsam ab und ändern dort die Ziel-URL. Standard ist an.
-- **Anfragen mit Upload:** Automatischer Versand und Freigabe setzen TNX QSL, entfernen PSE QSL und verwenden den Dankestext. Ohne eigenen Dankestext gilt die Vorgabe des Administrators. Er ersetzt auch eigene Vorlagen und enthält keinen Bestätigungslink. Bettet die übliche Vorlage die Karte mit `{{qsl_card}}` ein, übernimmt die Dankesmail das. Die Seite **E-Mail-Vorlagen** lässt den Text bearbeiten. Anfragen ohne Upload nutzen die PSE-Vorlage des Kontos oder die Admin-Vorgabe.
-- **Nutzer finden:** Gesucht wird in den Stationsprofilen aktiver Nutzer mit diesem Rufzeichen. Passt nur das Rufzeichen des Kontos, werden alle seine Stationen durchsucht. Die Rufzeichen der Stationen merkt sich qsl-mail beim Öffnen der Übersicht und frischt sie bei Anfragen höchstens täglich auf.
-- **Schutz:** Geprüft wird erst mit allen Feldern. Unbekannte Nutzer und fehlende QSOs ergeben dieselbe Meldung. Ein Treffer gilt 30 Minuten. Grenzen für Prüfungen: 10 pro Stunde und IP (IPv6 je /64), 10 pro Tag und Rufzeichenpaar, 60 pro Stunde und Station, 500 pro Stunde insgesamt. Absenden: 5 pro Tag und E-Mail-Adresse, 50 pro Tag und Konto. Die IP kommt aus `REMOTE_ADDR`; hinter einem Reverse Proxy muss der Webserver dort die echte Adresse eintragen.
-- Beide Schalter sind anfangs eingeschaltet. Schalter und Toleranz liegen in `settings` (`requests_enabled`, `request_tolerance`, `request_auto`).
+- **Automatic sending:** The station's default goes straight to the given address. Without a default the last used design applies, otherwise the station card. An uploaded return card is linked to the QSO and confirmed in Wavelog. The email address is not verified before sending. Each account can turn automatic sending off under **QSL requests** (`/anfragen`).
+- **Approval:** Without automatic sending, after a failed send and when qsl-mail has already sent a card for the QSO, the request waits. The overview reports open requests. **QSL requests** shows log data, entries and the uploaded image. **Approve and send** sends the chosen design; **Reject** discards the request with its image. Only one request per QSO is possible.
+- **System settings:** On the same page administrators switch the feature on or off for everyone and set the time tolerance from 0 to 120 minutes (default 15).
+- **Landing page teaser:** Below the content of the sign-in, confirmation and request pages a teaser invites visitors to the landing page. German pages open the configured address (default `https://do4xy.de/qsl-mail-landingpage/`), all others `en.html` next to it, provided the address points to a directory or `index.html`. Under **QSL requests** administrators turn the teaser off for all three pages together and change the target URL. It is on by default.
+- **Requests with an upload:** Automatic sending and approval set TNX QSL, clear PSE QSL and use the thank-you text. Without an own thank-you text the administrator's default applies. It also replaces own templates and contains no confirmation link. If the usual template embeds the card with `{{qsl_card}}`, the thank-you email does too. The text can be edited on the **Email templates** page. Requests without an upload follow the QSO's tick and use the matching PSE or TNX template of the account or the admin default.
+- **Finding users:** The search covers the station profiles of active users with this callsign. If only the account's callsign matches, all its stations are searched. qsl-mail remembers station callsigns when the overview is opened and refreshes them on requests at most once a day.
+- **Protection:** Checking starts only when all fields are filled. Unknown users and missing QSOs give the same message. A match is valid for 30 minutes. Limits for checks: 10 per hour and IP (IPv6 per /64), 10 per day and callsign pair, 60 per hour and station, 500 per hour in total. Submissions: 5 per day and email address, 50 per day and account. The IP comes from `REMOTE_ADDR`; behind a reverse proxy the web server must put the real address there.
+- Both switches are on initially. Switches and tolerance are in `settings` (`requests_enabled`, `request_tolerance`, `request_auto`).
 
-## Sicherung und Wiederherstellung
+## Backup and restore
 
-Administratoren finden die Seite **Sicherung** (`/sicherung`) im Menü. Im Anmeldemodus `off` gilt jeder als Administrator, die Seite ist dann ohne Anmeldung erreichbar.
+Administrators find the **Backup** page (`/sicherung`) in the menu. In sign-in mode `off` everyone counts as administrator, so the page is reachable without signing in.
 
-**Sicherung herunterladen** erzeugt ein unkomprimiertes ZIP-Archiv mit den Daten aller Konten:
+**Download backup** creates an uncompressed ZIP archive with the data of all accounts:
 
-- `data/qslmail.db`, eine konsistente Kopie der Datenbank mit Versandverlauf, Protokoll, QSL-Anfragen, Vorlagen, Layouts, Benutzern und Einstellungen
-- `data/cards/`, `data/uploads/`, `data/designs/` und `data/logos/`
-- `shared-cards/` mit den aktiven Standardkarten aus dem gemeinsamen Kartenordner
-- `manifest.json` mit Formatversion und SHA-256-Prüfsumme jeder Datei
+- `data/qslmail.db`, a consistent copy of the database with send history, log, QSL requests, templates, layouts, users and settings
+- `data/cards/`, `data/uploads/`, `data/designs/` and `data/logos/`
+- `shared-cards/` with the active standard cards from the shared card folder
+- `manifest.json` with the format version and the SHA-256 checksum of each file
 
-Nicht enthalten sind `config.toml` samt Zugangsdaten, `data/secret.key`, die Log- und Sperrdateien der Hintergrundläufe, alte Migrationskopien sowie laufende Sitzungen. Zugangsdaten sind nur dabei, wenn sie schon in der Datenbank liegen (Passwort-Hashes, verschlüsselte Wavelog-Token). Gilt am Ziel ein anderer Schlüssel, müssen die Benutzer ihren Wavelog-Token neu eintragen. Das Archiv enthält E-Mail-Adressen und gültige Bestätigungslinks.
+Not included are `config.toml` with its credentials, `data/secret.key`, the log and lock files of the background runs, old migration copies and running sessions. Credentials are included only if they are already in the database (password hashes, encrypted Wavelog tokens). If a different key applies at the destination, users must enter their Wavelog token again. The archive contains email addresses and valid confirmation links.
 
-**Wiederherstellen** läuft in zwei Schritten. **Archiv prüfen** lädt das Archiv hoch, bei Bedarf in Teilen, sodass `upload_max_filesize` und `post_max_size` nicht erhöht werden müssen. Abgelehnt werden unvollständige, beschädigte und neu gepackte Archive, Archive mit neuerer Formatversion oder unbekannten Tabellen und Spalten sowie im Modus `local` Sicherungen ohne aktiven Administrator. Danach vergleicht die Seite den aktuellen Stand mit der Sicherung. Erst mit dem Häkchen und **Daten jetzt ersetzen** werden die Daten überschrieben.
+**Restore a backup** takes two steps. **Check archive** uploads the archive, in chunks if needed, so `upload_max_filesize` and `post_max_size` need not be raised. Rejected are incomplete, damaged and repacked archives, archives with a newer format version or unknown tables and columns, and in `local` mode backups without an active administrator. The page then compares the current state with the backup. Data is overwritten only after ticking the box and choosing **Replace data now**.
 
-- Das geprüfte Archiv liegt in `data/sicherung-tmp/` und gilt eine Stunde. Abgelaufene Reste löscht der nächste Aufruf der Seite. Im Datenverzeichnis sollte etwa das Doppelte der Archivgröße frei sein.
-- Während ein Hintergrundlauf aktiv ist, wird nicht wiederhergestellt. Schlägt das Ersetzen fehl, bleiben die bisherigen Daten erhalten.
-- Übernommen werden nur Datensätze, das Schema legt die installierte Version an. Danach sind alle Sitzungen beendet.
-- Fehlende Standardkarten werden wieder ergänzt. Vorhandene Dateien im gemeinsamen Kartenordner bleiben unverändert.
+- The checked archive is in `data/sicherung-tmp/` and is valid for one hour. The next visit to the page deletes expired leftovers. About twice the archive size should be free in the data directory.
+- Restoring does not run while a background run is active. If replacing fails, the previous data is kept.
+- Only records are taken over; the installed version creates the schema. Afterwards all sessions are ended.
+- Missing standard cards are added again. Existing files in the shared card folder stay unchanged.
 
-## Hilfe
+## Help
 
-Auf jeder Betreiberseite, der Registrierung, der Vorschau und der Bestätigungsseite gibt es auf Deutsch und Englisch **Hilfe zu dieser Seite**. Die Anmeldeseite zeigt diese Hilfe nicht. Fragezeichen an Filtern, Häkchen, Designwahl, Token, Layoutfeldern und Rollen zeigen einen kurzen Hinweis. Das **Handbuch** steht im Menü unter `/handbuch` und als Text in `docs/handbuch.md`. `docs/handbuch.md` ist deutsch. Die Anfrageseite `/request` hat keine eigene Hilfe.
-
-Ein Klick auf das Rufzeichen auf Übersicht, Erhaltene Karten und QSL-Anfragen öffnet die vorhandenen QSO-Daten, die Daten des Inhabers, Bestätigung und Upload mit Datum sowie die E-Mail-Adresse. Der Status ändert sich erst nach einer Extra-Bestätigung. Eine korrigierte Adresse kann für weitere QSOs desselben Rufzeichens gelten und danach gegen QRZ, HamQTH und spätere Quellen gesperrt werden. Die Sperre erscheint als rotes geschlossenes Schloss.
+Every operator page, registration, the preview and the confirmation page offer **Help for this page** in German and English. The sign-in page and `/request` do not show this help. Question marks at individual fields show a short hint. The **Manual** is in the menu at `/handbuch`, in German and English. A more detailed German version is in [`docs/handbuch.md`](docs/handbuch.md).
 
 ## Tests
 
@@ -335,10 +374,10 @@ Ein Klick auf das Rufzeichen auf Übersicht, Erhaltene Karten und QSL-Anfragen �
 php tests/run.php
 ```
 
-Die Tests mocken Wavelog, QRZ und SMTP, nutzen einen lokalen simulierten IMAP-Server und rufen keine echten externen Dienste auf.
+The tests mock Wavelog, QRZ and SMTP, use a local simulated IMAP server and call no real external services.
 
-## Lizenz
+## Licence
 
-QSL-Mail steht unter der GNU General Public License Version 3 (GPL-3.0). Der vollständige Lizenztext liegt in [`LICENSE`](LICENSE).
+QSL-Mail is licensed under the GNU General Public License version 3 (GPL-3.0). The full licence text is in [`LICENSE`](LICENSE).
 
-Mitgelieferte Flaggen und Schriften behalten ihre eigenen Lizenzen. Die Flaggen stehen unter der MIT-Lizenz, siehe `public/static/flags/LICENSE.txt`. Die Schriften stehen unter den Lizenzen in `assets/fonts/`.
+Bundled flags and fonts keep their own licences. The flags are under the MIT licence, see `public/static/flags/LICENSE.txt`. The fonts are under the licences in `assets/fonts/`.
