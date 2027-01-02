@@ -56,7 +56,7 @@ if (!empty($inboxNav)) {
 if (!empty($noticeNav)) {
     $navItems['notices'] = [
         'label' => $tr('nav.notices'),
-        'path' => '/hinweistexte',
+        'path' => '/benachrichtigung',
         'icon' => '<path d="M1.5 2.5h13c.55 0 1 .45 1 1v.4L8 9 .5 3.9v-.4c0-.55.45-1 1-1M.5 5.4 8 10.5l7.5-5.1v6.6c0 .8-.7 1.5-1.5 1.5H2c-.8 0-1.5-.7-1.5-1.5z"/>',
     ];
 }

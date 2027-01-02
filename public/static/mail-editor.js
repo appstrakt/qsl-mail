@@ -28,6 +28,18 @@
   function insertHtml(editor, html) {
     editor.el.focus();
     const sel = window.getSelection();
+    if (cfg.notice && sel) {
+      // Keep the caret the admin left in this editor; untouched editors get the text at the end.
+      let range = editor.range;
+      if (!range || !editor.el.contains(range.startContainer)) {
+        range = document.createRange();
+        const last = editor.el.lastElementChild;
+        range.selectNodeContents(last && last.tagName === 'P' ? last : editor.el);
+        range.collapse(false);
+      }
+      sel.removeAllRanges();
+      sel.addRange(range);
+    }
     if (sel && sel.rangeCount > 0 && editor.el.contains(sel.anchorNode)) {
       const range = sel.getRangeAt(0);
       range.deleteContents();
@@ -45,6 +57,7 @@
         range.collapse(true);
         sel.removeAllRanges();
         sel.addRange(range);
+        if (cfg.notice) editor.range = range.cloneRange();
       }
     } else {
       editor.el.insertAdjacentHTML('beforeend', html);
@@ -229,6 +242,92 @@
     }
     renderPreviewInto(thanksSubject, bodyEl.value, thanksPreviewSubject, thanksPreviewBody, null, null);
   }
+
+  function noticeFilled(html, value, isLink) {
+    const holder = document.createElement('template');
+    holder.innerHTML = html;
+    holder.content.querySelectorAll('img').forEach((img) => {
+      img.replaceWith(img.getAttribute('src') === '{{logo}}' ? '{{logo}}' : '');
+    });
+    const walker = document.createTreeWalker(holder.content, NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    nodes.forEach((node) => {
+      const pieces = node.nodeValue.split('%s');
+      if (pieces.length === 1) return;
+      const link = isLink && !node.parentElement?.closest('a');
+      const frag = document.createDocumentFragment();
+      pieces.forEach((piece, index) => {
+        if (index > 0) {
+          if (link) {
+            const a = document.createElement('a');
+            a.setAttribute('href', value);
+            a.textContent = value;
+            frag.appendChild(a);
+          } else {
+            frag.appendChild(document.createTextNode(value));
+          }
+        }
+        frag.appendChild(document.createTextNode(piece));
+      });
+      node.replaceWith(frag);
+    });
+    return holder.innerHTML;
+  }
+
+  function bindNotices(notice) {
+    const call = sampleVars['{{callsign}}'] || '';
+    let fallback = null;
+    document.querySelectorAll('[data-notice-lang]').forEach((group) => {
+      const lang = group.dataset.noticeLang;
+      const defaults = notice.defaults[lang] || {};
+      const field = (key) => group.querySelector('[data-notice-field="' + key + '"]');
+      const value = (key) => {
+        const raw = field(key).value;
+        const probe = document.createElement('template');
+        probe.innerHTML = key === 'mail_subject' ? escapeHtml(raw) : raw;
+        const empty = probe.content.textContent.trim() === '' && !probe.content.querySelector('img');
+        return empty ? (defaults[key] || '') : raw;
+      };
+      const subject = field('mail_subject');
+      const render = () => {
+        const body = noticeFilled(value('mail_received'), call, false)
+          + noticeFilled(value('mail_requested'), call, false)
+          + noticeFilled(value('mail_footer'), notice.url, true);
+        const shown = replaceAllVars(value('mail_subject'), true).trim() || defaults.mail_subject || '';
+        renderPreviewInto({ value: shown }, body,
+          group.querySelector('[data-notice-preview-subject]'),
+          group.querySelector('[data-notice-preview-body]'), null, null);
+      };
+      subject.addEventListener('focus', () => { activeTarget = subject; });
+      subject.addEventListener('input', render);
+      ['mail_received', 'mail_requested', 'mail_footer'].forEach((key) => {
+        const id = field(key).id;
+        const editor = bindEditor(id + '-editor', id, render);
+        if (editor && (!fallback || (lang === notice.language && key === 'mail_received'))) fallback = editor.el;
+      });
+      render();
+    });
+    activeTarget = fallback;
+    const remember = () => {
+      const sel = window.getSelection();
+      if (!sel || sel.rangeCount === 0) return;
+      editors.forEach((editor) => {
+        if (document.activeElement === editor.el && editor.el.contains(sel.anchorNode)) {
+          editor.range = sel.getRangeAt(0).cloneRange();
+        }
+      });
+    };
+    document.addEventListener('selectionchange', remember);
+    document.querySelectorAll('.var-chip').forEach((btn) => {
+      btn.addEventListener('mousedown', (event) => {
+        remember();
+        event.preventDefault();
+      });
+    });
+  }
+
+  if (cfg.notice) bindNotices(cfg.notice);
 
   bindEditor('tpl-body-editor', 'tpl-body', renderMainPreview);
   bindEditor('thanks-body-editor', 'thanks-body', renderThanksPreview);

@@ -14,14 +14,15 @@ foreach ($variables as $item) {
 }
 require __DIR__ . '/_i18n.php';
 require __DIR__ . '/_help.php';
-$langSwitchPath = '/hinweistexte';
+$langSwitchPath = '/benachrichtigung';
 $langSwitchQuery = $stationId > 0 ? ['station_id' => (string) $stationId] : [];
+require __DIR__ . '/_mail_toolbar.php';
 $fields = [
-    'mail_subject' => ['label' => 'notices.subject', 'tip' => 'notice_subject', 'rows' => 0, 'max' => 180],
-    'mail_received' => ['label' => 'notices.received', 'tip' => 'notice_received', 'rows' => 3, 'max' => 300],
-    'mail_requested' => ['label' => 'notices.requested', 'tip' => 'notice_requested', 'rows' => 3, 'max' => 300],
-    'mail_footer' => ['label' => 'notices.footer', 'tip' => 'notice_footer', 'rows' => 3, 'max' => 500],
+    'mail_received' => ['label' => 'notices.received', 'tip' => 'notice_received'],
+    'mail_requested' => ['label' => 'notices.requested', 'tip' => 'notice_requested'],
+    'mail_footer' => ['label' => 'notices.footer', 'tip' => 'notice_footer'],
 ];
+$json = static fn(mixed $value): string => (string) json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
 ?>
 <!DOCTYPE html>
 <html lang="<?= $h($htmlLang) ?>">
@@ -54,7 +55,7 @@ $fields = [
       <section class="panel card">
         <h2><?= $h($tr('notices.heading')) ?> <?= qsl_help_tip('notice_texts') ?></h2>
         <p class="muted"><?= $h($tr('notices.intro')) ?></p>
-        <form class="auth-form" method="post" action="<?= $h($basePath) ?>/hinweistexte<?= $h($stationQuery) ?>" id="notice-texts-form">
+        <form class="auth-form" method="post" action="<?= $h($basePath) ?>/benachrichtigung<?= $h($stationQuery) ?>" id="notice-texts-form">
           <?= $csrfField ?? '' ?>
           <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
           <div class="var-panel">
@@ -77,20 +78,31 @@ $fields = [
             <?php endforeach; ?>
           </div>
 <?php foreach ($languages as $code => $language): ?>
-          <fieldset class="notice-language">
+          <fieldset class="notice-language" data-notice-lang="<?= $h($code) ?>">
             <legend><?= $h($language['label'] ?? $code) ?></legend>
-<?php foreach ($fields as $key => $field): ?>
-            <label><?= $h($tr($field['label'])) ?> <?= qsl_help_tip($field['tip']) ?>
+            <label><?= $h($tr('notices.subject')) ?> <?= qsl_help_tip('notice_subject') ?>
               <span class="auth-field">
                 <?php $authIcon = 'envelope'; require __DIR__ . '/_auth_icon.php'; ?>
-<?php if ((int) $field['rows'] === 0): ?>
-                <input type="text" name="<?= $h($code . '_' . $key) ?>" class="text-input notice-field" value="<?= $h($texts[$code][$key] ?? '') ?>" maxlength="<?= (int) $field['max'] ?>">
-<?php else: ?>
-                <textarea name="<?= $h($code . '_' . $key) ?>" class="text-input notice-field" rows="<?= (int) $field['rows'] ?>" maxlength="<?= (int) $field['max'] ?>"><?= $h($texts[$code][$key] ?? '') ?></textarea>
-<?php endif; ?>
+                <input type="text" name="<?= $h($code) ?>_mail_subject" data-notice-field="mail_subject" class="text-input" value="<?= $h($texts[$code]['mail_subject'] ?? '') ?>" maxlength="180">
               </span>
             </label>
+<?php foreach ($fields as $key => $field): $id = 'notice-' . $code . '-' . $key; ?>
+            <div class="mail-editor-block">
+              <span class="mail-editor-label"><?= $h($tr($field['label'])) ?> <?= qsl_help_tip($field['tip']) ?></span>
+              <span class="muted notice-hint"><?= $h($tr($key === 'mail_footer' ? 'notices.hint_url' : 'notices.hint_calls')) ?></span>
+              <?php $editorToolbar($id . '-editor', false); ?>
+              <div class="mail-editor" id="<?= $h($id) ?>-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="<?= $h($tr($field['label'])) ?>"><?= $texts[$code][$key] ?? '' ?></div>
+              <textarea name="<?= $h($code . '_' . $key) ?>" id="<?= $h($id) ?>" data-notice-field="<?= $h($key) ?>" class="template-textarea mail-editor-source" hidden><?= $h($texts[$code][$key] ?? '') ?></textarea>
+            </div>
 <?php endforeach; ?>
+            <div class="mail-editor-block">
+              <span class="mail-editor-label"><?= $h($tr('templates.preview')) ?></span>
+              <span class="muted notice-hint"><?= $h($tr('templates.sample')) ?><strong class="callsign"><?= $h($sample_variables['{{callsign}}'] ?? '') ?></strong> · <?= $h($sample_variables['{{band}}'] ?? '') ?> · <?= $h($sample_variables['{{freq}}'] ?? '') ?> MHz</span>
+              <div class="mail-preview-box">
+                <div class="mail-preview-header"><span class="muted"><?= $h($tr('templates.subject_label')) ?></span> <strong data-notice-preview-subject><?= $h($previews[$code]['subject'] ?? '') ?></strong></div>
+                <div class="mail-preview-body" data-notice-preview-body><div class="mail-preview-html"><?= $previews[$code]['html'] ?? '' ?></div></div>
+              </div>
+            </div>
           </fieldset>
 <?php endforeach; ?>
           <div class="row actions">
@@ -103,27 +115,17 @@ $fields = [
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
   <script>
-  (() => {
-    const form = document.getElementById('notice-texts-form');
-    if (!form) return;
-    let active = form.querySelector('.notice-field');
-    form.querySelectorAll('.notice-field').forEach((field) => {
-      field.addEventListener('focus', () => { active = field; });
-    });
-    form.querySelectorAll('.var-chip').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const token = btn.dataset.token || '';
-        const field = active || form.querySelector('.notice-field');
-        if (!field || token === '') return;
-        const start = typeof field.selectionStart === 'number' ? field.selectionStart : field.value.length;
-        const end = typeof field.selectionEnd === 'number' ? field.selectionEnd : field.value.length;
-        field.value = field.value.slice(0, start) + token + field.value.slice(end);
-        const caret = start + token.length;
-        field.focus();
-        if (typeof field.setSelectionRange === 'function') field.setSelectionRange(caret, caret);
-      });
-    });
-  })();
+  window.QSL_MAIL_EDITOR = {
+    sampleVars: <?= $json($sample_variables) ?>,
+    logoUrl: <?= $json($preview_logo_url) ?>,
+    linkPrompt: <?= $json($tr('templates.link_prompt')) ?>,
+    notice: {
+      language: <?= $json(\QslMail\I18n::language()) ?>,
+      url: <?= $json($received_url) ?>,
+      defaults: <?= $json($defaults) ?>
+    }
+  };
   </script>
+  <script src="<?= $h($basePath) ?>/static/mail-editor.js"></script>
 </body>
 </html>

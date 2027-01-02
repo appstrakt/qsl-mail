@@ -307,10 +307,14 @@ final class Application
             if ($method === 'POST' && $path === '/posteingang') {
                 return $this->switchInbox($post);
             }
-            if ($method === 'GET' && $path === '/hinweistexte') {
+            if ($method === 'GET' && $path === '/benachrichtigung') {
                 return $this->noticeTextsPage($query);
             }
-            if ($method === 'POST' && $path === '/hinweistexte') {
+            if ($method === 'GET' && $path === '/hinweistexte') {
+                $kept = array_filter(array_intersect_key($query, ['station_id' => 1, 'lang' => 1]), 'is_string');
+                return Response::redirect($this->localUrl('/benachrichtigung' . ($kept !== [] ? '?' . http_build_query($kept) : '')));
+            }
+            if ($method === 'POST' && ($path === '/benachrichtigung' || $path === '/hinweistexte')) {
                 return $this->saveNoticeTexts($post);
             }
             if ($method === 'GET' && $path === '/protokoll') {
@@ -2017,12 +2021,12 @@ final class Application
     /** @var list<string> */
     private const NOTICE_TEXT_KEYS = ['mail_subject', 'mail_received', 'mail_requested', 'mail_footer'];
 
-    /** @var array<string, int> */
+    /** @var array<string, int> Body limits include the HTML markup. */
     private const NOTICE_TEXT_LIMITS = [
         'mail_subject' => 180,
-        'mail_received' => 300,
-        'mail_requested' => 300,
-        'mail_footer' => 500,
+        'mail_received' => 5000,
+        'mail_requested' => 5000,
+        'mail_footer' => 5000,
     ];
 
     private function noticeTextsPage(array $query, ?array $draft = null, ?string $error = null, int $status = 200): Response
@@ -2030,14 +2034,48 @@ final class Application
         if (!$this->isAdmin()) {
             return $this->accessDenied(I18n::t('msg.admin_only'), 403);
         }
+        $stationId = (int) ($query['station_id'] ?? 0);
+        $sample = MailTemplates::variablesFromFields(MailTemplates::sampleFields($this->tryLoadStation($stationId)), '');
+        $sample['{{qsl_card}}'] = $sample['{{qsl_karte}}'] = '';
+        $logoUrl = $this->localUrl('/app-logo');
+        $url = $this->config->resolvedPublicBaseUrl() . '/erhaltene-karten';
+        $texts = $draft ?? $this->noticeTextFormValues();
+        $defaults = [];
+        $previews = [];
+        foreach (array_keys(I18n::languages()) as $language) {
+            foreach (self::NOTICE_TEXT_KEYS as $key) {
+                $defaults[$language][$key] = self::noticeFormValue($key, I18n::text($language, 'notice.' . $key));
+            }
+            $pick = static fn(string $key): string => ($texts[$language][$key] ?? '') !== '' ? $texts[$language][$key] : $defaults[$language][$key];
+            $call = $sample['{{callsign}}'];
+            $previews[$language] = [
+                'subject' => MailTemplates::replaceNoticeSubject($pick('mail_subject'), $sample),
+                'html' => MailTemplates::renderNotice($pick('mail_received'), $sample, $call, false, $logoUrl)['html']
+                    . MailTemplates::renderNotice($pick('mail_requested'), $sample, $call, false, $logoUrl)['html']
+                    . MailTemplates::renderNotice($pick('mail_footer'), $sample, $url, true, $logoUrl)['html'],
+            ];
+        }
         return Response::html($this->render('notice_texts', [
-            'texts' => $draft ?? $this->noticeTextFormValues(),
+            'texts' => $texts,
+            'defaults' => $defaults,
+            'previews' => $previews,
+            'sample_variables' => $sample,
+            'preview_logo_url' => $logoUrl,
+            'received_url' => $url,
             'languages' => I18n::languages(),
             'variables' => self::translatedVariables(),
             'notice' => isset($query['gespeichert']) ? I18n::t('notices.saved') : null,
             'error' => $error ?? (isset($query['fehler']) ? I18n::t('notices.error') : null),
-            'station_id' => (int) ($query['station_id'] ?? 0),
+            'station_id' => $stationId,
         ]), $status);
+    }
+
+    /** The subject stays one plain line; every other notice text is sanitized HTML. */
+    private static function noticeFormValue(string $key, string $value): string
+    {
+        return $key === 'mail_subject'
+            ? trim((string) preg_replace('/[\r\n]+/', ' ', $value))
+            : MailTemplates::noticeHtml($value);
     }
 
     private function saveNoticeTexts(array $post): Response
@@ -2048,7 +2086,8 @@ final class Application
         $draft = [];
         foreach (array_keys(I18n::languages()) as $language) {
             foreach (self::NOTICE_TEXT_KEYS as $key) {
-                $draft[$language][$key] = trim((string) ($post[$language . '_' . $key] ?? ''));
+                $raw = $post[$language . '_' . $key] ?? '';
+                $draft[$language][$key] = self::noticeFormValue($key, is_string($raw) ? $raw : '');
             }
         }
         $problem = $this->noticeTextProblem($draft);
@@ -2058,7 +2097,7 @@ final class Application
         foreach ($draft as $language => $texts) {
             foreach ($texts as $key => $value) {
                 $setting = $this->noticeSettingKey($language, $key);
-                $default = I18n::text($language, 'notice.' . $key);
+                $default = self::noticeFormValue($key, I18n::text($language, 'notice.' . $key));
                 if ($value === '' || $value === $default) {
                     $this->store->deleteGlobalSetting($setting);
                 } else {
@@ -2067,7 +2106,7 @@ final class Application
             }
         }
         $stationId = (int) ($post['station_id'] ?? 0);
-        return Response::redirect($this->localUrl('/hinweistexte?gespeichert=1' . ($stationId > 0 ? '&station_id=' . $stationId : '')));
+        return Response::redirect($this->localUrl('/benachrichtigung?gespeichert=1' . ($stationId > 0 ? '&station_id=' . $stationId : '')));
     }
 
     /** @return array<string, array<string, string>> */
@@ -2076,7 +2115,7 @@ final class Application
         $values = [];
         foreach (array_keys(I18n::languages()) as $language) {
             foreach (self::NOTICE_TEXT_KEYS as $key) {
-                $values[$language][$key] = $this->noticeTextTemplate($language, $key);
+                $values[$language][$key] = self::noticeFormValue($key, $this->noticeTextTemplate($language, $key));
             }
         }
         return $values;
@@ -2085,7 +2124,7 @@ final class Application
     /** @param array<string, array<string, string>> $draft */
     private function noticeTextProblem(array $draft): ?string
     {
-        foreach ($draft as $language => $texts) {
+        foreach ($draft as $texts) {
             foreach (self::NOTICE_TEXT_KEYS as $key) {
                 $value = $texts[$key] ?? '';
                 if ($value === '') {
@@ -2096,35 +2135,15 @@ final class Application
                 if ($length > $limit) {
                     return I18n::t('notices.error_long', $limit);
                 }
-                $needed = $this->noticePlaceholderCount(I18n::text($language, 'notice.' . $key));
-                if ($needed === null || $this->noticePlaceholderCount($value) !== $needed) {
+                $wrong = $key === 'mail_subject'
+                    ? str_contains($value, '%s')
+                    : MailTemplates::noticePlaceholderCount($value) !== 1;
+                if ($wrong) {
                     return I18n::t('notices.error_placeholder');
                 }
             }
         }
         return null;
-    }
-
-    private function noticePlaceholderCount(string $text): ?int
-    {
-        $stripped = str_replace('%%', '', $text);
-        if (preg_match('/%(?!s)/', $stripped) === 1) {
-            return null;
-        }
-        return substr_count($stripped, '%s');
-    }
-
-    private function noticeMailText(string $key, mixed ...$args): string
-    {
-        $template = $this->noticeTextTemplate(I18n::language(), $key);
-        if ($args === []) {
-            return $template;
-        }
-        try {
-            return sprintf($template, ...$args);
-        } catch (\ValueError) {
-            return sprintf(I18n::text(I18n::language(), 'notice.' . $key), ...$args);
-        }
     }
 
     private function noticeTextTemplate(string $language, string $key): string
@@ -3742,10 +3761,10 @@ final class Application
         }
         $lines = [];
         if ($received !== []) {
-            $lines[] = ['text' => $this->noticeMailText('mail_received', implode(', ', $received)), 'calls' => $received];
+            $lines[] = ['key' => 'mail_received', 'calls' => $received];
         }
         if ($requested !== []) {
-            $lines[] = ['text' => $this->noticeMailText('mail_requested', implode(', ', $requested)), 'calls' => $requested];
+            $lines[] = ['key' => 'mail_requested', 'calls' => $requested];
         }
         if ($lines === []) {
             return false;
@@ -3753,29 +3772,30 @@ final class Application
         $from = $this->config->smtpFrom !== '' ? $this->config->smtpFrom : 'qsl@localhost';
         $url = $this->config->resolvedPublicBaseUrl() . '/erhaltene-karten';
         $allCalls = array_values(array_unique(array_merge($received, $requested)));
+        $language = I18n::language();
         $previousId = $this->store->accountId();
         $previousHadAccount = $this->account !== null;
         try {
             $this->activateAccount($accountId, $this->auth === null && $accountId === Store::LEGACY_ACCOUNT_ID);
-            $subject = MailTemplates::replaceNoticeSubject(
-                $this->noticeMailText('mail_subject'),
-                $this->noticeVariables($allCalls),
-            );
-            $filled = [];
-            $usesLogo = false;
-            foreach ($lines as $line) {
-                $filled[] = $this->noticeFilledText($line['text'], $line['calls']);
-                $usesLogo = $usesLogo || MailTemplates::containsLogo($line['text']);
+            $allVariables = $this->noticeVariables($allCalls);
+            $subject = MailTemplates::replaceNoticeSubject($this->noticeTextTemplate($language, 'mail_subject'), $allVariables);
+            if ($subject === '') {
+                $subject = I18n::text($language, 'notice.mail_subject');
             }
-            $footerRaw = $this->noticeMailText('mail_footer', $url);
-            $usesLogo = $usesLogo || MailTemplates::containsLogo($footerRaw);
-            $filled[] = $this->noticeFilledText($footerRaw, $allCalls);
-            $text = implode("\n\n", $filled);
-            $message = SmtpMailer::plain($from, $email, $subject, $text);
-            if ($usesLogo) {
-                $rendered = MailTemplates::renderNotice($text, []);
-                $message['text'] = (string) ($rendered['text'] ?? $text);
-                $message['html'] = (string) ($rendered['html'] ?? '');
+            $parts = [];
+            foreach ($lines as $line) {
+                $variables = count($lines) === 1 ? $allVariables : $this->noticeVariables($line['calls']);
+                $parts[] = MailTemplates::renderNotice($this->noticeTextTemplate($language, $line['key']), $variables, implode(', ', $line['calls']));
+            }
+            $parts[] = MailTemplates::renderNotice($this->noticeTextTemplate($language, 'mail_footer'), $allVariables, $url, true);
+            $message = SmtpMailer::plain(
+                $from,
+                $email,
+                $subject,
+                implode("\n\n", array_column($parts, 'text')),
+                MailTemplates::noticeDocument(implode("\n", array_column($parts, 'html')), $language),
+            );
+            if (in_array(true, array_column($parts, 'uses_logo'), true)) {
                 $message['uses_logo'] = true;
                 $message['inline_logo_cid'] = MailTemplates::INLINE_LOGO_CID;
                 $message['inline_logo'] = MailTemplates::logoBytes();
@@ -3787,17 +3807,6 @@ final class Application
         } finally {
             $this->restoreNoticeAccount($previousId, $previousHadAccount);
         }
-    }
-
-    /** @param list<string> $callsigns */
-    private function noticeFilledText(string $text, array $callsigns): string
-    {
-        $variables = $this->noticeVariables($callsigns);
-        $keepLogo = $variables;
-        $keepLogo['{{logo}}'] = '{{logo}}';
-        $keepLogo['{{qsl_card}}'] = '';
-        $keepLogo['{{qsl_karte}}'] = '';
-        return strtr($text, MailTemplates::withLegacyAliases($keepLogo));
     }
 
     /**

@@ -44,7 +44,7 @@ Unter **Konto** kann jedes Konto eine E-Mail-Adresse eintragen und ändern. Wer 
 
 Administratoren setzen unter **Benutzer** weiter ein Startpasswort. Der Benutzer legt danach unter Konto ein eigenes Passwort fest.
 
-Optional wählt man unter Konto Hinweise zu erhaltenen oder angefragten QSL-Karten: keine Mail, sofort, oder einmal pro Tag. Die Tagesmail verschickt `php bin/hinweise.php` einmal am Tag, als derselbe Benutzer wie die Website. Die Texte dieser Mails ändert ein Administrator im Menü unter **Hinweistexte**, auf Deutsch und Englisch. Dort stehen dieselben Variablen wie in den E-Mail-Vorlagen, einschließlich `{{freq}}` und `{{logo}}`. Beim Versand werden die Variablen eingesetzt; das Logo erscheint mit 90 Pixeln. Ohne eigene Änderung gelten die bisherigen Texte.
+Optional wählt man unter Konto Hinweise zu erhaltenen oder angefragten QSL-Karten: keine Mail, sofort, oder einmal pro Tag. Die Tagesmail verschickt `php bin/hinweise.php` einmal am Tag, als derselbe Benutzer wie die Website. Die Texte dieser Mails gestaltet ein Administrator im Menü unter **Benachrichtigung** im HTML-Editor, auf Deutsch und Englisch. Der Betreff bleibt einzeilig, jede Mail enthält zusätzlich eine Textfassung. `%s` steht in den Texten zu erhaltenen und angefragten Karten für die Rufzeichen und in der Fußzeile für den Link zu den erhaltenen Karten. Dort stehen dieselben Variablen wie in den E-Mail-Vorlagen, einschließlich `{{freq}}` und `{{logo}}`. Beim Versand werden die Variablen eingesetzt; das Logo erscheint mit 90 Pixeln. Ohne eigene Änderung gelten die bisherigen Texte.
 
 Ausgesperrt im Modus `local`: `php bin/benutzer.php passwort-setzen <name>` setzt ein neues Passwort und beendet die Sitzungen dieses Benutzers.
 

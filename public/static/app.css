@@ -1483,8 +1483,11 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
   pointer-events: none;
 }
 .auth-field .text-input { padding-left: 2.15rem; }
-.notice-texts textarea.text-input { min-height: 4.6rem; resize: vertical; }
-.notice-texts .auth-field:has(textarea) .auth-field-icon { top: 0.85rem; transform: none; }
+.notice-texts .mail-editor-block { margin-top: 0; }
+.notice-texts .mail-editor { min-height: 5.5rem; }
+.notice-texts .mail-editor p, .notice-texts .mail-preview-html p { margin: 0 0 0.6rem; }
+.notice-hint { display: block; font-size: 0.84rem; margin-bottom: 0.4rem; }
+.notice-hint .callsign { display: inline; }
 .notice-language { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.85rem; }
 .notice-language legend { font-weight: 700; margin-bottom: 0.15rem; }
 .user-actions .auth-field { display: inline-block; vertical-align: middle; }

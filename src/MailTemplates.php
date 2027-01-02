@@ -490,46 +490,92 @@ final class MailTemplates
     }
 
     /**
-     * Notice mails use the logo at the size named for those mails: 90 pixels.
-     * Card mails keep the same logo markup.
+     * Safe HTML of a notice text. Texts stored before the editor existed are plain text,
+     * where %% stood for a literal percent sign.
      */
-    public const NOTICE_LOGO_PX = 90;
+    public static function noticeHtml(string $text): string
+    {
+        $text = trim(self::normalizeLineEndings($text));
+        if ($text === '') {
+            return '';
+        }
+        if (MailHtml::looksLikeHtml($text) || preg_match('/<\/?[a-z!][^>]*>/i', $text) === 1) {
+            $html = MailHtml::sanitize($text);
+        } else {
+            $html = MailHtml::sanitize(MailHtml::toEditorHtml(str_replace('%%', '%', $text)));
+        }
+        if (MailHtml::plainText($html) === '' && !str_contains($html, '<img')) {
+            return '';
+        }
+        return MailHtml::looksLikeHtml($html) ? $html : '<p>' . $html . '</p>';
+    }
+
+    /** Counts %s in the visible text; percent signs inside link addresses stay untouched. */
+    public static function noticePlaceholderCount(string $html): int
+    {
+        return substr_count(strip_tags($html), '%s');
+    }
 
     /**
-     * Replaces notice placeholders. {{logo}} stays in the HTML source and is left out of the plain text.
+     * Fills one notice text. $value replaces %s; with $link it becomes a clickable address.
      *
      * @param array<string, string> $variables
-     * @return array{text:string,html:?string,uses_logo:bool}
+     * @return array{text:string,html:string,uses_logo:bool}
      */
-    public static function renderNotice(string $text, array $variables): array
+    public static function renderNotice(string $html, array $variables, string $value, bool $link = false, ?string $logoSrc = null): array
     {
-        $variables = self::withLegacyAliases($variables);
-        $usesLogo = self::containsLogo($text);
-        $plainVars = $variables;
-        $plainVars['{{qsl_card}}'] = '';
-        $plainVars['{{qsl_karte}}'] = '';
-        $plainVars['{{logo}}'] = '';
-        $plain = strtr($text, $plainVars);
-        if (!$usesLogo) {
-            return ['text' => $plain, 'html' => null, 'uses_logo' => false];
-        }
-        $htmlVars = $variables;
-        $htmlVars['{{qsl_card}}'] = '';
-        $htmlVars['{{qsl_karte}}'] = '';
-        $escaped = htmlspecialchars($text, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $replacements = [];
-        foreach ($htmlVars as $token => $value) {
-            if ($token === '{{logo}}') {
+        $esc = static fn(string $v): string => htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $html = self::noticeHtml($html);
+        $usesLogo = self::containsLogo($html);
+        $logoSrc = $esc($logoSrc ?? 'cid:' . self::INLINE_LOGO_CID);
+        $logo = '<img src="' . $logoSrc . '" alt="QSL-Mail" width="90" height="90" style="display:block;width:90px;height:90px;margin:0 0 12px;">';
+
+        $html = (string) preg_replace_callback('/<img\b[^>]*>/i', static fn(array $m): string => self::containsLogo($m[0]) ? '{{logo}}' : '', $html);
+        $plainVars = self::withLegacyAliases($variables);
+        $plainVars['{{qsl_card}}'] = $plainVars['{{qsl_karte}}'] = $plainVars['{{logo}}'] = '';
+        $plainVars['%s'] = $value;
+        $htmlVars = array_map($esc, $plainVars);
+        $htmlVars['{{logo}}'] = $logo;
+
+        $out = '';
+        $plain = '';
+        $inLink = false;
+        $href = '';
+        $label = '';
+        foreach (preg_split('/(<[^>]*>)/', $html, -1, PREG_SPLIT_DELIM_CAPTURE) ?: [] as $part) {
+            if (str_starts_with($part, '<')) {
+                if (preg_match('/^<a\b[^>]*href="([^"]*)"/i', $part, $m) === 1) {
+                    $inLink = true;
+                    $href = html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                    $label = '';
+                } elseif ($inLink && stripos($part, '</a') === 0) {
+                    $inLink = false;
+                    $address = (string) preg_replace('/^mailto:/i', '', $href);
+                    if (preg_match('#^(https?:|mailto:)#i', $href) === 1 && trim($label) !== $address) {
+                        $plain .= ' (' . $address . ')';
+                    }
+                }
+                $out .= $part;
+                $plain .= $part;
                 continue;
             }
-            $replacements[htmlspecialchars($token, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')] = htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $filled = strtr(html_entity_decode($part, ENT_QUOTES | ENT_HTML5, 'UTF-8'), $plainVars);
+            $label .= $filled;
+            $plain .= $esc($filled);
+            $vars = $htmlVars;
+            if ($link && !$inLink) {
+                $vars['%s'] = '<a href="' . $esc($value) . '">' . $esc($value) . '</a>';
+            }
+            $out .= strtr($part, $vars);
         }
-        $replacements['{{logo}}'] = self::logoHtml('cid:' . self::INLINE_LOGO_CID, self::NOTICE_LOGO_PX);
-        $fragment = nl2br(strtr($escaped, $replacements), false);
-        $html = '<!DOCTYPE html><html lang="de"><body style="font-family:Segoe UI,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1c1a16;">'
-            . $fragment
-            . '</body></html>';
-        return ['text' => $plain, 'html' => $html, 'uses_logo' => true];
+        return ['text' => MailHtml::plainText((string) preg_replace('/(<br\s*\/?>)\r?\n/i', '$1', $plain)), 'html' => $out, 'uses_logo' => $usesLogo];
+    }
+
+    public static function noticeDocument(string $fragment, string $language): string
+    {
+        return '<!DOCTYPE html><html lang="' . htmlspecialchars($language, ENT_QUOTES, 'UTF-8')
+            . '"><body style="font-family:Segoe UI,Arial,sans-serif;font-size:15px;line-height:1.5;color:#1c1a16;">'
+            . $fragment . '</body></html>';
     }
 
     /** @param array<string, string> $variables */
@@ -543,12 +589,11 @@ final class MailTemplates
         return trim((string) preg_replace('/[\r\n]+/', ' ', $subject));
     }
 
-    private static function logoHtml(string $imgSrc, int $size = 90): string
+    private static function logoHtml(string $imgSrc): string
     {
         $safeSrc = htmlspecialchars($imgSrc, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $size = max(1, $size);
         return '<div style="margin:0 0 12px;"><img src="' . $safeSrc
-            . '" alt="QSL-Mail" width="' . $size . '" height="' . $size . '" style="display:block;width:' . $size . 'px;height:' . $size . 'px;"></div>';
+            . '" alt="QSL-Mail" width="90" height="90" style="display:block;width:90px;height:90px;"></div>';
     }
 
     private static function restoreConfirmLink(string $html, string $confirmUrl, string $linkSentinel): string

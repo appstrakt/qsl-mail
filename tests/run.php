@@ -2943,7 +2943,7 @@ $extractTopNav = static function (string $html): array {
     preg_match_all('/<a\b(?![^>]*\bhreflang=)[^>]*>(.*?)<\/a>/s', $navMatch[1], $linkMatches);
     return array_map(static fn(string $label): string => trim(strip_tags($label)), $linkMatches[1] ?? []);
 };
-$expectedNavOrder = ['Übersicht', 'Erhaltene Karten', 'QSL-Anfragen', 'E-Mail-Vorlagen', 'Kartendesign', 'Protokoll', 'Handbuch', 'Hinweistexte', 'Sicherung'];
+$expectedNavOrder = ['Übersicht', 'Erhaltene Karten', 'QSL-Anfragen', 'E-Mail-Vorlagen', 'Kartendesign', 'Protokoll', 'Handbuch', 'Benachrichtigung', 'Sicherung'];
 $protocolNavPage = $pageReloadedApp->handle('GET', '/protokoll', ['station_id' => '1']);
 check(
     $protocolNavPage->status === 200
@@ -2953,7 +2953,7 @@ check(
     && $extractTopNav($templatesNavPage->body) === $expectedNavOrder
     && $extractTopNav($designPage->body) === $expectedNavOrder
     && $extractTopNav($protocolNavPage->body) === $expectedNavOrder,
-    'Top-Navigation zeigt auf den Betreiberseiten die Reihenfolge Übersicht, Erhaltene Karten, QSL-Anfragen, E-Mail-Vorlagen, Kartendesign, Protokoll, Handbuch, Hinweistexte, Sicherung'
+    'Top-Navigation zeigt auf den Betreiberseiten die Reihenfolge Übersicht, Erhaltene Karten, QSL-Anfragen, E-Mail-Vorlagen, Kartendesign, Protokoll, Handbuch, Benachrichtigung, Sicherung'
 );
 
 $navDropdownState = static function (string $html): ?array {
@@ -3001,7 +3001,7 @@ $expectedNavHrefs = [
     '/kartendesign?station_id=1',
     '/protokoll?station_id=1',
     '/handbuch?station_id=1',
-    '/hinweistexte?station_id=1',
+    '/benachrichtigung?station_id=1',
     '/sicherung?station_id=1',
 ];
 $navDropdownOk = true;
@@ -3278,7 +3278,7 @@ $subRootNavPages = [
     'Kartendesign' => '/qsl-mail/kartendesign',
     'Protokoll' => '/qsl-mail/protokoll',
     'Handbuch' => '/qsl-mail/handbuch',
-    'Hinweistexte' => '/qsl-mail/hinweistexte',
+    'Benachrichtigung' => '/qsl-mail/benachrichtigung',
     'Sicherung' => '/qsl-mail/sicherung',
 ];
 $subRootExpectedHrefs = array_map(static fn(string $path): string => $path . '?station_id=1', array_values($subRootNavPages));
@@ -3728,7 +3728,7 @@ $sentBefore = count($authEnv->sent);
 $protectedGets = [
     '/', '/index.php', '/erhaltene-karten', '/vorlagen', '/vorlagen/export', '/kartendesign', '/kartendesigner', '/protokoll', '/handbuch', '/design/1', '/kartendesign/bild',
     '/vorschau/42', '/vorschau/42/karte', '/bestaetigen/vorschau', '/bestaetigen/vorschau/karte',
-    '/benutzer', '/konto', '/hinweistexte', '/gibt-es-nicht',
+    '/benutzer', '/konto', '/hinweistexte', '/benachrichtigung', '/gibt-es-nicht',
 ];
 $unprotected = [];
 foreach ($protectedGets as $protectedPath) {
@@ -3751,7 +3751,7 @@ $protectedPosts = [
     '/kartendesigner/speichern', '/kartendesigner/zuruecksetzen', '/kartendesigner/logo',
     '/vorlagen/speichern', '/vorlagen/loeschen', '/vorlagen/dank', '/vorlagen/import', '/erhaltene-karten/aktion',
     '/erhaltene-karten/status', '/bestaetigen/vorschau', '/abmelden', '/benutzer/anlegen', '/konto/passwort', '/konto/qth',
-    '/anfragen/automatik', '/anfragen/system', '/anfragen/senden', '/anfragen/ablehnen', '/hinweistexte',
+    '/anfragen/automatik', '/anfragen/system', '/anfragen/senden', '/anfragen/ablehnen', '/hinweistexte', '/benachrichtigung',
 ];
 $openPosts = [];
 foreach ($protectedPosts as $protectedPath) {
@@ -3911,7 +3911,7 @@ $formPages = [
     '/bestaetigen/vorschau' => ['/bestaetigen/vorschau'],
     '/benutzer' => ['/benutzer/anlegen'],
     '/konto' => ['/konto/passwort'],
-    '/hinweistexte' => ['/hinweistexte'],
+    '/benachrichtigung' => ['/benachrichtigung'],
 ];
 $formsWithoutCsrf = [];
 foreach ($formPages as $formPage => $actions) {
@@ -6028,7 +6028,7 @@ $helpPages = [
     'Konto' => $cardGet('neu', '/konto'),
     'Benutzer' => $cardGet('thomas', '/benutzer'),
     'E-Mail-Empfang' => $cardGet('thomas', '/posteingang'),
-    'Hinweistexte' => $cardGet('thomas', '/hinweistexte'),
+    'Benachrichtigung' => $cardGet('thomas', '/benachrichtigung'),
     'Sicherung' => $cardGet('thomas', '/sicherung'),
     'Vorschau' => $cardGet('neu', '/vorschau/501', ['station_id' => '15']),
     'Bestätigung' => $cardApp->handle('GET', '/bestaetigen/' . $blankToken),
@@ -8394,18 +8394,18 @@ check(
     'Hinweise gehen bei Sofort sofort, bei Keine Mail gar nicht und bei täglich gesammelt einmal am Tag'
 );
 
-$noticePage = $mailNotice->handle('GET', '/hinweistexte', [], [], [], null, $hinweisCookies);
+$noticePage = $mailNotice->handle('GET', '/benachrichtigung', [], [], [], null, $hinweisCookies);
 $noticeCsrf = csrfFrom($noticePage->body);
 $noticeAccount = $mailNotice->handle('GET', '/konto', [], [], [], null, $hinweisCookies);
 $mailNotice->store->createUser('hinweisop', LocalUserDirectory::hashPassword('hinweis-op-1'), AuthUser::ROLE_OPERATOR, false);
 [, $hinweisOpCookie] = loginAs($mailNotice, 'hinweisop', 'hinweis-op-1');
 $hinweisOpCookies = [Auth::SESSION_COOKIE => (string) $hinweisOpCookie];
-$opNoticeGet = $mailNotice->handle('GET', '/hinweistexte', [], [], [], null, $hinweisOpCookies);
-$opNoticePost = $mailNotice->handle('POST', '/hinweistexte', [], [
+$opNoticeGet = $mailNotice->handle('GET', '/benachrichtigung', [], [], [], null, $hinweisOpCookies);
+$opNoticePost = $mailNotice->handle('POST', '/benachrichtigung', [], [
     'csrf_token' => csrfFrom($mailNotice->handle('GET', '/', [], [], [], null, $hinweisOpCookies)->body),
     'de_mail_subject' => 'Fremd',
 ], [], null, $hinweisOpCookies);
-$badNotice = $mailNotice->handle('POST', '/hinweistexte', [], [
+$badNotice = $mailNotice->handle('POST', '/benachrichtigung', [], [
     'csrf_token' => $noticeCsrf,
     'de_mail_subject' => 'Hinweis ohne Platzhalter',
     'de_mail_received' => 'Karte ohne Rufzeichen',
@@ -8416,7 +8416,7 @@ $badNotice = $mailNotice->handle('POST', '/hinweistexte', [], [
     'en_mail_requested' => 'New QSL card requested: %s',
     'en_mail_footer' => 'The cards are at %s. You can change the notice choice under Account.',
 ], [], null, $hinweisCookies);
-$saveNotice = $mailNotice->handle('POST', '/hinweistexte', [], [
+$saveNotice = $mailNotice->handle('POST', '/benachrichtigung', [], [
     'csrf_token' => $noticeCsrf,
     'de_mail_subject' => 'QSL-Hinweis geändert',
     'de_mail_received' => 'Geänderte Karte erhalten: %s',
@@ -8427,7 +8427,7 @@ $saveNotice = $mailNotice->handle('POST', '/hinweistexte', [], [
     'en_mail_requested' => 'Changed card requested: %s',
     'en_mail_footer' => 'Changed footer: %s',
 ], [], null, $hinweisCookies);
-$noticePageSaved = $mailNotice->handle('GET', '/hinweistexte', ['gespeichert' => '1'], [], [], null, $hinweisCookies);
+$noticePageSaved = $mailNotice->handle('GET', '/benachrichtigung', ['gespeichert' => '1'], [], [], null, $hinweisCookies);
 $mailNotice->handle('POST', '/konto/email', [], [
     'csrf_token' => $hinweisCsrf, 'email' => 'hinweis@example.org', 'notify_mode' => Store::NOTIFY_IMMEDIATE,
 ], [], null, $hinweisCookies);
@@ -8438,7 +8438,7 @@ $customMail = $mailNoticeEnv->sent[count($mailNoticeEnv->sent) - 1] ?? [];
 $mailNotice->notifyAccount($mailNotice->store->accountId(), Store::NOTICE_REQUESTED, 'DL8YYY');
 $customMailEn = $mailNoticeEnv->sent[count($mailNoticeEnv->sent) - 1] ?? [];
 \QslMail\I18n::use('de');
-$resetNotice = $mailNotice->handle('POST', '/hinweistexte', [], [
+$resetNotice = $mailNotice->handle('POST', '/benachrichtigung', [], [
     'csrf_token' => csrfFrom($noticePageSaved->body),
     'de_mail_subject' => 'Neue QSL-Karte · QSL-Mail',
     'de_mail_received' => 'Neue QSL-Karte erhalten: %s',
@@ -8459,31 +8459,31 @@ check(
     && str_contains($noticePage->body, 'New QSL card · QSL-Mail')
     && str_contains($noticePage->body, 'auth-field-icon')
     && str_contains($noticePage->body, 'Hilfe zu dieser Seite')
-    && str_contains($noticePage->body, '/hinweistexte')
+    && str_contains($noticePage->body, '/benachrichtigung')
     && !str_contains($noticeAccount->body, 'name="de_mail_subject"')
     && str_contains($noticeAccount->body, 'Hinweise zu QSL-Karten')
     && $opNoticeGet->status === 403
     && $opNoticePost->status === 403
-    && !str_contains($mailNotice->handle('GET', '/', [], [], [], null, $hinweisOpCookies)->body, '/hinweistexte')
+    && !str_contains($mailNotice->handle('GET', '/', [], [], [], null, $hinweisOpCookies)->body, '/benachrichtigung')
     && $badNotice->status === 400
-    && str_contains($badNotice->body, 'genau einem %s')
-    && ($saveNotice->headers['Location'] ?? '') === '/hinweistexte?gespeichert=1'
+    && str_contains($badNotice->body, 'genau ein %s')
+    && ($saveNotice->headers['Location'] ?? '') === '/benachrichtigung?gespeichert=1'
     && str_contains($noticePageSaved->body, 'QSL-Hinweis geändert')
-    && str_contains($noticePageSaved->body, 'Die Hinweistexte wurden gespeichert.')
+    && str_contains($noticePageSaved->body, 'Die Benachrichtigung wurde gespeichert.')
     && count($mailNoticeEnv->sent) === $beforeCustom + 3
     && ($customMail['subject'] ?? '') === 'QSL-Hinweis geändert'
     && str_contains((string) ($customMail['text'] ?? ''), 'Geänderte Karte erhalten: DL9ZZZ')
     && str_contains((string) ($customMail['text'] ?? ''), 'Geänderte Fußzeile:')
     && ($customMailEn['subject'] ?? '') === 'Changed QSL notice'
     && str_contains((string) ($customMailEn['text'] ?? ''), 'Changed card requested: DL8YYY')
-    && ($resetNotice->headers['Location'] ?? '') === '/hinweistexte?gespeichert=1'
+    && ($resetNotice->headers['Location'] ?? '') === '/benachrichtigung?gespeichert=1'
     && ($defaultMail['subject'] ?? '') === 'Neue QSL-Karte · QSL-Mail'
     && str_contains((string) ($defaultMail['text'] ?? ''), 'Neue QSL-Karte erhalten: DL7XXX')
-    && ($defaultMail['html'] ?? '') === ''
+    && str_contains((string) ($defaultMail['html'] ?? ''), '<p>Neue QSL-Karte erhalten: DL7XXX</p>')
     && $mailNotice->store->getGlobalSetting('notice_text_de_mail_subject') === null,
-    'Administrator speichert Hinweistexte für Deutsch und Englisch, der Versand nimmt sie, Betreiber dürfen nicht ändern'
+    'Administrator speichert Benachrichtigung für Deutsch und Englisch, der Versand nimmt sie, Betreiber dürfen nicht ändern'
 );
-$noticeVarPage = $mailNotice->handle('GET', '/hinweistexte', [], [], [], null, $hinweisCookies);
+$noticeVarPage = $mailNotice->handle('GET', '/benachrichtigung', [], [], [], null, $hinweisCookies);
 $noticeVarTokens = [];
 foreach (\QslMail\MailTemplates::variableDefinitions() as $noticeVar) {
     $noticeVarTokens[] = (string) $noticeVar['token'];
@@ -8494,7 +8494,7 @@ foreach ($noticeVarTokens as $noticeVarToken) {
         $noticeVarMissing[] = $noticeVarToken;
     }
 }
-$saveVarNotice = $mailNotice->handle('POST', '/hinweistexte', [], [
+$saveVarNotice = $mailNotice->handle('POST', '/benachrichtigung', [], [
     'csrf_token' => csrfFrom($noticeVarPage->body),
     'de_mail_subject' => 'Hinweis {{callsign}}',
     'de_mail_received' => 'Karte erhalten: %s auf {{freq}} {{logo}}',
@@ -8508,8 +8508,8 @@ $saveVarNotice = $mailNotice->handle('POST', '/hinweistexte', [], [
 $mailNotice->notifyAccount($mailNotice->store->accountId(), Store::NOTICE_RECEIVED, 'DL1ABC');
 $varNoticeMail = $mailNoticeEnv->sent[count($mailNoticeEnv->sent) - 1] ?? [];
 $varNoticeMime = (new SmtpMailer(new Config(smtpHost: 'smtp.test', smtpFrom: 'qsl@example.org')))->mime($varNoticeMail);
-$resetVarNotice = $mailNotice->handle('POST', '/hinweistexte', [], [
-    'csrf_token' => csrfFrom($mailNotice->handle('GET', '/hinweistexte', [], [], [], null, $hinweisCookies)->body),
+$resetVarNotice = $mailNotice->handle('POST', '/benachrichtigung', [], [
+    'csrf_token' => csrfFrom($mailNotice->handle('GET', '/benachrichtigung', [], [], [], null, $hinweisCookies)->body),
     'de_mail_subject' => 'Neue QSL-Karte · QSL-Mail',
     'de_mail_received' => 'Neue QSL-Karte erhalten: %s',
     'de_mail_requested' => 'Neue QSL-Karte angefragt: %s',
@@ -8525,7 +8525,7 @@ check(
     && in_array('{{logo}}', $noticeVarTokens, true)
     && str_contains($noticeVarPage->body, 'data-token="{{freq}}"')
     && str_contains($noticeVarPage->body, 'data-token="{{logo}}"')
-    && ($saveVarNotice->headers['Location'] ?? '') === '/hinweistexte?gespeichert=1'
+    && ($saveVarNotice->headers['Location'] ?? '') === '/benachrichtigung?gespeichert=1'
     && ($varNoticeMail['subject'] ?? '') === 'Hinweis DL1ABC'
     && str_contains((string) ($varNoticeMail['text'] ?? ''), 'Karte erhalten: DL1ABC auf 14.2')
     && !str_contains((string) ($varNoticeMail['text'] ?? ''), '{{freq}}')
@@ -8537,8 +8537,67 @@ check(
     && str_contains($varNoticeMime, 'Content-ID: <qsl-logo@qsl-mail>')
     && str_contains($varNoticeMime, 'image/png')
     && str_contains($varNoticeMime, 'width="90"')
-    && ($resetVarNotice->headers['Location'] ?? '') === '/hinweistexte?gespeichert=1',
-    'Hinweistexte bieten dieselben Variablen wie die Vorlagen, der Versand setzt Frequenz und Logo mit 90 Pixeln ein'
+    && ($resetVarNotice->headers['Location'] ?? '') === '/benachrichtigung?gespeichert=1',
+    'Die Benachrichtigung bietet dieselben Variablen wie die Vorlagen, der Versand setzt Frequenz und Logo mit 90 Pixeln ein'
+);
+$noticeOldPath = $mailNotice->handle('GET', '/hinweistexte', ['station_id' => '1'], [], [], null, $hinweisCookies);
+$noticeAccountId = $mailNotice->store->accountId();
+$mailNotice->store->setGlobalSetting('notice_text_de_mail_received', "Alter Text 100%% & mehr: %s\nZeile zwei");
+$noticeLegacyPage = $mailNotice->handle('GET', '/benachrichtigung', [], [], [], null, $hinweisCookies);
+$mailNotice->notifyAccount($noticeAccountId, Store::NOTICE_RECEIVED, 'DL1ABC');
+$noticeLegacyMail = end($mailNoticeEnv->sent);
+$noticePost = static fn(array $values) => $mailNotice->handle('POST', '/benachrichtigung', [], $values + ['csrf_token' => $noticeCsrf], [], null, $hinweisCookies);
+$noticeTooLong = $noticePost(['de_mail_received' => '<p>%s ' . str_repeat('a', 5000) . '</p>']);
+$noticeTwice = $noticePost(['de_mail_received' => '<p>%s <b>%s</b></p>']);
+$noticeHtmlSave = $noticePost([
+    'de_mail_subject' => "Neu\n{{callsign}}",
+    'de_mail_received' => '<p onclick="x()"><strong>Erhalten:</strong> %s {{freq}} {{logo}}</p><script>alert(1)</script><ul><li>100% sicher</li></ul>',
+    'de_mail_requested' => '<p><em>Angefragt:</em> %s</p>',
+    'de_mail_footer' => '<p>Karten: %s <a href="https://example.org/a%20b">Info</a> <a href="javascript:alert(1)">weg</a></p>',
+    'en_mail_received' => '<p>New QSL card received: %s</p>',
+]);
+$noticeStored = (string) $mailNotice->store->getGlobalSetting('notice_text_de_mail_received');
+$noticeStoredFooter = (string) $mailNotice->store->getGlobalSetting('notice_text_de_mail_footer');
+$noticeHtmlPage = $mailNotice->handle('GET', '/benachrichtigung', [], [], [], null, $hinweisCookies);
+$mailNotice->notifyAccount($noticeAccountId, Store::NOTICE_RECEIVED, 'DL1ABC');
+$noticeHtmlMail = end($mailNoticeEnv->sent);
+$noticeHtmlMime = (new SmtpMailer(new Config(smtpHost: 'smtp.test', smtpFrom: 'qsl@example.org')))->mime($noticeHtmlMail);
+$mailNotice->store->saveAccountContact('hinweis@example.org', Store::NOTIFY_DAILY, $noticeAccountId);
+$mailNotice->notifyAccount($noticeAccountId, Store::NOTICE_RECEIVED, 'DL1ABC');
+$mailNotice->notifyAccount($noticeAccountId, Store::NOTICE_RECEIVED, 'DL3AAA');
+$mailNotice->notifyAccount($noticeAccountId, Store::NOTICE_REQUESTED, 'DL1ABC');
+$noticeDaily = $mailNotice->sendDailyNotices('2027-01-02');
+$noticeDailyMail = end($mailNoticeEnv->sent);
+$noticePost([]);
+check(
+    ($noticeOldPath->headers['Location'] ?? '') === '/benachrichtigung?station_id=1'
+    && str_contains($noticeLegacyPage->body, '<title>Benachrichtigung · QSL-Mail</title>')
+    && !str_contains($noticeLegacyPage->body, 'Hinweistexte')
+    && substr_count($noticeLegacyPage->body, 'contenteditable="true"') === 6
+    && str_contains($noticeLegacyPage->body, '/static/mail-editor.js')
+    && str_contains($noticeLegacyPage->body, '<p>Alter Text 100% &amp; mehr: %s<br>')
+    && str_contains((string) $noticeLegacyMail['text'], "Alter Text 100% & mehr: DL1ABC\nZeile zwei"),
+    'Benachrichtigung ersetzt Hinweistexte, der alte Pfad leitet weiter und gespeicherte Texte bleiben erhalten'
+);
+check(
+    $noticeTooLong->status === 400 && $noticeTwice->status === 400
+    && ($noticeHtmlSave->headers['Location'] ?? '') === '/benachrichtigung?gespeichert=1'
+    && str_contains($noticeStored, '<strong>Erhalten:</strong> %s')
+    && !str_contains($noticeStored, 'script') && !str_contains($noticeStored, 'onclick') && !str_contains($noticeStoredFooter, 'javascript')
+    && $mailNotice->store->getGlobalSetting('notice_text_en_mail_received') === null
+    && str_contains($noticeHtmlPage->body, '<strong>Erhalten:</strong> DL1SEP')
+    && ($noticeHtmlMail['subject'] ?? '') === 'Neu DL1ABC'
+    && str_contains((string) $noticeHtmlMail['html'], '<strong>Erhalten:</strong> DL1ABC 14.2 <img')
+    && str_contains((string) $noticeHtmlMail['html'], '/erhaltene-karten">')
+    && str_contains((string) $noticeHtmlMail['text'], "Erhalten: DL1ABC 14.2\n100% sicher")
+    && str_contains((string) $noticeHtmlMail['text'], 'Info (https://example.org/a%20b)')
+    && str_contains($noticeHtmlMime, 'text/plain') && str_contains($noticeHtmlMime, 'text/html')
+    && $noticeDaily['sent'] === 1
+    && str_contains((string) $noticeDailyMail['html'], '<strong>Erhalten:</strong> DL1ABC, DL3AAA')
+    && str_contains((string) $noticeDailyMail['html'], '<em>Angefragt:</em> DL1ABC')
+    && str_contains((string) $noticeDailyMail['text'], 'Erhalten: DL1ABC, DL3AAA')
+    && !str_contains((string) $noticeDailyMail['html'], '%s'),
+    'HTML-Benachrichtigungen werden bereinigt gespeichert und mit %s, Variablen, Logo und Textalternative versendet, auch täglich'
 );
 
 $wlForgot = $wlApp->handle('GET', '/anmelden');
