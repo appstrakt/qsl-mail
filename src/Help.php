@@ -27,6 +27,7 @@ final class Help
             'backup',
             'requests',
             'login',
+            'register',
             'preview',
             'confirm',
             'confirm_tnx',

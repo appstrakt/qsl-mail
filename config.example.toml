@@ -74,10 +74,11 @@ review_retention_days = 0
 #   off     keine Anmeldung (Standard)
 #   local   eigene Benutzer in der SQLite-Datenbank; ersten Administrator vorher anlegen:
 #           php bin/benutzer.php admin-anlegen <name>
-#   wavelog Anmeldung mit dem Rufzeichen des Wavelog-Kontos; beim ersten Mal (und bei vergessenem
-#           Passwort) mit dem persönlichen Wavelog-API-v2-Token, danach mit eigenem Passwort.
-#           Jeder Wavelog-Benutzer darf sich anmelden. Administrator ist das Wavelog-Konto, dem
-#           wavelog_token gehört.
+#   wavelog Anmeldung mit Wavelog-Benutzername und Wavelog-Passwort; der lokale Administrator
+#           aus dem Installer nutzt sein lokales Passwort. Den persönlichen Wavelog-API-v2-Token
+#           trägt man nach der Anmeldung unter Konto ein. Jeder Wavelog-Benutzer darf sich anmelden.
+#           Administratoren sind der lokale Administrator, das Wavelog-Konto, dem wavelog_token
+#           gehört, und die im Installer als Administrator übernommenen Wavelog-Konten.
 # Unbekannte Werte gelten als "local". Die Bestätigungsseiten für QSL-Empfänger bleiben immer öffentlich.
 # Jedes Konto sieht nur seine eigenen QSOs, Karten, Vorlagen, Designs und Protokolle.
 mode = "off"

@@ -70,7 +70,7 @@ $langSwitchQuery = [];
 <?php endif; ?>
         <p class="row actions"><a class="button secondary" href="<?= $h($basePath) ?>/anmelden"><?= $h($tr('register.to_login')) ?></a></p>
       </section>
-      <?php qsl_page_help('login', false); ?>
+      <?php qsl_page_help('register', false); ?>
     </div>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>

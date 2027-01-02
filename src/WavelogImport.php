@@ -103,7 +103,7 @@ final class WavelogImport
     /**
      * Reads Wavelog accounts without passwords. Access is read-only.
      *
-     * @return array{ok:bool,error:?string,users:list<array{username:string,callsign:string,role:string}>,readonly:bool}
+     * @return array{ok:bool,error:?string,users:list<array{username:string,callsign:string,role:string,user_id:int}>,readonly:bool}
      */
     public static function readUsers(string $relativePath, string $appRoot): array
     {
@@ -124,7 +124,10 @@ final class WavelogImport
         }
         $db = $opened['db'];
         $table = '`' . $opened['prefix'] . 'users`';
-        $result = $db->query('SELECT user_name, user_callsign, user_type FROM ' . $table . ' ORDER BY user_name ASC');
+        $result = $db->query('SELECT user_id, user_name, user_callsign, user_type FROM ' . $table . ' ORDER BY user_name ASC');
+        if ($result === false) {
+            $result = $db->query('SELECT user_name, user_callsign, user_type FROM ' . $table . ' ORDER BY user_name ASC');
+        }
         if ($result === false) {
             $db->close();
             return ['ok' => false, 'error' => 'users_unreadable', 'users' => [], 'readonly' => true];
@@ -140,6 +143,7 @@ final class WavelogImport
                 'username' => $username,
                 'callsign' => $callsign,
                 'role' => ((string) ($row['user_type'] ?? '')) === '99' ? AuthUser::ROLE_ADMIN : AuthUser::ROLE_OPERATOR,
+                'user_id' => (int) ($row['user_id'] ?? 0),
             ];
         }
         $db->close();

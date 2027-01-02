@@ -734,7 +734,7 @@ final class Installer
         } elseif ($step === 'admin') {
             $html .= '<h2>' . $this->h($t('admin')) . '</h2><p>' . $this->h($t('admin_intro')) . '</p>';
             if (($draft['users_from'] ?? '') === 'wavelog') {
-                $html .= '<p class="help">' . $this->h($t('admin_after_import')) . '</p><ul>';
+                $html .= '<p class="help">' . $this->h($t(($draft['auth_mode'] ?? '') === Auth::MODE_WAVELOG ? 'admin_after_import_wavelog' : 'admin_after_import')) . '</p><ul>';
                 foreach ($this->importedUsers($draft) as $user) {
                     $role = $this->effectiveRole($draft, $user) === AuthUser::ROLE_ADMIN ? $t('users_role_admin') : $t('users_role_operator');
                     $html .= '<li>' . $this->h($user['callsign'] . ' · ' . $user['username'] . ' · ' . $role) . '</li>';
@@ -825,6 +825,15 @@ final class Installer
         if (($draft['users_from'] ?? '') !== 'wavelog') {
             return;
         }
+        if (($draft['auth_mode'] ?? '') === Auth::MODE_WAVELOG) {
+            $admins = [];
+            foreach ($this->importedUsers($draft) as $user) {
+                if ($user['user_id'] > 0 && $this->keepsAdmin($draft, $user)) {
+                    $admins[] = $user['user_id'];
+                }
+            }
+            $store->setGrantedWavelogAdmins($admins);
+        }
         foreach ($this->importedUsers($draft) as $user) {
             $username = $this->localUsername($user);
             if ($username === null || $store->getUserByUsername($username) !== null) {
@@ -836,7 +845,7 @@ final class Installer
 
     /**
      * @param array<string,string> $draft
-     * @return list<array{username:string,callsign:string,role:string}>
+     * @return list<array{username:string,callsign:string,role:string,user_id:int}>
      */
     private function importedUsers(array $draft): array
     {
@@ -853,6 +862,7 @@ final class Installer
                 'username' => (string) ($row['username'] ?? ''),
                 'callsign' => (string) ($row['callsign'] ?? ''),
                 'role' => (($row['role'] ?? '') === AuthUser::ROLE_ADMIN) ? AuthUser::ROLE_ADMIN : AuthUser::ROLE_OPERATOR,
+                'user_id' => (int) ($row['user_id'] ?? 0),
             ];
         }
         return $users;

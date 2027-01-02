@@ -725,6 +725,13 @@ check(
 check(str_contains($confirm->body, 'card-a6'), 'Bestätigungsseite begrenzt Karte auf DIN A6');
 $confirmPickDe = $app->handle('GET', '/bestaetigen/' . $token, ['lang' => 'de'], [], [], 'en-US')->body;
 $confirmPickEn = $app->handle('GET', '/bestaetigen/' . $token, ['lang' => 'en'], [], [], 'de-DE')->body;
+$confirmPickFr = $app->handle('GET', '/bestaetigen/' . $token, ['lang' => 'fr'], [], [], 'de-DE')->body;
+check(
+    str_contains($confirmPickFr, 'This page belongs to the link in the QSL email.')
+    && !str_contains($confirmPickFr, 'Diese Seite gehört zum Link')
+    && str_contains($confirmPickDe, 'Diese Seite gehört zum Link'),
+    'Hilfe auf fremdsprachigen Bestätigungsseiten erscheint auf Englisch'
+);
 check(
     str_contains($confirmPickDe, 'for="confirm-file">Datei auswählen</label>')
     && str_contains($confirmPickDe, '>Keine Datei ausgewählt</span>')
@@ -4089,6 +4096,7 @@ $enableReg = $authApp->handle('POST', '/benutzer/registrierung', [], [
 ], [], null, $adminCookies);
 $loginRegOpen = $authApp->handle('GET', '/anmelden');
 $registerForm = $authApp->handle('GET', '/registrieren');
+check(str_contains($registerForm->body, 'data-help-page="register"'), 'Registrierungsseite hat eine eigene Hilfe');
 $registerCsrf = (string) setCookieValue($registerForm, Auth::LOGIN_CSRF_COOKIE);
 $registerOk = $authApp->handle('POST', '/registrieren', [], [
     'csrf_token' => $registerCsrf, 'username' => 'neu1', 'password' => 'eigenes-passwort', 'password_repeat' => 'eigenes-passwort',
@@ -4592,6 +4600,30 @@ check(
     $wlNoAppCookie !== null && $wlNoAppToken->app->store->getWavelogUser(1)['role'] === AuthUser::ROLE_OPERATOR
     && $wlNoAppToken->app->store->accountIdForIdentity('wavelog', '1') !== Store::LEGACY_ACCOUNT_ID,
     'Ohne App-Token ist ein Wavelog-Konto Betreiber und übernimmt die bisherigen Daten nicht'
+);
+
+$grantEnv = new Harness(sampleQso());
+$grantEnv->fake->logins = [
+    'do4xy' => ['password' => 'wavelog-geheim-1', 'user_id' => 1, 'callsign' => 'DO4XY'],
+    'dl5adm' => ['password' => 'wavelog-geheim-5', 'user_id' => 5, 'callsign' => 'DL5ADM'],
+    'dl6usr' => ['password' => 'wavelog-geheim-6', 'user_id' => 6, 'callsign' => 'DL6USR'],
+];
+$grantStore = $grantEnv->app->store;
+$grantStore->createUser('DL6USR', \QslMail\LocalUserDirectory::hashPassword('zufall-passwort-6'), AuthUser::ROLE_ADMIN, true);
+$grantStore->setGrantedWavelogAdmins([5]);
+$grantEnv->app->auth = new Auth($grantStore, Auth::MODE_WAVELOG, null, new WavelogUserDirectory($grantStore, $grantEnv->fake));
+loginAs($grantEnv->app, 'dl5adm', 'wavelog-geheim-5');
+loginAs($grantEnv->app, 'dl6usr', 'wavelog-geheim-6');
+loginAs($grantEnv->app, 'do4xy', 'wavelog-geheim-1');
+$grantRole = $grantStore->getWavelogUser(5)['role'] ?? '';
+$grantStore->deleteWavelogUser(5);
+check(
+    $grantRole === AuthUser::ROLE_ADMIN
+    && ($grantStore->getWavelogUser(6)['role'] ?? '') === AuthUser::ROLE_OPERATOR
+    && $grantStore->accountIdForIdentity('wavelog', '5') !== Store::LEGACY_ACCOUNT_ID
+    && $grantStore->accountIdForIdentity('wavelog', '1') === Store::LEGACY_ACCOUNT_ID
+    && $grantStore->grantedWavelogAdmins() === [],
+    'Im Installer gewählte Adminrolle wirkt im Modus wavelog; gleichnamige lokale Admins vergeben keine Rechte'
 );
 
 $wlTokenInName = loginAs($wlApp, $opToken, $opToken);
@@ -5971,7 +6003,7 @@ $neuReset = $cardApp->handle('POST', '/kartendesigner/zuruecksetzen', [], [
     'station_id' => '15', 'design' => (string) $neuOwnId,
 ], [], null, $cardCookies['neu']);
 check(
-    str_contains(urldecode((string) ($neuReset->headers['Location'] ?? '')), 'Die Karte wird wieder wie bisher beschriftet')
+    str_contains(urldecode((string) ($neuReset->headers['Location'] ?? '')), 'Es gilt das nächste vorhandene Layout oder die bisherige Beschriftung')
     && $cardGet('neu', '/vorschau/501/karte', ['station_id' => '15', 'design' => (string) $neuOwnId])->body === $neuPreviewBefore->body,
     'Layout zurücksetzen stellt die bisherige Kartenbeschriftung wieder her'
 );
@@ -9208,6 +9240,51 @@ check(
     && !str_contains((string) ($chefTnxMail['text'] ?? ''), '/bestaetigen/')
     && !str_contains((string) ($chefTnxMail['text'] ?? ''), 'confirm receipt'),
     'Eigene Kopie bleibt beim Konto; PSE-Versand bestätigt, TNX-Versand ohne Bestätigung'
+);
+
+$roleApp->handle('POST', '/vorlagen/speichern', [], [
+    'csrf_token' => $annaCsrf, 'id' => (string) $annaPse['id'], 'kind' => 'pse',
+    'name' => 'Annas PSE', 'subject' => 'Anna {{callsign}}', 'body' => '<p>ANNA PSE {{confirm_link}}</p>',
+], [], null, $annaCookies);
+$annaAccount = (int) $roleApp->store->accountIdForIdentity('local', (string) $roleApp->store->getUserByUsername('anna')['id']);
+$roleApp->store->useAccount($annaAccount);
+$annaUnticked = $roleApp->store->sendMailTemplate('pse');
+$roleApp->handle('POST', '/vorlagen/speichern', [], [
+    'csrf_token' => $annaCsrf, 'vorgabe' => 'tnx', 'save_as_new' => '1', 'kind' => 'tnx',
+    'name' => 'Annas TNX', 'subject' => 'TNX {{callsign}}', 'body' => '<p>ANNA TNX</p>',
+], [], null, $annaCookies);
+$roleApp->store->useAccount($annaAccount);
+check(
+    $annaUnticked['name'] === 'Admin PSE' && $roleApp->store->sendMailTemplate('tnx')['name'] === 'Annas TNX',
+    'Ohne Häkchen gilt die Admin-Vorgabe; eine Kopie der Vorgabe wird angehakt'
+);
+
+$tickDir = tempDir();
+$tickStore = new Store($tickDir);
+$tickA = $tickStore->createAccount('a');
+$tickB = $tickStore->createAccount('b');
+$tickStore->useAccount($tickA);
+$tickStore->saveMailTemplate(null, 'A alt', 'S', 'Text', false, 'pse');
+$tickStore->saveMailTemplate(null, 'A neu', 'S', 'Text', false, 'pse');
+$tickFresh = $tickStore->sendMailTemplate('pse')['name'];
+$tickStore->useAccount($tickB);
+$tickStore->saveMailTemplate(null, 'B angehakt', 'S', 'Text', true, 'pse');
+$tickStore->saveMailTemplate(null, 'B neuer', 'S', 'Text', false, 'pse');
+$tickStore->deleteGlobalSetting('mail_template_ticked_only');
+$tickStore = new Store($tickDir);
+$tickStore->useAccount($tickA);
+$tickMigrated = $tickStore->sendMailTemplate('pse');
+$tickStore->useAccount($tickB);
+$tickKept = $tickStore->sendMailTemplate('pse')['name'];
+$tickStore->useAccount($tickA);
+$tickStore->saveMailTemplate($tickMigrated['id'], 'A neu', 'S', 'Text', false, 'pse');
+$tickStore = new Store($tickDir);
+$tickStore->useAccount($tickA);
+check(
+    $tickFresh === $tickStore->adminMailTemplate('pse')['name']
+    && $tickMigrated['name'] === 'A neu' && $tickKept === 'B angehakt'
+    && $tickStore->sendMailTemplate('pse')['name'] === $tickFresh,
+    'Migration hakt die bisher verwendete eigene Vorlage einmalig an'
 );
 
 $popupQsoA = sampleQso();

@@ -1,6 +1,6 @@
 # Install QSL-Mail
 
-This guide follows the code at commit `263e93b`. New installations use the browser installer. Do not put real passwords or tokens in this document.
+This guide follows the code in this repository. New installations use the browser installer. Do not put real passwords or tokens in this document.
 
 ## 1. Get the code
 
@@ -77,7 +77,7 @@ Choose the default language of the operator pages: English or German.
 Choose the later sign-in mode, separate from the users question:
 
 - **Local users:** sign in with a username and password stored in this app.
-- **Wavelog accounts:** the administrator signs in with the local name and the password set below. Other users sign in with their Wavelog username and Wavelog password. The personal API v2 token can be entered after sign-in. The owner of the token entered above is also a QSL-Mail administrator.
+- **Wavelog accounts:** the administrator signs in with the local name and the password set below. Other users sign in with their Wavelog username and Wavelog password. The personal API v2 token can be entered after sign-in. The owner of the token entered above is also a QSL-Mail administrator, as are the Wavelog administrators kept in the user import.
 
 Both modes close the operator pages without a sign-in.
 
@@ -98,7 +98,7 @@ The package starts with the administrator `admin`. You may rename the account. E
 
 Use the steps at the top to go back and correct an earlier page. Values already entered stay filled in.
 
-If users were taken over from Wavelog, the list is shown again. Those Wavelog passwords were not copied. The start administrator password must still be changed.
+If users were taken over from Wavelog, the list is shown again. Those Wavelog passwords were not copied. In local mode each account gets a random password nobody knows; after installation set a start password for each user under **Users** with **Reset password**. In Wavelog mode the ticked Wavelog administrators become QSL-Mail administrators when they sign in with their Wavelog credentials. The start administrator password must still be changed.
 
 ### Write configuration
 

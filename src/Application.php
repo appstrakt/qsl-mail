@@ -478,7 +478,7 @@ final class Application
 
     private function useConfirmHelpLanguage(string $lang): void
     {
-        I18n::use(I18n::has($lang) ? $lang : I18n::FALLBACK);
+        I18n::use(I18n::has($lang) ? $lang : 'en');
     }
 
     /** @return list<array{token:string,label:string,group:string,description:string}> */
@@ -3041,7 +3041,7 @@ final class Application
             || $this->store->legacyAccountClaimed(WavelogUserDirectory::SOURCE);
         $claimsLegacy = !$legacyTaken && match ($user->source) {
             LocalUserDirectory::SOURCE => $user->ref === (string) $this->store->firstUserId(),
-            WavelogUserDirectory::SOURCE => $user->isAdmin(),
+            WavelogUserDirectory::SOURCE => $user->isAdmin() && $this->auth?->wavelogDirectory()?->grantedOnly() !== true,
             default => false,
         };
         $accountId = $claimsLegacy ? Store::LEGACY_ACCOUNT_ID : $this->store->createAccount($user->username);
@@ -4921,7 +4921,8 @@ final class Application
             if ($saveAdmin) {
                 $saved = $this->store->saveAdminMailTemplate($adminKind, $name, $subject, $body);
             } else {
-                if ($saveAsNew && $kind === '' && in_array($adminKind, [MailTemplates::KIND_PSE, MailTemplates::KIND_TNX], true)) {
+                if ($saveAsNew && in_array($adminKind, [MailTemplates::KIND_PSE, MailTemplates::KIND_TNX], true)) {
+                    // The default's form has no tick box; a copy of it is meant for sending.
                     $kind = $adminKind;
                     $makeDefault = true;
                 }

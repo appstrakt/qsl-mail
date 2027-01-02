@@ -145,7 +145,7 @@ return array (
     'notices.title' => 'Benachrichtigung · QSL-Mail',
     'notices.subtitle' => 'Texte der QSL-Benachrichtigungen für Deutsch und Englisch',
     'notices.heading' => 'Benachrichtigung',
-    'notices.intro' => 'Diese Texte gehen per E-Mail, wenn eine QSL-Karte erhalten oder angefragt wurde. Der Editor formatiert sie wie in den E-Mail-Vorlagen. Dieselben Variablen lassen sich einfügen, einschließlich {{freq}} und {{logo}}. Ohne eigene Änderung gelten die bisherigen Texte. Unter Konto bleibt nur die Wahl, ob und wann die Mail kommt.',
+    'notices.intro' => 'Diese Texte gehen per E-Mail, wenn eine QSL-Karte erhalten oder angefragt wurde. Der Editor formatiert sie wie in den E-Mail-Vorlagen. Variablen wie {{freq}} und {{logo}} lassen sich einfügen; {{confirm_link}} und {{qsl_card}} bleiben leer. Ohne eigene Änderung gelten die bisherigen Texte. Unter Konto bleibt nur die Wahl, ob und wann die Mail kommt.',
     'notices.subject' => 'Betreff',
     'notices.received' => 'Karte erhalten',
     'notices.requested' => 'Karte angefragt',
@@ -345,7 +345,7 @@ return array (
     'designer.down' => 'Runter',
     'designer.delete' => 'Element entfernen',
     'designer.save' => 'Layout speichern',
-    'designer.reset_confirm' => 'Layout entfernen? Die Karte wird wieder wie bisher beschriftet.',
+    'designer.reset_confirm' => 'Gespeichertes Layout entfernen? Danach gilt das nächste vorhandene Layout (Administrator oder mitgelieferte Vorgabe), sonst die bisherige Beschriftung.',
     'designer.reset' => 'Bisherige Beschriftung wiederherstellen',
     'designer.back' => 'Zurück zu den Designs',
     'designer.rendered' => 'Gerenderte Karte',
@@ -379,7 +379,7 @@ return array (
     'templates.heading' => 'Vorlagen',
     'templates.new' => '+ Neue Vorlage',
     'templates.default_badge' => 'Standard',
-    'templates.pick_on_overview' => 'Beim Versand gilt die Vorlage zum gesetzten Häkchen PSE QSL oder TNX QSL.',
+    'templates.pick_on_overview' => 'TNX QSL nutzt die TNX-Vorlage, sonst gilt die PSE-Vorlage. Verwendet wird die angehakte eigene Vorlage, andernfalls die Vorgabe.',
     'templates.create' => 'Neue E-Mail-Vorlage anlegen',
     'templates.edit' => 'Vorlage bearbeiten: %s',
     'templates.name' => 'Vorlagenname',
@@ -457,7 +457,7 @@ return array (
     'inbox.on' => 'Eingeschaltet',
     'inbox.off' => 'Ausgeschaltet',
     'inbox.reply_addr' => 'Antwortadresse: %s',
-    'inbox.off_hint' => 'Solange der Empfang aus ist, gehen neue Mails ohne Hinweis auf die Antwortmöglichkeit hinaus. Antworten, die trotzdem im Postfach ankommen, bleiben dort liegen und werden nach dem Einschalten verarbeitet.',
+    'inbox.off_hint' => 'Solange der Empfang aus ist, gehen neue Mails ohne die Antwortadresse des Empfangs hinaus. Antworten, die trotzdem im Postfach ankommen, bleiben dort liegen und werden nach dem Einschalten verarbeitet.',
     'inbox.turn_on' => 'Empfang einschalten',
     'inbox.turn_off' => 'Empfang ausschalten',
     'inbox.saved_on' => 'Der E-Mail-Empfang ist eingeschaltet.',
@@ -668,7 +668,7 @@ return array (
     'handbook.intro' => 'Die Abläufe in der Reihenfolge, in der man sie braucht. Kurze Hinweise zu einzelnen Feldern stehen als Fragezeichen auf der jeweiligen Seite.',
     'handbook.toc' => 'Abschnitte',
     'msg.not_found_design' => 'Kartendesign nicht gefunden.',
-    'msg.layout_removed' => 'Layout entfernt. Die Karte wird wieder wie bisher beschriftet.',
+    'msg.layout_removed' => 'Layout entfernt. Es gilt das nächste vorhandene Layout oder die bisherige Beschriftung.',
     'msg.fields_saved' => 'Kartenfelder gespeichert',
     'msg.need_design' => 'Kein Kartendesign gewählt. Vor dem Versand genau ein Design für diesen Versandlauf auswählen und bestätigen.',
     'msg.design_unconfirmed' => 'Das Kartendesign für diesen Versandlauf wurde nicht bestätigt. Design prüfen, Bestätigung anhaken und erneut senden.',
@@ -1081,25 +1081,26 @@ return array (
       'intro' => 'Hier wählt man die Station, filtert die QSOs und verschickt die Papierkarten per E-Mail.',
       'items' => 
       array (
-        0 => 'Stationsprofil: wechselt die Station, deren QSOs und Standardkarte geladen werden.',
-        1 => 'Als gesendet markierte Papier-QSLs ausblenden: blendet Verbindungen aus, deren Papier-QSL in Wavelog als gesendet oder ignoriert steht. Standardmäßig aus. Die Wahl bleibt gespeichert.',
-        2 => 'Elektronisch bestätigte QSOs ausblenden: blendet QSOs aus, die in Wavelog bei LoTW, eQSL, Club Log oder QRZ als bestätigt gelten. Standardmäßig an. Wer den Filter noch nie umgestellt hat, sieht ihn an. Eine schon gespeicherte Wahl bleibt erhalten.',
-        3 => 'Rufzeichen: zeigt QSOs, deren Rufzeichen den eingegebenen Teil enthält, ohne Beachtung der Großschreibung. Leer zeigt wieder alle. Die Suche bleibt mit den Filtern und der Seitenlänge erhalten.',
-        4 => 'Zeilen pro Seite: 10, 20, 50 oder 100. Die Zahl bleibt gespeichert.',
-        5 => 'Auswahlhäkchen: nur QSOs mit gefundener E-Mail lassen sich für den Versand ankreuzen. Die Übersicht zeigt die Adresse aus dem QSO oder aus dem gespeicherten Ergebnis. Fehlt sie, holt der Hintergrundlauf sie bei QRZ und danach bei HamQTH. Bis dahin steht „Adresse wird gesucht“.',
-        6 => 'Hintergrundlauf: php bin/adressen.php, auf dem Server etwa alle 15 Minuten. Ein zweiter Lauf startet nicht, solange der erste noch arbeitet. Ein Lauf lässt sich auch von Hand starten.',
-        7 => 'PSE QSL, TNX QSL und Kommentar: werden beim Ändern gespeichert und auf die Karte gedruckt. Es kann nur PSE QSL oder TNX QSL gesetzt sein. Wer eines anhakt, entfernt das andere. Ohne eigene Wahl gilt TNX QSL, wenn Wavelog das QSO als empfangen führt, sonst PSE QSL.',
-        8 => 'Bestätigung und Upload: zeigen mit Datum, ob der Empfang bestätigt ist und ob eine Gegenkarte vorliegt, egal ob per Upload, E-Mail-Antwort oder QSL-Anfrage. Nach einem TNX-QSL-Versand steht die Bestätigung auf bestätigt, ein Upload wird nicht erwartet.',
-        18 => 'Rufzeichen: öffnet ein Fenster mit den vorhandenen QSO-Daten, den Daten des Inhabers, dem Status und der E-Mail-Adresse. Der Status lässt sich dort nur nach einer Extra-Bestätigung ändern.',
-        9 => 'Vorschau: öffnet die Karte dieses QSOs mit dem gerade gewählten Design.',
+        0 => 'Offene QSL-Anfragen: Warten Anfragen auf Freigabe, führt ein Hinweis oben auf die Seite QSL-Anfragen.',
+        1 => 'Stationsprofil: wechselt die Station, deren QSOs und Stationskarte geladen werden.',
+        2 => 'Als gesendet markierte Papier-QSLs ausblenden: blendet Verbindungen aus, deren Papier-QSL in Wavelog als gesendet oder ignoriert steht. Standardmäßig aus. Die Wahl bleibt gespeichert.',
+        3 => 'Elektronisch bestätigte QSOs ausblenden: blendet QSOs aus, die in Wavelog bei LoTW, eQSL, Club Log oder QRZ als bestätigt gelten. Standardmäßig an. Wer den Filter noch nie umgestellt hat, sieht ihn an. Eine schon gespeicherte Wahl bleibt erhalten.',
+        4 => 'Rufzeichen: zeigt QSOs, deren Rufzeichen den eingegebenen Teil enthält, ohne Beachtung der Großschreibung. Leer zeigt wieder alle. Die Suche bleibt mit den Filtern und der Seitenlänge erhalten.',
+        5 => 'Zeilen pro Seite: 10, 20, 50 oder 100. Die Zahl bleibt gespeichert.',
+        6 => 'Auswahlhäkchen: nur QSOs mit E-Mail-Adresse lassen sich für den Versand ankreuzen. Eine im Rufzeichen-Fenster eingetragene Adresse hat Vorrang vor der Adresse im QSO. Danach gilt die Adresse aus dem QSO, sonst das gespeicherte Suchergebnis. Fehlt sie, holt der Hintergrundlauf sie bei QRZ und danach bei HamQTH. Bis dahin steht „Adresse wird gesucht“. Ohne Treffer oder wenn weder QRZ noch HamQTH eingerichtet ist, steht „keine E-Mail“.',
+        7 => 'Hintergrundlauf: php bin/adressen.php, auf dem Server etwa alle 15 Minuten. Ein zweiter Lauf startet nicht, solange der erste noch arbeitet. Ein Lauf lässt sich auch von Hand starten.',
+        8 => 'Klick auf das Rufzeichen: öffnet ein Fenster mit den vorhandenen QSO-Daten, den Daten des Inhabers, dem Status und der E-Mail-Adresse. Eine eingetragene oder korrigierte Adresse kann für weitere QSOs desselben Rufzeichens gelten. Danach lässt sich das Rufzeichen sperren. Eine gesperrte Adresse zeigt ein rotes geschlossenes Schloss und wird weder vom Adresslauf noch von neu geladenen QSOs überschrieben. Ein Klick auf das Schloss hebt die Sperre auf.',
+        9 => 'Status im Rufzeichen-Fenster: Eine Änderung gilt erst nach einer Extra-Bestätigung und wirkt lokal und in Wavelog. „Bestätigung setzen“ bestätigt das QSO. „Bestätigung öffnen“ nimmt die Bestätigung zurück und setzt in Wavelog qsl_rcvd auf N. „Upload zurücksetzen“ entfernt die Gegenkarte aus der Zuordnung und öffnet auch die Bestätigung. „Versand zurücksetzen“ verwirft den Versand, macht seinen Bestätigungslink ungültig und setzt in Wavelog qsl_sent und qsl_rcvd auf N.',
         10 => 'Flagge hinter dem Rufzeichen: zeigt das Herkunftsland aus den QSO-Daten von Wavelog. Darüberfahren, Fokussieren oder Antippen nennt den deutschen Landesnamen. Fehlt das Land, erscheint keine Flagge.',
         11 => 'Rufzeichen zeigen die 0 als durchgestrichene Null. Gespeichert und gesucht wird die normale Ziffer 0.',
-        12 => 'Kartendesign für diesen Versandlauf: genau ein Design wählen und die Bestätigung setzen. Ohne beides bleibt der Versand gesperrt. Vorausgewählt ist die festgelegte Voreinstellung, sonst das zuletzt genutzte Design. Wurde die voreingestellte Karte gelöscht, weist ein Hinweis darauf hin.',
-        13 => 'E-Mail-Vorlage: gilt für diesen Versandlauf. Vorlagen bearbeiten führt zur Vorlagenseite. Vorausgewählt ist die beim letzten Versand genutzte Vorlage.',
-        14 => 'Ausgewählte Karten senden: verschickt die angekreuzten QSOs. Kartenfelder speichern sichert Häkchen und Kommentare, ohne zu senden.',
-        15 => 'Offene QSL-Anfragen: Warten Anfragen auf Freigabe, führt ein Hinweis oben auf die Seite QSL-Anfragen.',
-        16 => 'Sprache: Im Menü oben rechts lässt sich unterhalb der Menüpunkte zwischen Deutsch und Englisch wechseln.',
-        17 => 'Administratoren können unter Konto die Synchronisation ausschalten. Dann zeigt die Übersicht das QSL-Mail-Logo, den Hinweis „Synchronisation deaktiviert“ und die lokale Statistik für Tag, Monat, Jahr und Insgesamt. Sync aktivieren stellt die QSO-Liste wieder her.',
+        12 => 'PSE QSL, TNX QSL und Kommentar: werden beim Ändern gespeichert und auf die Karte gedruckt. Es kann nur PSE QSL oder TNX QSL gesetzt sein, beide dürfen leer bleiben. Wer eines anhakt, entfernt das andere. Ohne eigene Wahl gilt TNX QSL, wenn Wavelog das QSO als empfangen führt, sonst PSE QSL.',
+        13 => 'Bestätigung und Upload: zeigen mit Datum, ob der Empfang bestätigt ist und ob eine Gegenkarte vorliegt, egal ob per Upload, E-Mail-Antwort oder QSL-Anfrage. Nach einem TNX-QSL-Versand steht die Bestätigung auf bestätigt, ein Upload wird nicht erwartet.',
+        14 => 'Vorschau: öffnet die Karte dieses QSOs mit dem gerade gewählten Design.',
+        15 => 'Kartendesign für diesen Versandlauf: genau ein Design wählen und die Bestätigung setzen. Ohne beides bleibt der Versand gesperrt. Vorausgewählt ist die festgelegte Voreinstellung, sonst das zuletzt genutzte Design. Wurde die voreingestellte Karte gelöscht, weist ein Hinweis darauf hin.',
+        16 => 'E-Mail-Vorlagen für diesen Versand: zeigt die verwendeten Vorlagen. qsl-mail wählt die E-Mail-Vorlage je QSO selbst: TNX QSL nutzt die TNX-Vorlage, PSE QSL die PSE-Vorlage mit Bestätigungslink. Sind beide Häkchen leer, gilt ebenfalls die PSE-Vorlage mit Bestätigungslink, in Wavelog wird das QSO aber als gesendet markiert (qsl_sent=Y). Vorlagen bearbeiten führt zur Vorlagenseite.',
+        17 => 'Ausgewählte Karten senden: verschickt die angekreuzten QSOs. Kartenfelder speichern sichert Häkchen und Kommentare, ohne zu senden.',
+        18 => 'Administratoren können unter Konto die Synchronisation ausschalten. Dann zeigt die Übersicht das QSL-Mail-Logo, den Hinweis „Synchronisation deaktiviert“ und die lokale Statistik für Tag, Monat, Jahr und Insgesamt. Sync aktivieren stellt die QSO-Liste wieder her.',
+        19 => 'Sprache: Im Menü oben rechts lässt sich unterhalb der Menüpunkte zwischen Deutsch und Englisch wechseln.',
       ),
     ),
     'received' => 
@@ -1128,15 +1129,15 @@ return array (
       'items' => 
       array (
         0 => 'Vorgaben des Administrators: PSE QSL und TNX QSL. Andere Konten sehen die Texte und können sie als eigene Kopie speichern, aber nicht ändern.',
-        1 => 'Eigene Vorlagen: nur dieses Konto sieht und bearbeitet sie. Eine eigene PSE- oder TNX-Vorlage gilt beim Versand dieses Kontos statt der Vorgabe.',
+        1 => 'Eigene Vorlagen: nur dieses Konto sieht und bearbeitet sie. Eine eigene Vorlage gilt nur, wenn ihr Häkchen „Für PSE-QSL-Versand dieses Kontos verwenden“ oder „Für TNX-QSL-Versand dieses Kontos verwenden“ gesetzt ist. Je Art kann eine Vorlage angehakt sein. Ist keine angehakt, gilt die Vorgabe des Administrators. Eine Kopie einer Vorgabe wird automatisch angehakt.',
         2 => 'Neue Vorlage: legt eine weitere eigene Vorlage an. Die Liste links öffnet eine vorhandene.',
         3 => 'Vorlagenname, Betreff und Text: Betreff und Text dürfen Platzhalter enthalten.',
         4 => 'Verfügbare Variablen: ein Klick fügt den Platzhalter an der Cursorposition ein. Beim Versand wird er durch die Daten des QSOs ersetzt. {{band}} zeigt das Band, etwa 20m. {{freq}} zeigt die Frequenz in MHz, etwa 14.2.',
         5 => 'Die QSL-Karte wird immer als PNG angehängt. {{qsl_card}} zeigt sie zusätzlich an dieser Stelle in der E-Mail. {{logo}} setzt das QSL-Mail-Logo.',
-        6 => 'PSE QSL und TNX QSL schließen sich aus. Der Versand nimmt die passende Vorlage. Die TNX-Vorlage enthält keinen Bestätigungslink und keine Aufforderung zum Upload.',
+        6 => 'PSE QSL und TNX QSL schließen sich aus. qsl-mail wählt die E-Mail-Vorlage je QSO selbst: TNX QSL nutzt die TNX-Vorlage, PSE QSL die PSE-Vorlage mit Bestätigungslink. Sind beide Häkchen leer, gilt ebenfalls die PSE-Vorlage mit Bestätigungslink, in Wavelog wird das QSO aber als gesendet markiert (qsl_sent=Y). Die TNX-Vorlage enthält keinen Bestätigungslink und keine Aufforderung zum Upload.',
         7 => 'Vorlage speichern, Als neue Kopie speichern und Vorlage löschen gelten für eigene Vorlagen. Die Vorgaben des Administrators lassen sich nicht löschen.',
         8 => 'Live-Vorschau: zeigt Betreff und Text mit Beispieldaten. Bestätigungsseite ansehen öffnet die Vorschau der Empfängerseite.',
-        9 => 'Ist der Empfang per E-Mail eingeschaltet, gehen Antworten an die eingestellte Empfangsadresse. Der Text der Mail ist der Text der zum Häkchen passenden Vorlage.',
+        9 => 'Ist der Empfang per E-Mail eingeschaltet, gehen Antworten an die eingestellte Empfangsadresse. Das gilt auch für manuell verschickte TNX-QSL-Mails: Eine darauf gesendete Karte wird übernommen. Ausgenommen ist die Dankesmail für QSL-Anfragen mit hochgeladenem Bild. qsl-mail fügt keinen Hinweis auf diese Möglichkeit ein. Wer Empfänger darauf hinweisen will, schreibt das selbst in die Vorlage.',
         10 => 'QSL-Anfragen mit hochgeladener Karte: Für diese Antworten gilt anstelle aller Vorlagen der Dankestext unten. Er lässt sich bearbeiten und enthält keinen Bestätigungslink.',
         11 => 'Standardtexte exportieren und importieren: nur der Administrator. Die Datei mailtexte.json enthält die Vorgaben für PSE QSL, TNX QSL und den Dankestext. php bin/mailtexte.php export und import übernehmen dieselben Texte auf einer anderen Installation.',
       ),
@@ -1148,15 +1149,15 @@ return array (
       'intro' => 'Hier liegen die Karten, die vor einem Versand auf der Übersicht gewählt werden.',
       'items' => 
       array (
-        0 => 'Stationsprofil: bestimmt, welche Standardkarte, welche eigenen Kopien und welche Voreinstellung oder welches zuletzt genutzte Design angezeigt werden.',
+        0 => 'Stationsprofil: bestimmt, welche Stationskarte, welche eigenen Kopien und welche Voreinstellung oder welches zuletzt genutzte Design angezeigt werden.',
         1 => 'Eigene Designs: nur dieses Konto sieht sie. Jeder Upload kommt als weiteres Design dazu.',
         2 => 'Standardkarten: liegen in assets/karten und stehen allen Benutzern zur Auswahl. Ablegen, Umbenennen und Entfernen kann nur ein Administrator. Entfernen geht nur, solange kein laufender Versand die Karte nutzt.',
-        3 => 'Standardkarte: entsteht aus Rufzeichen, Ort, Land und Locator des eigenen Wavelog-Stationsprofils, sobald ein Token hinterlegt ist. Gilt für die Station ein eigenes QTH von der Kontoseite, wird dieses als Ort verwendet.',
+        3 => 'Stationskarte (in der Liste „Standardkarte“ mit dem Rufzeichen): entsteht aus Rufzeichen, Ort, Land und Locator des eigenen Wavelog-Stationsprofils, sobald ein Token hinterlegt ist. Gilt für die Station ein eigenes QTH von der Kontoseite, wird dieses als Ort verwendet.',
         4 => 'Format: DIN A6, quer oder hoch. PNG, JPEG oder WebP, Seitenverhältnis ungefähr A6. Die Datei wird auf 150 dpi skaliert.',
         5 => 'Layout bearbeiten: öffnet den Kartendesigner für dieses Design.',
         6 => 'Umbenennen und Entfernen: bei eigenen Designs für das eigene Konto, bei Standardkarten für Administratoren. Bereits versendete Karten bleiben im Protokoll nachvollziehbar.',
-        7 => 'Ohne Stationsprofil: Stationen und die Standardkarte erscheinen erst, wenn unter Konto ein Wavelog-Token hinterlegt ist.',
-        8 => 'Geänderte Standardkarte: Wer als Benutzer das Layout einer Standardkarte ändert, bekommt eine eigene Kopie für die gewählte Station unter Eigene Designs. Kopie löschen stellt für diese Station die unveränderte Standardkarte wieder her. Das gilt auch für die Standardkarte aus dem Stationsprofil. Speichert ein Administrator das Layout einer gemeinsamen Standardkarte, gilt es für alle ohne eigene Kopie.',
+        7 => 'Ohne Stationsprofil: Stationen und die Stationskarte erscheinen erst, wenn unter Konto ein Wavelog-Token hinterlegt ist.',
+        8 => 'Geänderte Standardkarte: Wer als Benutzer das Layout einer Standardkarte ändert, bekommt eine eigene Kopie für die gewählte Station unter Eigene Designs. Kopie löschen stellt für diese Station die unveränderte Standardkarte wieder her. Das gilt auch für die Stationskarte. Speichert ein Administrator das Layout einer gemeinsamen Standardkarte, gilt es für alle ohne eigene Kopie.',
         9 => 'Als Voreinstellung festlegen: Diese Karte wird beim Versand für die Station immer vorausgewählt und wird auch für automatische Antworten auf QSL-Anfragen verwendet. Wird sie gelöscht, gilt wieder das zuletzt genutzte Design und ein Hinweis erscheint. Voreinstellung aufheben nimmt die Wahl zurück.',
       ),
     ),
@@ -1168,15 +1169,16 @@ return array (
       'items' => 
       array (
         0 => 'QSO für die Vorschau: füllt die Felder mit einem echten QSO der Station. Ohne QSO zeigt die Karte nur freie Texte. Administratoren können stattdessen Beispieldaten wählen, die alle Felder füllen, wahlweise mit dem Kreuz bei PSE QSL oder bei TNX QSL. Sie dienen nur der Vorschau und gelangen weder in den Versand noch nach Wavelog.',
-        1 => 'Felder: antippen oder auf die Karte ziehen. Verfügbar sind Rufzeichen, Datum (UTC), Time (UTC), Band, Frequenz, Modus, RST gesendet und empfangen, Name, QTH, Locator, eigenes Rufzeichen, QTH, Locator und Land sowie PSE QSL, TNX QSL und Kommentar. Band zeigt das Band, etwa 20m. Frequenz zeigt die Frequenz in MHz, etwa 14.2.',
+        1 => 'Felder: antippen oder auf die Karte ziehen. Verfügbar sind Rufzeichen, Datum (UTC), Time (UTC), Band, Frequenz, Modus, RST gesendet und empfangen, Name, QTH, Locator, Eigenes Rufzeichen, Eigenes QTH, Eigener Locator und Eigenes Land sowie PSE QSL, TNX QSL und Kommentar. Band zeigt das Band, etwa 20m. Frequenz zeigt die Frequenz in MHz, etwa 14.2.',
         2 => 'PSE QSL und TNX QSL: gedruckt wird nur ein Kreuz, und nur wenn das Häkchen in der Übersicht gesetzt ist. Der Feldtext erscheint nicht. Das Feld ist ein Zeichen breit und hoch, passend zur Schriftgröße. Ist das Häkchen aus, bleibt die Stelle leer. Ein schon platziertes Feld übernimmt Kreuz und Zeichengröße, ohne neu gesetzt zu werden. Ein leerer Kommentar bleibt leer. Es wird höchstens eines der beiden Kreuze gedruckt.',
         3 => 'Freier Text: bis zu 200 Zeichen, danach auf der Karte verschieben.',
         4 => 'Eigenschaften: Schrift Sans, Serif oder Mono, Größe 6 bis 48 pt, Fett, Farbe, Ausrichtung links, Mitte oder rechts, Breite 5 bis 100 Prozent der Karte. PSE QSL und TNX QSL bleiben ein Zeichen breit; die Breite folgt der Schriftgröße. Neue Felder starten mit Mono und 9 pt.',
         5 => 'Verschieben: ziehen oder die Tasten Hoch, Links, Rechts und Runter. Element entfernen löscht nur das gewählte Element.',
         6 => 'Layout speichern: gilt für dieses Design. Bei einer gemeinsamen Standardkarte speichert ein Administrator das Layout für alle Benutzer ohne eigenes Layout. Andere Benutzer bekommen eine eigene Kopie für die gewählte Station, die spätere Änderungen des Administrators nicht überschreiben. Die Kartendatei bleibt unverändert.',
-        7 => 'Bisherige Beschriftung wiederherstellen: löscht das gespeicherte Layout. Bei der eigenen Kopie einer gemeinsamen Standardkarte gilt danach wieder das Layout des Administrators. Gibt es kein Layout, wird die Karte wie bisher beschriftet.',
-        8 => 'Gerenderte Karte: erscheint, sobald ein Layout gespeichert ist und ein QSO gewählt wurde.',
+        7 => 'Bisherige Beschriftung wiederherstellen: löscht das gespeicherte Layout. Danach gilt das nächste vorhandene Layout: bei einer eigenen Kopie das des Administrators, dann das mitgelieferte Vorgabelayout der fünf mitgelieferten Karten, sonst die bisherige feste Beschriftung.',
+        8 => 'Gerenderte Karte und Gerenderte Vorschau: erscheinen, sobald ein Layout vorhanden und ein QSO gewählt ist. Vor dem Öffnen von Gerenderte Karte werden ungespeicherte Änderungen gespeichert.',
         9 => 'Logo: PNG, JPEG oder WebP mit höchstens 2 MB und 2000 Pixeln je Seite. Es lässt sich auf der Karte verschieben und in der Breite ändern. Vorher und vor einem Wechsel von QSO oder Sprache werden ungespeicherte Änderungen am Layout gespeichert.',
+        10 => 'Vorgabelayout: Die fünf mitgelieferten Karten bringen ein Layout mit Logo mit. Es gilt, solange weder ein Benutzer noch ein Administrator ein eigenes Layout gespeichert hat. Persönliche Kopien übernehmen das Logo der Standardkarte.',
       ),
     ),
     'protocol' => 
@@ -1205,16 +1207,16 @@ return array (
         0 => 'Angemeldet als: zeigt Name und Rolle. QSOs, Karten, Designs, Vorlagen, Filter und Protokoll dieses Kontos sieht nur dieses Konto.',
         1 => 'Im Benutzernamen und im Rufzeichen erscheint die 0 als durchgestrichene Null. Gespeichert bleibt die normale Ziffer 0.',
         2 => 'Passwort ändern: nur wenn qsl-mail das Passwort dieses Kontos verwaltet. Neue Passwörter brauchen die angezeigte Mindestlänge.',
-        12 => 'E-Mail-Adresse: gilt für dieses Konto. Darüber kann ein vergessenes lokales Passwort zurückgesetzt werden. Hinweise zu erhaltenen oder angefragten QSL-Karten sind optional: keine Mail, sofort oder einmal pro Tag.',
-        3 => 'Im Modus Wavelog melden sich Benutzer mit Wavelog-Benutzername und Wavelog-Passwort an. Der lokale Administrator nutzt sein lokales Passwort. Ein vergessenes lokales Passwort lässt sich mit hinterlegter E-Mail-Adresse zurücksetzen.',
-        4 => 'Wavelog-API-Token: nötig für QSOs, Stationsprofile und Wavelog-Updates dieses Kontos. Erforderlich sind station:read, qso:read und qso:write. Empfohlen sind lookup:read und confirmation:read.',
-        5 => 'Token prüfen und speichern: der Token wird bei Wavelog geprüft, verschlüsselt gespeichert und danach nicht mehr angezeigt.',
-        6 => 'Verbindung prüfen: testet den hinterlegten Token, ohne ihn zu ersetzen.',
-        7 => 'Status: hinterlegt, Token aus der Konfiguration, von Wavelog abgelehnt, nicht lesbar oder nicht hinterlegt. Ohne Token zeigt qsl-mail für dieses Konto keine QSOs.',
-        8 => 'Eigenes QTH: Vorrang hat das QTH aus Wavelog. Je Stations-ID kann ein eigenes QTH eingetragen werden, das nur gilt, wenn es in Wavelog fehlt oder ausdrücklich ersetzt werden soll. Erlaubt sind bis zu 80 Zeichen. Ein leeres Feld stellt das QTH aus Wavelog wieder her.',
-        9 => 'Karten exportieren: lädt verschickte Karten, eingegangene Antworten und Bilder aus offenen QSL-Anfragen dieses Kontos als ZIP-Datei herunter.',
-        10 => 'Konto löschen: zuerst die Karten exportieren. Der Button bleibt grau, bis das Häkchen gesetzt ist. Danach fragt die Seite, ob die Karten exportiert wurden und ob wirklich gelöscht werden soll. Dann entfällt das Konto mit Karten, Designs, Layouts, Vorlagen, Anfragen und Einstellungen. Gemeinsame Standardkarten und die Daten in Wavelog bleiben. Der letzte lokale Administrator kann sein Konto nicht löschen.',
-        11 => 'Sync deaktivieren: nur für Administratoren, im Abschnitt Wavelog-API-Token. Schaltet die Synchronisation für dieses Administratorkonto aus. Sync aktivieren schaltet sie wieder ein.',
+        3 => 'Im Modus Wavelog melden sich Benutzer mit Wavelog-Benutzername und Wavelog-Passwort an. Der lokale Administrator nutzt sein lokales Passwort.',
+        4 => 'E-Mail-Adresse: gilt für dieses Konto. Darüber kann ein vergessenes lokales Passwort zurückgesetzt werden. Benachrichtigungen zu erhaltenen oder angefragten QSL-Karten (Hinweise zu QSL-Karten) sind optional: keine Mail (Standard), sofort oder einmal pro Tag.',
+        5 => 'Wavelog-API-Token: nötig für QSOs, Stationsprofile und Wavelog-Updates dieses Kontos. Erforderlich sind station:read, qso:read und qso:write. Empfohlen sind lookup:read und confirmation:read.',
+        6 => 'Token prüfen und speichern: der Token wird bei Wavelog geprüft, verschlüsselt gespeichert und danach nicht mehr angezeigt.',
+        7 => 'Verbindung prüfen: testet den hinterlegten Token, ohne ihn zu ersetzen.',
+        8 => 'Status: hinterlegt, Token aus der Konfiguration, von Wavelog abgelehnt, nicht lesbar oder nicht hinterlegt. Ohne Token zeigt qsl-mail für dieses Konto keine QSOs.',
+        9 => 'Sync deaktivieren: nur für Administratoren, im Abschnitt Wavelog-API-Token. Schaltet die Synchronisation für dieses Administratorkonto aus. Sync aktivieren schaltet sie wieder ein.',
+        10 => 'Eigenes QTH: Vorrang hat das QTH aus Wavelog. Je Stations-ID kann ein eigenes QTH eingetragen werden, das nur gilt, wenn es in Wavelog fehlt oder ausdrücklich ersetzt werden soll. Erlaubt sind bis zu 80 Zeichen. Ein leeres Feld stellt das QTH aus Wavelog wieder her.',
+        11 => 'Karten exportieren: lädt verschickte Karten, eingegangene Antworten und Bilder aus offenen QSL-Anfragen dieses Kontos als ZIP-Datei herunter.',
+        12 => 'Konto löschen: zuerst die Karten exportieren. Der Button bleibt grau, bis das Häkchen gesetzt ist. Danach fragt die Seite, ob die Karten exportiert wurden und ob wirklich gelöscht werden soll. Dann entfällt das Konto mit Karten, Designs, Layouts, Vorlagen, Anfragen und Einstellungen. Gemeinsame Standardkarten und die Daten in Wavelog bleiben. Der letzte lokale Administrator kann sein Konto nicht löschen.',
       ),
     ),
     'requests' => 
@@ -1228,10 +1230,12 @@ return array (
         1 => 'Ablehnen: verwirft die Anfrage samt hochgeladener Karte. Für dasselbe QSO ist keine weitere Anfrage möglich.',
         2 => 'Automatischer Versand: gilt für Ihr Konto und ist anfangs eingeschaltet. Verwendet wird die Voreinstellung der Station, sonst das zuletzt genutzte Design, sonst die Stationskarte. Ausgeschaltet warten neue Anfragen hier auf Freigabe.',
         3 => 'Systemeinstellungen: nur für Administratoren. Sie schalten die Funktion für alle ein oder aus und legen die Zeittoleranz zwischen 0 und 120 Minuten fest (Vorgabe 15 Minuten).',
-        4 => 'Offene Anfragen: zeigen die Daten aus Wavelog neben den Angaben der Anfrage. Auch mit Automatik wartet eine Anfrage hier, wenn für das QSO schon eine Karte verschickt wurde oder der Versand fehlgeschlagen ist.',
-        5 => 'Die E-Mail-Adresse der Anfrage wird nicht überprüft. Verglichen werden Rufzeichen, Zeit, Band und Betriebsartgruppe, der RST-Wert wird nur angezeigt.',
-        6 => 'Zuletzt bearbeitet: die letzten 30 gesendeten oder abgelehnten Anfragen.',
-        7 => 'Rufzeichen: öffnet dasselbe Fenster wie auf der Übersicht, mit QSO-Daten, Inhaber, Status und E-Mail-Adresse.',
+        4 => 'Hinweis auf die Landingpage: Hier schalten Administratoren den Hinweis auf die Landingpage ab, der unter dem Inhalt der Anmelde-, Bestätigungs- und Anfrageseite steht, und ändern seine Ziel-URL. Der Hinweis ist anfangs eingeschaltet.',
+        5 => 'Offene Anfragen: zeigen die Daten aus Wavelog neben den Angaben der Anfrage. Auch mit Automatik wartet eine Anfrage hier, wenn für das QSO schon eine Karte verschickt wurde oder der Versand fehlgeschlagen ist.',
+        6 => 'Die E-Mail-Adresse der Anfrage wird nicht überprüft. Verglichen werden Rufzeichen, Zeit, Band und Betriebsartgruppe, der RST-Wert wird nur angezeigt.',
+        7 => 'Zuletzt bearbeitet: die letzten 30 gesendeten oder abgelehnten Anfragen.',
+        8 => 'Rufzeichen: öffnet dasselbe Fenster wie auf der Übersicht, mit QSO-Daten, Inhaber, Status und E-Mail-Adresse.',
+        9 => 'Grenzen für Prüfungen: 10 pro Stunde und IP-Adresse, 10 pro Tag und Rufzeichenpaar, 60 pro Stunde und Station, 500 pro Stunde insgesamt. Absenden: 5 pro Tag und E-Mail-Adresse, 50 pro Tag und Konto.',
       ),
     ),
     'notices' => 
@@ -1244,9 +1248,9 @@ return array (
         0 => 'Deutsch und Englisch: Betreff, Text bei erhaltener Karte, Text bei angefragter Karte und Fußzeile. Gespeichert wird für beide Sprachen.',
         1 => 'Editor: Die Texte lassen sich wie in den E-Mail-Vorlagen formatieren, etwa fett, kursiv, als Liste oder mit Link. Der Betreff bleibt eine Zeile ohne Formatierung. Jede Mail enthält zusätzlich eine Fassung als reinen Text. Die Vorschau zeigt die Mail mit Beispieldaten.',
         2 => 'Platzhalter %s: Im Betreff keiner. In den anderen Texten genau ein %s im sichtbaren Text. Bei erhaltener oder angefragter Karte setzt der Versand dort die Rufzeichen ein, in der Tagesmail mit Komma getrennt. In der Fußzeile steht dort der Link zu den erhaltenen Karten.',
-        3 => 'Variablen: Es gelten dieselben Variablen wie in den E-Mail-Vorlagen, darunter {{freq}} für die Frequenz und {{logo}} für das QSL-Mail-Logo mit 90 Pixeln. Ein Klick auf eine Variable fügt sie in das zuletzt gewählte Feld ein. QSO-Angaben wie Frequenz und Band gelten, wenn der Text genau ein Rufzeichen betrifft.',
+        3 => 'Variablen: Variablen aus den E-Mail-Vorlagen wie {{freq}} und {{logo}} sind erlaubt. QSO-Angaben werden nur gefüllt, wenn der Text genau ein Rufzeichen betrifft. {{confirm_link}} und {{qsl_card}} bleiben leer, {{logo}} im Betreff ebenfalls. Das Logo erscheint mit 90 Pixeln. Ein Klick auf eine Variable fügt sie in das zuletzt gewählte Feld ein.',
         4 => 'Ohne eigene Änderung gelten die bisherigen Texte. Ein Feld, das wieder dem bisherigen Text entspricht oder leer bleibt, stellt diesen Text wieder her.',
-        5 => 'Unter Konto wählt jedes Konto nur, ob und wann die Mail kommt: keine Mail, sofort oder einmal pro Tag. Die Texte selbst ändert nur ein Administrator hier.',
+        5 => 'Unter Konto wählt jedes Konto nur, ob und wann die Mail kommt: keine Mail (Standard), sofort oder einmal pro Tag. Die Texte selbst ändert nur ein Administrator hier.',
       ),
     ),
     'inbox' => 
@@ -1271,12 +1275,12 @@ return array (
       array (
         0 => 'Im Modus eigene Benutzer: Liste mit Rolle, Status und letzter Anmeldung.',
         1 => 'Benutzername und Rufzeichen zeigen die 0 als durchgestrichene Null. Gespeichert und gesucht wird die normale Ziffer 0.',
-        2 => 'Rolle setzen: Administrator darf alles einschließlich Benutzerverwaltung, Standardkarten, E-Mail-Empfang und Systemeinstellungen der QSL-Anfragen. Betreiber sieht alle Seiten außer Benutzerverwaltung und E-Mail-Empfang.',
+        2 => 'Rolle setzen: Ein Administrator verwaltet zusätzlich Benutzer, gemeinsame Standardkarten, Vorgaben der E-Mail-Vorlagen, E-Mail-Empfang, Benachrichtigungstexte, Sicherung sowie die Systemeinstellungen der QSL-Anfragen samt Landingpage-Hinweis. Betreiber sehen alle Seiten außer Benutzer, E-Mail-Empfang, Benachrichtigung und Sicherung.',
         3 => 'Deaktivieren sperrt die Anmeldung, ohne das Konto zu löschen. Aktivieren hebt die Sperre auf. Für deaktivierte Benutzer werden keine QSL-Anfragen angenommen.',
-        4 => 'Passwort zurücksetzen: das Startpasswort persönlich weitergeben. Beim nächsten Anmelden muss ein eigenes Passwort festgelegt werden. Wer unter Konto eine E-Mail-Adresse hinterlegt hat, kann das Passwort außerdem über Passwort vergessen auf der Anmeldeseite selbst zurücksetzen.',
+        4 => 'Passwort zurücksetzen: das Startpasswort persönlich weitergeben. Beim nächsten Anmelden muss ein eigenes Passwort festgelegt werden. Wer unter Konto eine E-Mail-Adresse hinterlegt hat, kann das Passwort außerdem über Passwort vergessen auf der Anmeldeseite selbst zurücksetzen. Das brauchen auch Benutzer, die der Installer aus Wavelog übernommen hat, denn ihr zufälliges Passwort kennt niemand.',
         5 => 'Löschen entfernt den Benutzer endgültig samt seinen Karten, Designs, Vorlagen, Anfragen und Einstellungen. Der letzte Administrator lässt sich nicht entfernen.',
         6 => 'Benutzer anlegen: Benutzername, Rolle und Startpasswort. Das Startpasswort persönlich weitergeben.',
-        7 => 'Im Modus Wavelog: die Seite zeigt, wer sich angemeldet hat und ob ein Passwort festgelegt ist. Anlegen, Rollen und Zurücksetzen gibt es hier nicht.',
+        7 => 'Im Modus Wavelog: die Seite zeigt, wer sich angemeldet hat. Anlegen, Rollen und Zurücksetzen gibt es hier nicht. Im Modus wavelog bleibt der im Installer angelegte lokale Administrator Administrator. Außerdem sind das Wavelog-Konto, dem der Token aus der Konfiguration gehört, und die im Installer als Administrator übernommenen Wavelog-Konten Administratoren. Alle anderen Wavelog-Konten sind Betreiber.',
         8 => 'Registrierung: der Schalter bietet auf der Anmeldeseite den Button Registrieren an. Ausgeschaltet erscheint der Button nicht, und die Registrierung ist auch direkt nicht erreichbar. Standard ist aus.',
         9 => 'Anmeldeprotokoll: die letzten 50 Ereignisse mit Zeitpunkt, Name und Grund. IP-Adressen, Passwörter und Token werden nicht gespeichert.',
       ),
@@ -1291,11 +1295,28 @@ return array (
         0 => 'Eigene Benutzer: Benutzername und Passwort.',
         1 => 'Wavelog-Konten: der Administrator mit lokalem Namen und Installer-Passwort, andere Benutzer mit Wavelog-Benutzername und Wavelog-Passwort.',
         2 => 'Den persönlichen Wavelog-API-Token trägt man nach der Anmeldung unter Konto ein. Für die Anmeldung ist er nicht nötig.',
-        3 => 'Noch kein Benutzer im Modus eigene Benutzer: den ersten Administrator auf dem Server anlegen, wie auf dieser Seite angegeben.',
+        3 => 'Noch kein Benutzer im Modus eigene Benutzer: den ersten Administrator auf dem Server mit php bin/benutzer.php admin-anlegen <name> anlegen.',
         4 => 'Registrieren erscheint nur, wenn ein Administrator die Registrierung unter Benutzer eingeschaltet hat. Im Modus eigene Benutzer legt das ein Betreiberkonto an. Im Modus Wavelog führt der Weg zur Kontoanlage in Wavelog.',
         5 => 'Nach mehreren Fehlversuchen ist die Anmeldung für eine Weile gesperrt.',
         6 => 'Ist die Anmeldung ausgeschaltet, ist diese Seite nicht der Zugang. Die Betreiberseiten sind dann ohne Anmeldung erreichbar.',
         7 => 'Im Modus Wavelog: ein falsches Passwort kann bedeuten, dass es in Wavelog geändert wurde. Der lokale Administrator meldet sich mit dem lokalen Passwort an und sieht diesen Hinweis nicht.',
+        8 => 'Angemeldet bleiben: Die Sitzung gilt 30 Tage ab der Anmeldung, auch nach einem Neustart des Browsers.',
+        9 => 'Passwort vergessen: schickt einen Link an die unter Konto hinterlegte E-Mail-Adresse. Das gilt nur für lokale Passwörter.',
+      ),
+    ),
+    'register' => 
+    array (
+      'title' => 'Registrierung',
+      'short' => false,
+      'intro' => 'Hier entsteht ein neues Konto für den Betreiberbereich. Die Seite ist nur erreichbar, wenn ein Administrator die Registrierung eingeschaltet hat.',
+      'items' => 
+      array (
+        0 => 'Eigene Benutzer: Benutzername und Passwort wählen. So entsteht ein Betreiberkonto. Das Passwort braucht die angezeigte Mindestlänge.',
+        1 => 'Wavelog-Konten: Wavelog öffnen führt zur Kontoanlage in Wavelog. Danach meldet man sich hier mit Wavelog-Benutzername und Wavelog-Passwort an.',
+        2 => 'Den persönlichen Wavelog-API-Token trägt man nach der Anmeldung unter Konto ein. Ohne ihn zeigt qsl-mail keine QSOs.',
+        3 => 'Unter Konto lässt sich eine E-Mail-Adresse hinterlegen. Mit ihr kann man über Passwort vergessen ein lokales Passwort zurücksetzen.',
+        4 => 'Angemeldet bleiben auf der Anmeldeseite hält die Sitzung 30 Tage offen.',
+        5 => 'Zur Anmeldung führt zurück, wenn schon ein Konto besteht.',
       ),
     ),
     'preview' => 
@@ -1325,6 +1346,7 @@ return array (
         2 => 'Optional kann die eigene QSL-Karte als PNG, JPEG oder WebP bis 8 MB über „Datei auswählen“ oder durch Ablegen im Feld hochgeladen werden.',
         3 => 'Oben lässt sich die Sprache der Seite wechseln.',
         4 => 'Ohne ausgewähltes Bild fragt die Seite einmal nach, ob stattdessen ein Foto hochgeladen werden soll. „Ohne Karte bestätigen“ schließt trotzdem ab.',
+        5 => 'Nach einer Bestätigung ohne Bild lässt sich die Karte über denselben Link später nachreichen.',
       ),
     ),
     'confirm_tnx' => 
@@ -1347,7 +1369,7 @@ return array (
       'items' => 
       array (
         0 => 'Die Abschnitte folgen der Einrichtung, dem Token, dem Versand, der Bestätigung und den übrigen Seiten.',
-        1 => 'Dieselben Abläufe stehen als Text im Repository unter docs/handbuch.md.',
+        1 => 'Eine ausführlichere Fassung auf Deutsch steht im Repository unter docs/handbuch.md.',
         2 => 'Fragezeichen an einzelnen Feldern zeigen einen kurzen Hinweis. Sie lassen sich mit der Tastatur öffnen und auf dem Handy antippen.',
       ),
     ),
@@ -1368,23 +1390,23 @@ return array (
   ),
   'tips' => 
   array (
-    'station' => 'Wählt das Wavelog-Stationsprofil, dessen QSOs und Standardkarte geladen werden.',
+    'station' => 'Wählt das Wavelog-Stationsprofil, dessen QSOs und Stationskarte geladen werden.',
     'hide_paper_sent' => 'Blendet QSOs aus, deren Papier-QSL in Wavelog als gesendet oder ignoriert markiert ist. Standardmäßig aus. Die Wahl bleibt gespeichert.',
     'hide_electronic' => 'Blendet QSOs aus, die in Wavelog schon bei LoTW, eQSL, Club Log oder QRZ bestätigt sind. Standardmäßig an. Eine schon gespeicherte Wahl bleibt erhalten.',
     'callsign_search' => 'Filtert die Übersicht nach einem Teil des Rufzeichens, ohne Beachtung der Großschreibung. Die Suche bleibt gespeichert, bis das Feld geleert wird.',
     'per_page' => 'Wie viele Zeilen eine Seite zeigt: 10, 20, 50 oder 100. Die Zahl bleibt gespeichert.',
-    'pse_tnx' => 'PSE QSL bittet um die Karte, TNX QSL dankt für eine erhaltene Karte. Es kann nur PSE QSL oder TNX QSL gesetzt sein. Wer eines anhakt, entfernt das andere. Die Wahl wird auf die Karte gedruckt und beim Ändern gespeichert.',
+    'pse_tnx' => 'PSE QSL bittet um die Karte, TNX QSL dankt für eine erhaltene Karte. Es kann nur PSE QSL oder TNX QSL gesetzt sein. Wer eines anhakt, entfernt das andere. Die Wahl wird auf die Karte gedruckt und beim Ändern gespeichert. Ohne Häkchen gilt die PSE-Vorlage.',
     'comment' => 'Kurzer Text auf der Karte, höchstens 120 Zeichen. Er gilt neben PSE QSL oder TNX QSL und wird beim Verlassen des Feldes gespeichert.',
     'design' => 'Genau ein Design für alle Karten dieses Versandlaufs. Ohne Wahl wird nichts versendet. Vorausgewählt ist die Voreinstellung der Station, sonst das zuletzt genutzte Design.',
     'design_confirm' => 'Bestätigt das gewählte Design für diesen Lauf. Ohne dieses Häkchen bleibt der Versand gesperrt.',
-    'mail_template' => 'PSE QSL und TNX QSL nutzen jeweils die passende Vorlage. Eine eigene Kopie dieses Kontos geht der Vorgabe vor.',
+    'mail_template' => 'qsl-mail wählt die Vorlage je QSO selbst. TNX QSL nutzt die TNX-Vorlage, PSE QSL und ein Versand ohne Häkchen die PSE-Vorlage. Eine angehakte eigene Vorlage geht der Vorgabe vor.',
     'hide_uploaded' => 'Blendet Karten aus, die schon als in Wavelog hochgeladen markiert sind. Standardmäßig an.',
     'wavelog_uploaded' => 'Merkt, dass diese hochgeladene Karte schon von Hand in Wavelog übernommen wurde.',
-    'template_default' => 'Ist das Häkchen gesetzt, nutzt dieses Konto die eigene Vorlage für PSE QSL oder TNX QSL. Sonst gilt die Vorgabe des Administrators.',
+    'template_default' => 'Ist das Häkchen gesetzt, nutzt dieses Konto die eigene Vorlage für PSE QSL oder TNX QSL. Je Art kann eine Vorlage angehakt sein. Ist keine angehakt, gilt die Vorgabe des Administrators.',
     'template_vars' => 'Platzhalter werden beim Versand durch die Daten des QSOs ersetzt. {{band}} ist das Band, {{freq}} die Frequenz in MHz. Die Karte hängt immer als PNG an.',
     'design_upload' => 'PNG, JPEG oder WebP im Format DIN A6, quer oder hoch. Die Datei wird auf 150 dpi skaliert. Eigene Designs sieht nur dieses Konto.',
     'blank_upload' => 'PNG, JPEG oder WebP im Format DIN A6. Standardkarten aus assets/karten stehen allen Benutzern zur Auswahl. Nur Administratoren legen sie ab.',
-    'designer_qso' => 'Dieses QSO füllt die Felder in der Vorschau. Es ändert das gespeicherte Layout nicht.',
+    'designer_qso' => 'Dieses QSO füllt die Felder in der Vorschau. Die Wahl ändert das Layout nicht; ungespeicherte Änderungen werden vorher gespeichert. Administratoren können auch Beispieldaten wählen.',
     'designer_font' => 'Sans, Serif oder Mono für das gewählte Element.',
     'designer_size' => 'Schriftgröße von 6 bis 48 Punkt.',
     'designer_color' => 'Farbe des gewählten Textes auf der Karte.',
@@ -1394,15 +1416,15 @@ return array (
     'designer_text' => 'Freier Text, höchstens 200 Zeichen, unabhängig von den QSO-Feldern.',
     'protocol_event' => 'Zeigt alle Einträge oder nur Versand, eingegangene Antworten oder Bestätigungen in Wavelog. Bei E-Mail-Empfang auch E-Mails zur Prüfung.',
     'token' => 'Persönlicher Wavelog-API-v2-Token dieses Kontos für QSO-Abruf, Stationsprofile und Wavelog-Updates. Nötig sind station:read, qso:read und qso:write. Empfohlen sind zusätzlich lookup:read und confirmation:read. qsl-mail prüft den Token, speichert ihn verschlüsselt und zeigt ihn danach nicht mehr an. Administratoren können hier die Synchronisation ausschalten.',
-    'role' => 'Administrator verwaltet Benutzer, Standardkarten, E-Mail-Empfang und die Systemeinstellungen der QSL-Anfragen. Betreiber nutzt die übrigen Seiten.',
+    'role' => 'Ein Administrator verwaltet zusätzlich Benutzer, gemeinsame Standardkarten, Vorgaben der E-Mail-Vorlagen, E-Mail-Empfang, Benachrichtigungstexte, Sicherung sowie die Systemeinstellungen der QSL-Anfragen samt Landingpage-Hinweis. Betreiber sehen alle Seiten außer Benutzer, E-Mail-Empfang, Benachrichtigung und Sicherung.',
     'login_secret' => 'Eigene Benutzer nehmen ihr Passwort. Im Modus Wavelog gilt das Wavelog-Passwort, der lokale Administrator nimmt das lokale Passwort. Der API-Token ist für die Anmeldung nicht nötig und kommt danach unter Konto.',
     'register_local' => 'Die Registrierung legt ein Betreiberkonto mit eigenem Passwort an. Sie erscheint nur, wenn ein Administrator sie unter Benutzer eingeschaltet hat.',
     'register_wavelog' => 'Im Modus Wavelog werden neue Konten in Wavelog angelegt. Danach gilt der Wavelog-Benutzername und das Wavelog-Passwort.',
     'users_registration' => 'Ist die Registrierung an, erscheint auf der Anmeldeseite Registrieren. Neue Konten bekommen die Rolle Betreiber. Standard ist aus.',
     'users_registration_wavelog' => 'Ist die Registrierung an, erscheint auf der Anmeldeseite Registrieren und führt zur Kontoanlage in Wavelog. Standard ist aus.',
     'account_private' => 'QSOs, gesendete und erhaltene Karten, Kartendesigns, E-Mail-Vorlagen, Filter und Protokoll dieses Kontos sieht nur dieses Konto.',
-    'account_email' => 'Die Adresse gilt für dieses Konto. Darüber kann ein vergessenes lokales Passwort zurückgesetzt werden. Optional kommen Hinweise, wenn eine QSL-Karte erhalten oder angefragt wurde: keine Mail, sofort oder einmal pro Tag. Ohne Adresse geht keine Mail, und beim Zurücksetzen bleibt offen, ob das Konto existiert. Die Tagesmail startet php bin/hinweise.php einmal am Tag.',
-    'account_qth' => 'Das QTH kommt vorrangig aus dem jeweiligen Wavelog-Stationsprofil. Für jede Stations-ID lässt sich ein eigenes QTH eintragen. Es wird nur verwendet, wenn in Wavelog für diese Station kein QTH steht oder wenn „QTH aus Wavelog ersetzen“ angehakt ist. Das Ergebnis gilt nur für diese Station: auf ihrer Standardkarte, in der Fußzeile von Karten ohne eigenes Layout, im Designerfeld „Eigenes QTH“ und im E-Mail-Platzhalter {{station_city}}. Ein leeres Feld verwendet wieder das QTH aus Wavelog. In Wavelog, in freien Texten des Designers und auf bereits verschickten Karten ändert sich nichts.',
+    'account_email' => 'Die Adresse gilt für dieses Konto. Darüber kann ein vergessenes lokales Passwort zurückgesetzt werden. Optional kommen Benachrichtigungen, wenn eine QSL-Karte erhalten oder angefragt wurde: keine Mail (Standard), sofort oder einmal pro Tag. Ohne Adresse geht keine Mail, und beim Zurücksetzen bleibt offen, ob das Konto existiert. Die Tagesmail startet php bin/hinweise.php einmal am Tag.',
+    'account_qth' => 'Das QTH kommt vorrangig aus dem jeweiligen Wavelog-Stationsprofil. Für jede Stations-ID lässt sich ein eigenes QTH eintragen. Es wird nur verwendet, wenn in Wavelog für diese Station kein QTH steht oder wenn „QTH aus Wavelog ersetzen“ angehakt ist. Das Ergebnis gilt nur für diese Station: auf ihrer Stationskarte, in der Fußzeile von Karten ohne eigenes Layout, im Designerfeld „Eigenes QTH“ und im E-Mail-Platzhalter {{station_city}}. Ein leeres Feld verwendet wieder das QTH aus Wavelog. In Wavelog, in freien Texten des Designers und auf bereits verschickten Karten ändert sich nichts.',
     'account_password' => 'Nur wenn qsl-mail das Passwort dieses Kontos verwaltet. Neue Passwörter brauchen die angezeigte Mindestlänge.',
     'account_wavelog_password' => 'Im Modus Wavelog gilt weiter das Wavelog-Passwort. Der API-Token ist für die Anmeldung nicht nötig.',
     'account_password_external' => 'Im Modus Wavelog ändern Benutzer ihr Passwort in Wavelog. qsl-mail speichert dieses Passwort nicht.',
@@ -1411,42 +1433,56 @@ return array (
     'account_export' => 'Lädt die verschickten Karten, die eingegangenen Antworten und die Bilder aus offenen QSL-Anfragen dieses Kontos als eine ZIP-Datei herunter. Dateien anderer Konten sind nicht enthalten.',
     'account_delete' => 'Vor dem Löschen die Karten exportieren. Nach dem Häkchen und den beiden Rückfragen entfällt das Konto samt Karten, Designs, Layouts, Vorlagen, Anfragen und Einstellungen. Gemeinsame Standardkarten und die Daten in Wavelog bleiben. Der letzte lokale Administrator kann sein Konto nicht löschen.',
     'backup_file' => 'Die unveränderte ZIP-Datei, die hier heruntergeladen wurde. Große Archive werden in Teilen hochgeladen.',
-    'notice_texts' => 'Diese Texte gelten für alle Konten. Die Sprache der Mail folgt der Sprache beim Versand, bei der Tagesmail der Sprache der Installation. Variablen wie in den E-Mail-Vorlagen sind erlaubt, einschließlich {{freq}} und {{logo}}.',
-    'notice_vars' => 'Dieselben Variablen wie in den E-Mail-Vorlagen. {{freq}} ist die Frequenz in MHz, {{logo}} das QSL-Mail-Logo mit 90 Pixeln. Ein Klick fügt die Variable in das zuletzt gewählte Feld ein.',
-    'notice_subject' => 'Betreff der Benachrichtigung, eine Zeile ohne Formatierung und ohne %s. Variablen wie {{callsign}} oder {{freq}} sind erlaubt.',
+    'notice_texts' => 'Diese Texte gelten für alle Konten. Die Sprache der Mail folgt der Sprache beim Versand, bei der Tagesmail der Sprache der Installation. Variablen aus den E-Mail-Vorlagen wie {{freq}} und {{logo}} sind erlaubt. QSO-Angaben werden nur gefüllt, wenn der Text genau ein Rufzeichen betrifft. {{confirm_link}} und {{qsl_card}} bleiben leer, {{logo}} im Betreff ebenfalls.',
+    'notice_vars' => 'Variablen aus den E-Mail-Vorlagen wie {{freq}} und {{logo}} sind erlaubt. QSO-Angaben werden nur gefüllt, wenn der Text genau ein Rufzeichen betrifft. {{confirm_link}} und {{qsl_card}} bleiben leer, {{logo}} im Betreff ebenfalls. Das Logo erscheint mit 90 Pixeln. Ein Klick fügt die Variable in das zuletzt gewählte Feld ein.',
+    'notice_subject' => 'Betreff der Benachrichtigung, eine Zeile ohne Formatierung und ohne %s. Variablen wie {{callsign}} oder {{freq}} sind erlaubt. {{logo}} bleibt hier leer.',
     'notice_received' => 'Text, wenn eine QSL-Karte erhalten wurde. Genau ein %s, dort stehen die Rufzeichen. Weitere Variablen wie {{freq}} und {{logo}} dürfen dazukommen.',
     'notice_requested' => 'Text, wenn eine QSL-Karte angefragt wurde. Genau ein %s, dort stehen die Rufzeichen. Weitere Variablen wie {{freq}} und {{logo}} dürfen dazukommen.',
     'notice_footer' => 'Fußzeile der Benachrichtigung. Genau ein %s, dort steht der Link zu den erhaltenen Karten. Weitere Variablen wie {{logo}} dürfen dazukommen.',
-    'popup_status' => 'Bestätigung und Upload stehen mit Datum. Eine Änderung gilt erst nach der Extra-Bestätigung. Danach kann die Karte erneut gesendet oder eine Gegenkarte erneut hochgeladen werden. PSE QSL und TNX QSL bleiben dabei getrennt.',
-    'popup_email' => 'Die Adresse lässt sich hier eintragen oder korrigieren. Gibt es weitere QSOs desselben Rufzeichens, fragt die Seite, ob die Änderung für alle gilt. Das Schloss sperrt die Adresse gegen QRZ, HamQTH und spätere Quellen. Ein rotes geschlossenes Schloss zeigt die Sperre und entsperrt sie wieder.',
+    'popup_status' => 'Bestätigung und Upload stehen mit Datum. Eine Änderung gilt erst nach der Extra-Bestätigung und wirkt lokal und in Wavelog. „Bestätigung setzen“ bestätigt das QSO. „Bestätigung öffnen“ nimmt die Bestätigung zurück und setzt in Wavelog qsl_rcvd auf N. „Upload zurücksetzen“ entfernt die Gegenkarte aus der Zuordnung und öffnet auch die Bestätigung. „Versand zurücksetzen“ verwirft den Versand, macht seinen Bestätigungslink ungültig und setzt in Wavelog qsl_sent und qsl_rcvd auf N.',
+    'popup_email' => 'Die Adresse lässt sich hier eintragen oder korrigieren. Sie hat Vorrang vor der Adresse im QSO. Gibt es weitere QSOs desselben Rufzeichens, fragt die Seite, ob die Änderung für alle gilt. Das Schloss sperrt die Adresse gegen QRZ, HamQTH und spätere Quellen. Ein rotes geschlossenes Schloss zeigt die Sperre und entsperrt sie wieder.',
   ),
   'handbook' => 
   array (
     0 => 
+    array (
+      'id' => 'installation',
+      'title' => 'Installation',
+      'paragraphs' => 
+      array (
+        0 => 'Neue Installationen richtet der Installer im Browser ein. Er startet auf Englisch, Deutsch ist wählbar. Er prüft die PHP-Version von Wavelog, fragt, ob Wavelog auf demselben Server liegt, und liest dessen Konfiguration und Mail-Einstellungen dann nur. In Wavelog wird nichts geschrieben. Liegt Wavelog auf demselben Server, darf der API-Token im Installer leer bleiben. Ein eigener Schritt fragt, ob die Benutzer aus Wavelog übernommen oder lokale Benutzer angelegt werden. Die Übernahme braucht Wavelog auf demselben Server und eine lesbare Datenbank. Wavelog-Passwörter werden nicht kopiert. Die Benutzer stehen in einem Fenster mit fester Höhe und Bildlauf. Wavelog-Administratoren erscheinen rot; eine Tickbox entscheidet, ob sie in QSL-Mail Administrator werden.',
+        1 => 'Im Modus local legt der Installer übernommene Benutzer mit ihrem Rufzeichen als Anmeldenamen an, als lokale Konten mit einem zufälligen Passwort an, das niemand kennt. Ein Administrator setzt ihnen danach unter Benutzer mit „Passwort zurücksetzen“ ein Startpasswort und gibt es persönlich weiter. Bei der ersten Anmeldung legen sie ein eigenes Passwort fest.',
+        2 => 'Im Modus wavelog melden sich übernommene Benutzer mit ihrem Wavelog-Zugang an. Die im Installer angehakten Wavelog-Administratoren werden auch in qsl-mail Administrator. Der Besitzer des Tokens aus der Konfiguration ist in jedem Fall Administrator. Die Wahl gilt nur für neue Installationen; bestehende Installationen bekommen nachträglich keine Adminrechte. Löscht ein so übernommener Administrator sein Konto, entfällt dieses Recht.',
+        3 => 'Die Anmeldemodi local und wavelog bleiben eine getrennte Wahl. QRZ, HamQTH und SMTP sind optional und dürfen leer bleiben. Der Benutzername admin des ersten Administrators darf umbenannt werden, sein Passwort muss geändert werden. Nach dem Abschluss ist der Installer gesperrt, solange config.toml vorhanden ist. Ein Update mit vorhandener config.toml öffnet den Installer nicht und lässt die Daten stehen.',
+      ),
+    ),
+    1 => 
     array (
       'id' => 'anmeldung',
       'title' => 'Einrichtung der Anmeldung',
       'paragraphs' => 
       array (
         0 => 'Der Anmeldemodus steht in der Konfiguration unter [auth] mode. Ohne Umstellung (off) sind die Betreiberseiten ohne Anmeldung erreichbar, und der Abruf läuft mit dem in der Konfiguration hinterlegten Wavelog-Token.',
-        1 => 'Mit local melden sich eigene Benutzer mit Benutzername und Passwort an. Mit wavelog melden sich Wavelog-Konten mit dem Rufzeichen an. In beiden Modi sind die Betreiberseiten geschützt. Bestätigungslinks der Gegenstationen, das Kartenbild und hochgeladene Karten bleiben ohne Anmeldung erreichbar. Auch die Anfrageseite /request ist ohne Anmeldung erreichbar.',
+        1 => 'Mit local melden sich eigene Benutzer mit Benutzername und Passwort an. Mit wavelog meldet sich der lokale Administrator mit dem Passwort aus dem Installer an. Andere Benutzer nehmen ihren Wavelog-Benutzernamen und ihr Wavelog-Passwort, das bei Wavelog geprüft und nicht gespeichert wird. In beiden Modi sind die Betreiberseiten geschützt. Bestätigungslinks der Gegenstationen, das Kartenbild und hochgeladene Karten bleiben ohne Anmeldung erreichbar. Auch die Anfrageseite /request und die Cookie-Seite /cookies sind ohne Anmeldung erreichbar.',
         2 => 'Eine Sitzung gilt höchstens 12 Stunden. Ohne Seiten- oder Formularanfrage endet sie nach der Inaktivitätsfrist, Vorgabe 10 Minuten, Schlüssel idle_timeout_minutes unter [auth] in der config.toml. Mit „Angemeldet bleiben“ gilt die Sitzung 30 Tage ab der Anmeldung ohne Inaktivitätsfrist. Abmelden, eine Passwortänderung sowie Sperren oder Löschen des Kontos beenden sie vorher. Nach 5 Fehlversuchen für einen Namen oder 50 insgesamt innerhalb von 15 Minuten ist die Anmeldung vorübergehend gesperrt.',
         3 => 'Die Betreiberseiten gibt es auf Deutsch und Englisch. Die Auswahl steht im Menü oben rechts unter den Menüpunkten, bei Anmeldung unter Konto. Auf der Anmeldeseite und in der Vorschau steht sie oben auf der Seite. Dauerhaft gemerkt wird die Wahl nur, wenn das Sprach-Cookie erlaubt ist. Die Cookie-Wahl lässt sich über den Link Cookies in der Fußzeile ändern. Ohne eigene Wahl gilt die Sprache des Browsers, sonst die der Installation.',
       ),
     ),
-    1 => 
+    2 => 
     array (
       'id' => 'erster-admin',
       'title' => 'Erster Administrator',
       'paragraphs' => 
       array (
-        0 => 'Im Modus local legt man den ersten Administrator vor dem Einschalten auf dem Server an: php bin/benutzer.php admin-anlegen <name>. Das Passwort wird verdeckt abgefragt. Danach mode = "local" setzen. Wird ein Benutzer dort gelöscht, verschwinden auch seine Karten, Designs, Vorlagen, Anfragen und Einstellungen endgültig.',
-        1 => 'Dieser erste Administrator übernimmt die bisherigen Daten und kann ohne eigenen Token mit dem Konfigurationstoken weiterarbeiten, bis unter Konto ein eigener Token hinterlegt ist. Weitere Benutzer legt ein Administrator unter Benutzer an. Die öffentliche Registrierung schaltet ein Administrator dort ein; standardmäßig ist sie aus.',
-        2 => 'Im Modus wavelog ist Administrator das Wavelog-Konto, dem der in der Konfiguration eingetragene Token gehört. Alle anderen angemeldeten Wavelog-Konten sind Betreiber. Konten werden in Wavelog verwaltet; die Seite Benutzer zeigt nur, wer sich angemeldet hat. Administratoren verwalten in beiden Modi die gemeinsamen Standardkarten, den E-Mail-Empfang und die Systemeinstellungen der QSL-Anfragen.',
-        3 => 'Ausgesperrt im Modus local: php bin/benutzer.php passwort-setzen <name> setzt ein neues Passwort und beendet die Sitzungen dieses Benutzers. Wer unter Konto eine E-Mail-Adresse hinterlegt hat, kann Passwort vergessen auf der Anmeldeseite nutzen. Der Link gilt eine Stunde. Ohne Adresse bleibt die Antwort gleich.',
+        0 => 'Den ersten Administrator legt der Installer an. Bei manueller Einrichtung im Modus local legt man ihn vor dem Einschalten auf dem Server an: php bin/benutzer.php admin-anlegen <name>. Das Passwort wird verdeckt abgefragt. Danach mode = "local" setzen.',
+        1 => 'Dieser erste Administrator übernimmt die bisherigen Daten und kann ohne eigenen Token mit dem Konfigurationstoken weiterarbeiten, bis unter Konto ein eigener Token hinterlegt ist. Weitere Benutzer legt ein Administrator unter Benutzer an. Wird ein Benutzer dort gelöscht, verschwinden auch seine Karten, Designs, Vorlagen, Anfragen und Einstellungen endgültig.',
+        2 => 'Die öffentliche Registrierung schaltet ein Administrator unter Benutzer ein; standardmäßig ist sie aus. Im Modus local legt sie ein Betreiberkonto mit eigenem Passwort an. Im Modus wavelog führt sie zur Kontoanlage in Wavelog.',
+        3 => 'Im Modus wavelog bleibt der im Installer angelegte lokale Administrator Administrator. Außerdem sind das Wavelog-Konto, dem der Token aus der Konfiguration gehört, und die im Installer als Administrator übernommenen Wavelog-Konten Administratoren. Alle anderen Wavelog-Konten sind Betreiber. Konten werden in Wavelog verwaltet; die Seite Benutzer zeigt nur, wer sich angemeldet hat.',
+        4 => 'Administratoren verwalten in beiden Modi Benutzer, gemeinsame Standardkarten, Vorgaben der E-Mail-Vorlagen, E-Mail-Empfang, Benachrichtigungstexte, Sicherung sowie die Systemeinstellungen der QSL-Anfragen samt Landingpage-Hinweis. Betreiber sehen alle Seiten außer Benutzer, E-Mail-Empfang, Benachrichtigung und Sicherung.',
+        5 => 'Administratoren setzen unter Benutzer mit „Passwort zurücksetzen“ ein Startpasswort. Der Benutzer legt danach ein eigenes Passwort fest. Ausgesperrt im Modus local: php bin/benutzer.php passwort-setzen <name> setzt ein neues Passwort und beendet die Sitzungen dieses Benutzers. Wer unter Konto eine E-Mail-Adresse hinterlegt hat, kann Passwort vergessen auf der Anmeldeseite nutzen. Der Link gilt eine Stunde. Ohne Adresse bleibt die Antwort gleich.',
       ),
     ),
-    2 => 
+    3 => 
     array (
       'id' => 'token',
       'title' => 'Eigener Wavelog-Token und nötige Rechte',
@@ -1455,51 +1491,57 @@ return array (
         0 => 'Unter Konto hinterlegt jedes Konto seinen persönlichen Wavelog-API-v2-Token. qsl-mail prüft ihn bei Wavelog, speichert ihn verschlüsselt und zeigt ihn danach nicht mehr an, nur die letzten vier Zeichen.',
         1 => 'Ohne die Rechte station:read, qso:read und qso:write wird der Token nicht gespeichert. Empfohlen sind zusätzlich lookup:read (Namenssuche über Wavelog) und confirmation:read (schnellere Ermittlung elektronischer Bestätigungen). Fehlen nur diese beiden, wird der Token trotzdem gespeichert und die Einschränkung genannt.',
         2 => 'Im Modus wavelog muss der Token zum angemeldeten Wavelog-Konto gehören. Ohne Token zeigt qsl-mail dem Konto keine QSOs. Mit Verbindung prüfen lässt sich ein hinterlegter Token testen. Administratoren können unter Konto die Synchronisation ausschalten; die Übersicht zeigt dann das Logo und die lokale Statistik. Sync aktivieren stellt die QSO-Liste wieder her.',
-        3 => 'Im Modus wavelog melden sich Benutzer mit Wavelog-Benutzername und Wavelog-Passwort an. Der lokale Administrator nutzt das Passwort aus dem Installer. Der persönliche Token ist für die Anmeldung nicht nötig.',
-        4 => 'Unter Konto lässt sich außerdem für jede Stations-ID ein eigenes QTH eintragen. Vorrang hat das QTH aus dem Wavelog-Stationsprofil. Das eigene QTH gilt nur für diese Station und nur, wenn in Wavelog keines steht oder QTH aus Wavelog ersetzen angehakt ist. Es erscheint auf der Standardkarte der Station, in der Fußzeile von Karten ohne eigenes Layout, im Designerfeld Eigenes QTH und im Platzhalter für den Stationsort. Freie Texte im Designer und bereits verschickte Karten bleiben unverändert. Erlaubt sind bis zu 80 Zeichen, ein leeres Feld stellt das QTH aus Wavelog wieder her.',
-        5 => 'Unter Konto steht der erklärende Text links, Eingaben und Buttons rechts. Schmal stehen die Spalten untereinander. Längere Erklärungen stehen an den Fragezeichen. Unter Konto trägt man eine E-Mail-Adresse ein und wählt Hinweise zu QSL-Karten: keine Mail, sofort oder einmal pro Tag. Die Tagesmail startet php bin/hinweise.php einmal am Tag. Die Texte dieser Mails gestaltet ein Administrator unter Benachrichtigung im HTML-Editor, auf Deutsch und Englisch. Karten exportieren lädt die verschickten Karten, die eingegangenen Antworten und die Bilder aus offenen QSL-Anfragen als ZIP-Datei herunter. Konto löschen bleibt gesperrt, bis das Häkchen gesetzt ist. Danach fragt die Seite nach dem Export und nach dem endgültigen Löschen. Gemeinsame Standardkarten und die Daten in Wavelog bleiben erhalten. Der letzte lokale Administrator kann sein Konto nicht löschen.',
+        3 => 'Im Modus wavelog ist der persönliche Token für die Anmeldung nicht nötig.',
+        4 => 'Unter Konto lässt sich außerdem für jede Stations-ID ein eigenes QTH eintragen. Vorrang hat das QTH aus dem Wavelog-Stationsprofil. Das eigene QTH gilt nur für diese Station und nur, wenn in Wavelog keines steht oder QTH aus Wavelog ersetzen angehakt ist. Es erscheint auf der Stationskarte, in der Fußzeile von Karten ohne eigenes Layout, im Designerfeld Eigenes QTH und im Platzhalter für den Stationsort. Freie Texte im Designer und bereits verschickte Karten bleiben unverändert. Erlaubt sind bis zu 80 Zeichen, ein leeres Feld stellt das QTH aus Wavelog wieder her.',
+        5 => 'Unter Konto trägt man eine E-Mail-Adresse ein und wählt Benachrichtigungen zu erhaltenen oder angefragten QSL-Karten (Hinweise zu QSL-Karten): keine Mail (Standard), sofort oder einmal pro Tag. Die Tagesmail verschickt php bin/hinweise.php einmal am Tag.',
+        6 => 'Die Texte dieser Mails gestaltet ein Administrator unter Benachrichtigung im HTML-Editor, auf Deutsch und Englisch. %s steht in den Texten zu erhaltenen und angefragten Karten für die Rufzeichen und in der Fußzeile für den Link zu den erhaltenen Karten. Variablen aus den E-Mail-Vorlagen wie {{freq}} und {{logo}} sind erlaubt. QSO-Angaben werden nur gefüllt, wenn der Text genau ein Rufzeichen betrifft. {{confirm_link}} und {{qsl_card}} bleiben leer, {{logo}} im Betreff ebenfalls. Das Logo erscheint mit 90 Pixeln. Ohne eigene Änderung gelten die bisherigen Texte.',
+        7 => 'Unter Konto steht der erklärende Text links, Eingaben und Buttons rechts. Schmal stehen die Spalten untereinander. Längere Erklärungen stehen an den Fragezeichen. Karten exportieren lädt die verschickten Karten, die eingegangenen Antworten und die Bilder aus offenen QSL-Anfragen als ZIP-Datei herunter. Konto löschen bleibt gesperrt, bis das Häkchen gesetzt ist. Danach fragt die Seite nach dem Export und nach dem endgültigen Löschen. Gemeinsame Standardkarten und die Daten in Wavelog bleiben erhalten. Der letzte lokale Administrator kann sein Konto nicht löschen.',
       ),
     ),
-    3 => 
+    4 => 
     array (
       'id' => 'versand',
       'title' => 'Versand',
       'paragraphs' => 
       array (
-        0 => 'Auf der Übersicht das Stationsprofil wählen. Die Liste zeigt die QSOs dieser Station. Hinter dem Rufzeichen steht die Flagge des Herkunftslands, wenn Wavelog DXCC oder Land zum QSO liefert. Darüberfahren, Fokussieren oder Antippen zeigt den deutschen Landesnamen. Fehlt das Land, bleibt die Stelle leer. Ein Klick auf das Rufzeichen öffnet die vorhandenen QSO-Daten und die Daten des Inhabers. Die Übersicht zeigt eine Adresse aus dem QSO oder aus dem gespeicherten Ergebnis. Fehlt sie, holt der Hintergrundlauf sie bei QRZ und danach bei HamQTH. Solange die Adresse fehlt, steht „Adresse wird gesucht“ und das QSO lässt sich nicht zum Versand auswählen. Eine gesperrte Adresse trägt ein rotes Schloss und wird beim Adresslauf und bei neuen QSOs nicht überschrieben.',
-        1 => 'Den Hintergrundlauf startet php bin/adressen.php. Auf dem Server soll der Befehl etwa alle 15 Minuten laufen, zum Beispiel per crontab oder als geplante Aufgabe in Plesk. Ein zweiter Lauf startet nicht, solange der erste noch arbeitet. Von Hand geht derselbe Befehl. Jeder Lauf schreibt sein Ergebnis nach data/adressen.log.',
-        2 => 'Rufzeichen und Benutzername zeigen die 0 als durchgestrichene Null. Das gilt nur für die Anzeige. Gespeichert und gesucht wird die normale Ziffer 0. Datum, Frequenz und RST bleiben unverändert.',
-        3 => 'PSE QSL, TNX QSL und der Kommentar werden beim Ändern gespeichert und auf die Karte gedruckt. Es kann nur PSE QSL oder TNX QSL gesetzt sein. Wer eines anhakt, entfernt das andere. Die Vorschau zeigt die Karte des einzelnen QSOs. Ohne eigene Wahl gilt TNX QSL, wenn Wavelog das QSO als empfangen führt, sonst PSE QSL. Waren früher beide gesetzt, bleibt TNX QSL.',
-        4 => 'Vor dem Senden genau ein Kartendesign wählen und die Bestätigung anhaken. Ohne beides wird nichts versendet. Die Wahl gilt für alle Karten dieses Laufs. Optional eine E-Mail-Vorlage wählen. Vorausgewählt ist die Voreinstellung der Station, sonst das zuletzt genutzte Design.',
-        5 => 'Nach erfolgreichem Versand setzt qsl-mail in Wavelog den Papier-QSL-Status. Bei PSE QSL wird qsl_sent auf R gesetzt, sonst auf Y mit Versandweg E-Mail und dem heutigen Datum. Bei TNX QSL gilt das QSO danach als empfangen: lokal bestätigt und in Wavelog qsl_rcvd mit Empfangsweg E-Mail und dem heutigen Datum.',
-        6 => 'Der Filter „Als gesendet markierte Papier-QSLs ausblenden“ ist standardmäßig aus. Der Filter „Elektronisch bestätigte QSOs ausblenden“ ist standardmäßig an. Wer ihn noch nie umgestellt hat, sieht ihn an. Eine schon gespeicherte Einstellung bleibt erhalten. Ausgeblendet werden QSOs, die in Wavelog bei LoTW, eQSL, Club Log oder QRZ als bestätigt gelten. Das Feld Rufzeichen zeigt QSOs, deren Rufzeichen den eingegebenen Teil enthält, ohne Beachtung der Großschreibung.',
+        0 => 'Auf der Übersicht das Stationsprofil wählen. Die Liste zeigt die QSOs dieser Station. Hinter dem Rufzeichen steht die Flagge des Herkunftslands, wenn Wavelog DXCC oder Land zum QSO liefert. Darüberfahren, Fokussieren oder Antippen zeigt den deutschen Landesnamen. Fehlt das Land, bleibt die Stelle leer. Ein Klick auf das Rufzeichen auf Übersicht, Erhaltene Karten und QSL-Anfragen öffnet die vorhandenen QSO-Daten, die Daten des Inhabers, den Status und die E-Mail-Adresse.',
+        1 => 'Eine im Rufzeichen-Fenster eingetragene Adresse hat Vorrang vor der Adresse im QSO. Danach gilt die Adresse aus dem QSO, sonst das gespeicherte Suchergebnis. Fehlt sie, holt der Hintergrundlauf sie bei QRZ und danach bei HamQTH. Bis dahin steht „Adresse wird gesucht“. Ohne Treffer oder wenn weder QRZ noch HamQTH eingerichtet ist, steht „keine E-Mail“. Ohne Adresse lässt sich das QSO nicht zum Versand auswählen. Eine eingetragene oder korrigierte Adresse kann für weitere QSOs desselben Rufzeichens gelten. Danach lässt sich das Rufzeichen sperren. Eine gesperrte Adresse zeigt ein rotes geschlossenes Schloss und wird weder vom Adresslauf noch von neu geladenen QSOs überschrieben. Ein Klick auf das Schloss hebt die Sperre auf.',
+        2 => 'Den Hintergrundlauf startet php bin/adressen.php. Auf dem Server soll der Befehl etwa alle 15 Minuten laufen, zum Beispiel per crontab oder als geplante Aufgabe in Plesk. Ein zweiter Lauf startet nicht, solange der erste noch arbeitet. Von Hand geht derselbe Befehl. Jeder Lauf schreibt sein Ergebnis nach data/adressen.log.',
+        3 => 'Rufzeichen und Benutzername zeigen die 0 als durchgestrichene Null. Das gilt nur für die Anzeige. Gespeichert und gesucht wird die normale Ziffer 0. Datum, Frequenz und RST bleiben unverändert.',
+        4 => 'PSE QSL, TNX QSL und der Kommentar werden beim Ändern gespeichert und auf die Karte gedruckt. Es kann nur PSE QSL oder TNX QSL gesetzt sein, beide dürfen leer bleiben. Wer eines anhakt, entfernt das andere. Die Vorschau zeigt die Karte des einzelnen QSOs. Ohne eigene Wahl gilt TNX QSL, wenn Wavelog das QSO als empfangen führt, sonst PSE QSL. Waren früher beide gesetzt, bleibt TNX QSL.',
+        5 => 'Vor dem Senden genau ein Kartendesign wählen und die Bestätigung anhaken. Ohne beides wird nichts versendet. Die Wahl gilt für alle Karten dieses Laufs. Vorausgewählt ist die Voreinstellung der Station, sonst das zuletzt genutzte Design.',
+        6 => 'qsl-mail wählt die E-Mail-Vorlage je QSO selbst: TNX QSL nutzt die TNX-Vorlage, PSE QSL die PSE-Vorlage mit Bestätigungslink. Sind beide Häkchen leer, gilt ebenfalls die PSE-Vorlage mit Bestätigungslink, in Wavelog wird das QSO aber als gesendet markiert (qsl_sent=Y). Die Übersicht zeigt die verwendeten Vorlagen an.',
+        7 => 'Nach erfolgreichem Versand setzt qsl-mail in Wavelog den Papier-QSL-Status. Bei PSE QSL wird qsl_sent auf R gesetzt, sonst auf Y mit Versandweg E-Mail und dem heutigen Datum. Bei TNX QSL gilt das QSO danach als empfangen: lokal bestätigt und in Wavelog qsl_rcvd mit Empfangsweg E-Mail und dem heutigen Datum.',
+        8 => 'Der Filter „Als gesendet markierte Papier-QSLs ausblenden“ ist standardmäßig aus. Der Filter „Elektronisch bestätigte QSOs ausblenden“ ist standardmäßig an. Wer ihn noch nie umgestellt hat, sieht ihn an. Eine schon gespeicherte Einstellung bleibt erhalten. Ausgeblendet werden QSOs, die in Wavelog bei LoTW, eQSL, Club Log oder QRZ als bestätigt gelten. Das Feld Rufzeichen zeigt QSOs, deren Rufzeichen den eingegebenen Teil enthält, ohne Beachtung der Großschreibung.',
       ),
     ),
-    4 => 
+    5 => 
     array (
       'id' => 'bestaetigung',
       'title' => 'Bestätigung',
       'paragraphs' => 
       array (
-        0 => 'Die PSE-QSL-E-Mail enthält einen Bestätigungslink. Die Gegenstation sieht dort die versendete Karte, kann den Empfang bestätigen und optional die eigene Karte als Bild hochladen. Die Seite gibt es in 11 Sprachen, einschließlich der Dateiauswahl. Die TNX-QSL-E-Mail enthält keinen Bestätigungslink, keinen Upload-Link und keine Bitte, eine Karte zurückzuschicken.',
-        1 => 'Nach der Bestätigung setzt qsl-mail in Wavelog den Empfang der Papier-QSL. Ein TNX-QSL-Versand setzt denselben Empfang schon mit dem Versand. Hochgeladene Gegenkarten bleiben in qsl-mail, weil Wavelog dafür keine Schnittstelle hat. Den Stand zeigt die Übersicht in den Spalten Bestätigung und Upload, jeweils mit Datum. Im Rufzeichen-Fenster lässt sich der Status nur nach einer Extra-Bestätigung ändern, damit ein erneuter Versand oder Upload möglich wird.',
-        2 => 'Das Bild muss PNG, JPEG oder WebP mit höchstens 8 MB sein. Es wird über „Datei auswählen“ gewählt oder in das Feld gezogen. Wer ohne Bild bestätigt, wird gefragt, ob stattdessen ein Foto hochgeladen werden soll, und kann mit „Ohne Karte bestätigen“ trotzdem abschließen.',
+        0 => 'Die PSE-QSL-E-Mail enthält einen Bestätigungslink. Die Gegenstation sieht dort die versendete Karte, kann den Empfang bestätigen und optional die eigene Karte als Bild hochladen. Die Seite gibt es in 11 Sprachen, einschließlich der Dateiauswahl. Die Hilfe auf dieser Seite gibt es auf Deutsch und Englisch; in den übrigen Sprachen erscheint sie auf Englisch. Die TNX-QSL-E-Mail enthält keinen Bestätigungslink, keinen Upload-Link und keine Bitte, eine Karte zurückzuschicken.',
+        1 => 'Nach der Bestätigung setzt qsl-mail in Wavelog den Empfang der Papier-QSL. Ein TNX-QSL-Versand setzt denselben Empfang schon mit dem Versand. Hochgeladene Gegenkarten bleiben in qsl-mail, weil Wavelog dafür keine Schnittstelle hat. Den Stand zeigt die Übersicht in den Spalten Bestätigung und Upload, jeweils mit Datum.',
+        2 => 'Das Bild muss PNG, JPEG oder WebP mit höchstens 8 MB sein. Es wird über „Datei auswählen“ gewählt oder in das Feld gezogen. Wer ohne Bild bestätigt, wird gefragt, ob stattdessen ein Foto hochgeladen werden soll, und kann mit „Ohne Karte bestätigen“ trotzdem abschließen. Nach einer Bestätigung ohne Bild lässt sich die Karte über denselben Link später nachreichen.',
+        3 => 'Im Rufzeichen-Fenster lässt sich der Status nur nach einer Extra-Bestätigung ändern. Die Änderung wirkt lokal und in Wavelog. „Bestätigung setzen“ bestätigt das QSO. „Bestätigung öffnen“ nimmt die Bestätigung zurück und setzt in Wavelog qsl_rcvd auf N. „Upload zurücksetzen“ entfernt die Gegenkarte aus der Zuordnung und öffnet auch die Bestätigung. „Versand zurücksetzen“ verwirft den Versand, macht seinen Bestätigungslink ungültig und setzt in Wavelog qsl_sent und qsl_rcvd auf N.',
       ),
     ),
-    5 => 
+    6 => 
     array (
       'id' => 'antwort-per-mail',
       'title' => 'Gegenkarte per E-Mail-Antwort',
       'paragraphs' => 
       array (
-        0 => 'Wenn ein Administrator den Empfang per E-Mail eingeschaltet hat, kann die Gegenstation ihre Karte auch als Antwort auf die QSL-Mail schicken, eingefügt oder angehängt. Erlaubt sind wie beim Upload PNG, JPEG und WebP bis 8 MB. Jede verschickte Mail enthält dann einen Hinweis darauf, ausgenommen die Dankesmail für QSL-Anfragen mit hochgeladenem Bild.',
+        0 => 'Wenn ein Administrator den Empfang per E-Mail eingeschaltet hat, kann die Gegenstation ihre Karte auch als Antwort auf die QSL-Mail schicken, eingefügt oder angehängt. Erlaubt sind wie beim Upload PNG, JPEG und WebP bis 8 MB. Das gilt auch für manuell verschickte TNX-QSL-Mails: Eine darauf gesendete Karte wird übernommen. Ausgenommen ist die Dankesmail für QSL-Anfragen mit hochgeladenem Bild. qsl-mail fügt keinen Hinweis auf diese Möglichkeit ein. Wer Empfänger darauf hinweisen will, schreibt das selbst in die Vorlage.',
         1 => 'Ein Hintergrundlauf liest das Antwortpostfach regelmäßig. Er ordnet eine Antwort über die Kennung in der ursprünglichen Mail oder über den zitierten Bestätigungslink zu. Die Absenderadresse allein reicht dafür nicht, und mit gültiger Kennung darf sie abweichen.',
         2 => 'Die gefundene Karte wird wie ein Upload gespeichert und das QSO in Wavelog bestätigt. Ist Wavelog gerade nicht erreichbar, holt ein späterer Lauf die Bestätigung nach. Enthält die Mail mehrere Bilder, wird das größte übernommen und das im Protokoll vermerkt. Die eigene Karte im Zitat, kleine Logos, automatische Antworten und Unzustellbarkeitsmeldungen werden ignoriert.',
         3 => 'Eine schon vorhandene Gegenkarte wird per E-Mail nicht ersetzt. Mails mit einem anderen Bild, Antworten ohne Karte, nicht unterstützte Formate und unklare Zuordnungen verschiebt qsl-mail in einen Prüfordner im Postfach. Ist das Konto bekannt, steht der Grund im Protokoll unter „E-Mail zur Prüfung“. Verarbeitete Mails kommen in einen eigenen Ordner. Fehlende Ordner legt qsl-mail selbst an. Niemand bekommt eine automatische Antwort.',
         4 => 'Administratoren schalten den Empfang auf der Seite E-Mail-Empfang ein und aus und sehen dort, wie voll das Postfach ist. Verarbeitete Mails werden standardmäßig 90 Tage nach der Verarbeitung gelöscht. Mails im Prüfordner bleiben erhalten, solange dafür keine eigene Frist eingestellt ist, und unverarbeitete Mails werden nie gelöscht. Kommt dieselbe Karte ein zweites Mal, wird sie ignoriert. Die Belegung zeigt Anzahl und Größe der Mails je Ordner und das Kontingent, wenn der Mailserver eines meldet. Die Fristen stehen in der Konfiguration.',
+        5 => 'Eingerichtet wird das im Abschnitt [inbox] der config.toml. Den Lauf startet php bin/posteingang.php, etwa alle 10 Minuten als geplante Aufgabe.',
       ),
     ),
-    6 => 
+    7 => 
     array (
       'id' => 'erhaltene-karten',
       'title' => 'Erhaltene Karten',
@@ -1509,41 +1551,43 @@ return array (
         1 => '„In Wavelog hochgeladen“ merkt den eigenen Arbeitsstand. Der Filter „Bereits in Wavelog hochgeladene Karten ausblenden“ ist standardmäßig an.',
       ),
     ),
-    7 => 
+    8 => 
     array (
       'id' => 'designs',
       'title' => 'Designs und Standardkarten',
       'paragraphs' => 
       array (
-        0 => 'Kartendesign zeigt eigene Designs, die Standardkarten aus assets/karten und die Standardkarte der gewählten Station. Die Stationskarte entsteht aus dem eigenen Wavelog-Stationsprofil, sobald ein Token da ist.',
+        0 => 'Kartendesign zeigt eigene Designs, die Standardkarten aus assets/karten und die Stationskarte der gewählten Station, in der Liste „Standardkarte“ mit dem Rufzeichen. Die Stationskarte entsteht aus dem eigenen Wavelog-Stationsprofil, sobald ein Token da ist.',
         1 => 'Eigene Designs kann jedes Konto hochladen, umbenennen und entfernen. Sie sieht nur dieses Konto. Standardkarten stellt ein Administrator für alle bereit, auch indem er eine Bilddatei in assets/karten ablegt. Entfernen geht nur, solange kein laufender Versand die Karte nutzt.',
         2 => 'Uploads sind PNG, JPEG oder WebP und müssen ungefähr DIN A6 sein, quer 148 × 105 mm oder hoch 105 × 148 mm. Sie werden auf 150 dpi skaliert.',
         3 => 'Ändert ein Benutzer das Layout einer Standardkarte, erscheint die eigene Kopie für diese Station unter Eigene Designs. Wird die Kopie gelöscht, gilt wieder die unveränderte Standardkarte. Je Station lässt sich eine Karte als Voreinstellung für den Versand festlegen; sie wird auch für automatische Antworten auf QSL-Anfragen verwendet. Ohne Voreinstellung oder nach dem Löschen der gewählten Karte ist das zuletzt genutzte Design vorausgewählt.',
       ),
     ),
-    8 => 
+    9 => 
     array (
       'id' => 'designer',
       'title' => 'Kartendesigner',
       'paragraphs' => 
       array (
-        0 => 'Auf der Kartendesign-Seite öffnet „Layout bearbeiten“ den Designer. Felder und freie Texte setzt man auf die Karte. Band zeigt das Band, etwa 20m. Frequenz zeigt die Frequenz in MHz. Schrift, Größe, Farbe, Fett, Ausrichtung und Breite gelten für das gewählte Element. PSE QSL und TNX QSL drucken nur ein Kreuz, wenn das Häkchen in der Übersicht gesetzt ist. Das Feld ist ein Zeichen groß. Schon platzierte Felder übernehmen das ohne neues Setzen. Außerdem lässt sich ein Logo als PNG, JPEG oder WebP mit höchstens 2 MB auf die Karte setzen, verschieben und in der Breite ändern.',
-        1 => 'Ein echtes QSO der Station dient als Vorschau. Speichern gilt für dieses Design. Bei einer gemeinsamen Standardkarte speichert ein Administrator das Layout für alle Benutzer ohne eigenes Layout. Andere Benutzer speichern je Station eine eigene Kopie. Die Kartendatei bleibt unverändert. „Bisherige Beschriftung wiederherstellen“ löscht das Layout. Bei einer eigenen Kopie gilt dann wieder das Layout des Administrators, ohne jedes Layout die bisherige Beschriftung.',
-        2 => 'Alle fünf mitgelieferten Karten haben ein Vorgabelayout mit Logo in assets/karten/kartenlayouts.json. Es gilt, solange kein eigenes Layout gespeichert ist. Ein eigenes Layout bleibt unverändert. Weitere Admin-Layouts der Standardkarten liegen in der Datenbank. php bin/kartenlayouts.php export <verzeichnis> schreibt die gemeinsamen Layouts und ihre Logos, zugeordnet über den Dateinamen in assets/karten. php bin/kartenlayouts.php import <verzeichnis> liest sie auf einer Installation ein, die schon einmal gestartet wurde. Eigene Layouts der Benutzer, Konten und Token bleiben unberührt.',
+        0 => 'Auf der Kartendesign-Seite öffnet „Layout bearbeiten“ den Designer. Felder und freie Texte setzt man auf die Karte. Datum (UTC) und Time (UTC) zeigen Datum und Uhrzeit des QSO in UTC. Band zeigt das Band, etwa 20m. Frequenz zeigt die Frequenz in MHz. Schrift, Größe, Farbe, Fett, Ausrichtung und Breite gelten für das gewählte Element. PSE QSL und TNX QSL drucken nur ein Kreuz, wenn das Häkchen in der Übersicht gesetzt ist. Das Feld ist ein Zeichen groß. Schon platzierte Felder übernehmen das ohne neues Setzen. Außerdem lässt sich ein Logo als PNG, JPEG oder WebP mit höchstens 2 MB auf die Karte setzen, verschieben und in der Breite ändern. Vor dem Logo-Upload, vor einem Wechsel von QSO oder Sprache und vor dem Öffnen von „Gerenderte Karte“ werden ungespeicherte Änderungen am Layout gespeichert.',
+        1 => 'Ein echtes QSO der Station dient als Vorschau. Administratoren können stattdessen Beispieldaten wählen, die alle Felder füllen, wahlweise mit dem Kreuz bei PSE QSL oder bei TNX QSL. Sie dienen nur der Vorschau und gelangen weder in den Versand noch nach Wavelog. Speichern gilt für dieses Design. Bei einer gemeinsamen Standardkarte speichert ein Administrator das Layout für alle Benutzer ohne eigenes Layout. Andere Benutzer speichern je Station eine eigene Kopie. Die Kartendatei bleibt unverändert. „Bisherige Beschriftung wiederherstellen“ löscht das gespeicherte Layout. Danach gilt das nächste vorhandene Layout: bei einer eigenen Kopie das des Administrators, dann das mitgelieferte Vorgabelayout der fünf mitgelieferten Karten, sonst die bisherige feste Beschriftung.',
+        2 => 'Alle fünf mitgelieferten Karten haben ein Vorgabelayout mit Logo in assets/karten/kartenlayouts.json. Es gilt, solange kein eigenes Layout gespeichert ist. Ein eigenes Layout bleibt unverändert. Weitere Admin-Layouts der Standardkarten liegen in der Datenbank. php bin/kartenlayouts.php export <verzeichnis> schreibt die gemeinsamen Layouts und ihre Logos, zugeordnet über den Dateinamen in assets/karten. php bin/kartenlayouts.php import <verzeichnis> liest sie auf einer Installation ein, die schon einmal gestartet wurde. Eigene Layouts der Benutzer, Konten und Token bleiben unberührt. Persönliche Kopien der Benutzer übernehmen das Logo der Standardkarte. Ältere Kopien ohne Logo bekommen es einmalig dazu; entfernt ein Benutzer es danach, bleibt es entfernt.',
       ),
     ),
-    9 => 
+    10 => 
     array (
       'id' => 'vorlagen',
       'title' => 'E-Mail-Vorlagen',
       'paragraphs' => 
       array (
-        0 => 'Der Administrator legt die Vorgaben für PSE QSL und TNX QSL fest. Andere Konten sehen die Texte, ändern sie aber nicht. Eigene Texte speichert jedes Konto nur für sich. {{band}} zeigt das Band, {{freq}} die Frequenz in MHz.',
-        1 => 'Die Vorgaben lassen sich sofort verwenden oder als eigene Kopie speichern. Beim Versand gilt die Vorlage zum gesetzten Häkchen. PSE QSL und TNX QSL schließen sich aus. Die TNX-Vorlage enthält keinen Bestätigungslink und keine Aufforderung zum Upload.',
-        2 => 'Für QSL-Anfragen mit hochgeladenem Bild gilt anstelle der Vorlagen der Dankestext auf derselben Seite. Er lässt sich bearbeiten. Der Administrator exportiert und importiert die Vorgaben als mailtexte.json.',
+        0 => 'Der Administrator legt die Vorgaben für PSE QSL und TNX QSL fest. Andere Konten sehen die Texte, ändern sie aber nicht. Die Vorgaben lassen sich sofort verwenden oder als eigene Kopie speichern. Eigene Texte speichert jedes Konto nur für sich.',
+        1 => 'Eine eigene Vorlage gilt nur, wenn ihr Häkchen „Für PSE-QSL-Versand dieses Kontos verwenden“ oder „Für TNX-QSL-Versand dieses Kontos verwenden“ gesetzt ist. Je Art kann eine Vorlage angehakt sein. Ist keine angehakt, gilt die Vorgabe des Administrators. Eine Kopie einer Vorgabe wird automatisch angehakt. Wer vor dieser Änderung eine eigene Vorlage ohne Häkchen verwendet hat, behält sie; das Häkchen wurde einmalig gesetzt.',
+        2 => 'PSE QSL und TNX QSL schließen sich aus. qsl-mail wählt die E-Mail-Vorlage je QSO selbst: TNX QSL nutzt die TNX-Vorlage, PSE QSL die PSE-Vorlage mit Bestätigungslink. Sind beide Häkchen leer, gilt ebenfalls die PSE-Vorlage mit Bestätigungslink, in Wavelog wird das QSO aber als gesendet markiert (qsl_sent=Y). Die TNX-Vorlage enthält keinen Bestätigungslink und keine Aufforderung zum Upload.',
+        3 => 'Platzhalter wie {{callsign}} oder {{confirm_link}} werden beim Versand ersetzt. {{band}} zeigt das Band, {{freq}} die Frequenz in MHz. Die Karte hängt immer als PNG an. {{qsl_card}} bettet sie zusätzlich in die Nachricht ein. {{logo}} setzt das QSL-Mail-Logo.',
+        4 => 'Für QSL-Anfragen mit hochgeladenem Bild gilt anstelle der Vorlagen der Dankestext auf derselben Seite. Er lässt sich bearbeiten. Ohne eigenen Dankestext gilt die Vorgabe des Administrators. Der Administrator exportiert und importiert die Vorgaben als mailtexte.json.',
       ),
     ),
-    10 => 
+    11 => 
     array (
       'id' => 'protokoll',
       'title' => 'Protokoll',
@@ -1552,19 +1596,20 @@ return array (
         0 => 'Das Protokoll listet verschickte Karten, eingegangene Antworten und Bestätigungen in Wavelog, neueste zuerst, Zeiten in UTC. Man kann nach diesen Ereignissen filtern. Ein Versandeintrag nennt das verwendete Design und den Versandlauf. Bei E-Mail-Empfang kommen E-Mails zur Prüfung dazu. Einträge aus QSL-Anfragen sind als solche vermerkt.',
       ),
     ),
-    11 => 
+    12 => 
     array (
       'id' => 'anfragen',
       'title' => 'QSL-Anfragen',
       'paragraphs' => 
       array (
         0 => 'Unter /request können andere Funkamateure ohne Anmeldung eine QSL-Karte anfordern. Sie geben beide Rufzeichen, Datum und Uhrzeit in UTC, Frequenz, Betriebsart, RST und ihre E-Mail-Adresse an. Alle Felder sind Pflicht, und die Seite gibt es in denselben 11 Sprachen wie die Bestätigungsseite. Passt ein QSO, kann der Anfragende innerhalb von 30 Minuten die Karte anfordern und optional ein eigenes Bild hochladen.',
-        1 => 'Verglichen werden die Rufzeichen, die Zeit innerhalb der Toleranz, das Band und die Gruppe der Betriebsart (Sprechfunk, CW, digital). Der RST-Wert wird nicht verglichen, weil Richtung und Schreibweise oft abweichen.',
-        2 => 'Bei automatischem Versand geht die Voreinstellung der Station sofort hinaus, und eine hochgeladene Gegenkarte wird dem QSO zugeordnet. Ohne Voreinstellung gilt das zuletzt genutzte Design, sonst die Stationskarte. Je QSO ist eine Anfrage möglich. Wurde für das QSO schon eine Karte verschickt, wartet die Anfrage auf Freigabe. Wurde mit der Anfrage eine Karte oder ein Foto hochgeladen, trägt die gesendete Karte TNX QSL. Die E-Mail nutzt dann den Dankestext ohne Bitte um Bestätigung oder Antwort. Auch nach einem fehlgeschlagenen Versand wartet sie auf Freigabe. Die E-Mail-Adresse wird nicht überprüft.',
-        3 => 'Jedes Konto kann den automatischen Versand unter QSL-Anfragen abschalten. Offene Anfragen werden auf der Übersicht gemeldet und unter QSL-Anfragen freigegeben oder abgelehnt. Administratoren schalten auf derselben Seite die Funktion für alle ein oder aus und stellen die Zeittoleranz ein. Die Funktion ist anfangs eingeschaltet. Die Toleranz reicht von 0 bis 120 Minuten, Vorgabe sind 15. Beim Ablehnen wird das hochgeladene Bild gelöscht.',
+        1 => 'Verglichen werden die Rufzeichen, die Zeit innerhalb der Toleranz, das Band und die Gruppe der Betriebsart (Sprechfunk, CW, digital). Der RST-Wert wird nicht verglichen, weil Richtung und Schreibweise oft abweichen. Grenzen für Prüfungen: 10 pro Stunde und IP-Adresse, 10 pro Tag und Rufzeichenpaar, 60 pro Stunde und Station, 500 pro Stunde insgesamt. Absenden: 5 pro Tag und E-Mail-Adresse, 50 pro Tag und Konto.',
+        2 => 'Bei automatischem Versand geht die Voreinstellung der Station sofort hinaus, und eine hochgeladene Gegenkarte wird dem QSO zugeordnet. Ohne Voreinstellung gilt das zuletzt genutzte Design, sonst die Stationskarte. Je QSO ist eine Anfrage möglich. Wurde für das QSO schon eine Karte verschickt oder schlägt der Versand fehl, wartet die Anfrage auf Freigabe. Wurde mit der Anfrage eine Karte oder ein Foto hochgeladen, trägt die gesendete Karte TNX QSL. Die E-Mail nutzt dann den Dankestext ohne Bitte um Bestätigung oder Antwort. Die E-Mail-Adresse wird nicht überprüft.',
+        3 => 'Jedes Konto kann den automatischen Versand unter QSL-Anfragen abschalten. Offene Anfragen werden auf der Übersicht gemeldet und unter QSL-Anfragen freigegeben oder abgelehnt. Administratoren schalten auf derselben Seite die Funktion für alle ein oder aus und stellen die Zeittoleranz ein. Die Funktion ist anfangs eingeschaltet. Die Toleranz reicht von 0 bis 120 Minuten, Vorgabe sind 15. Beim Ablehnen wird das hochgeladene Bild gelöscht. Für dasselbe QSO ist danach keine weitere Anfrage möglich.',
+        4 => 'Auf derselben Seite schalten Administratoren den Hinweis auf die Landingpage ab, der unter dem Inhalt der Anmelde-, Bestätigungs- und Anfrageseite steht, und ändern seine Ziel-URL. Der Hinweis ist anfangs eingeschaltet.',
       ),
     ),
-    12 => 
+    13 => 
     array (
       'id' => 'sicherung',
       'title' => 'Sicherung und Wiederherstellung',

@@ -327,6 +327,7 @@ final class Store
         $this->ensureColumn('mail_templates', 'kind', 'TEXT NOT NULL DEFAULT \'\'');
         $this->ensureAdminMailTemplates();
         $this->migrateBandFrequencyPlaceholders();
+        $this->migrateTickedMailTemplates();
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS callsign_locks (
                 account_id INTEGER NOT NULL,
@@ -495,6 +496,7 @@ final class Store
             }
             $this->replaceRows($source, $plan);
             $this->pdo->exec('UPDATE send_runs SET finished_at = started_at WHERE finished_at IS NULL');
+            $this->migrateTickedMailTemplates();
             foreach (['SELECT card_name FROM sends', 'SELECT upload_name FROM sends', 'SELECT upload_name FROM qsl_requests', 'SELECT file_name FROM card_designs'] as $sql) {
                 foreach ($this->pdo->query($sql)->fetchAll(\PDO::FETCH_COLUMN) as $name) {
                     $name = (string) $name;
@@ -718,15 +720,15 @@ final class Store
         return $row === false ? MailTemplates::shippedTemplate($kind) + ['updated_at' => ''] : self::hydrateMailTemplate($row);
     }
 
-    /** Own copy for this kind, otherwise the administrator default. */
+    /** Ticked own copy for this kind, otherwise the administrator default. */
     public function sendMailTemplate(string $kind): array
     {
         $kind = $kind === MailTemplates::KIND_TNX ? MailTemplates::KIND_TNX : MailTemplates::KIND_PSE;
         $stmt = $this->pdo->prepare(
             'SELECT id, name, subject, body, is_default, kind, updated_at
              FROM mail_templates
-             WHERE account_id = ? AND kind = ?
-             ORDER BY is_default DESC, id DESC LIMIT 1'
+             WHERE account_id = ? AND kind = ? AND is_default = 1
+             ORDER BY id DESC LIMIT 1'
         );
         $stmt->execute([$this->accountId, $kind]);
         $row = $stmt->fetch(\PDO::FETCH_ASSOC);
@@ -762,7 +764,7 @@ final class Store
         }
 
         if ($existing !== null) {
-            $isDefault = $makeDefault || $existing['is_default'];
+            $isDefault = $kind !== '' ? $makeDefault : ($makeDefault || $existing['is_default']);
             $stmt = $this->pdo->prepare(
                 'UPDATE mail_templates
                  SET name = ?, subject = ?, body = ?, is_default = ?, kind = ?, updated_at = ?
@@ -771,7 +773,7 @@ final class Store
             $stmt->execute([$cleanName, $cleanSubject, $cleanBody, $isDefault ? 1 : 0, $kind, $now, $existing['id'], $this->accountId]);
             $savedId = $existing['id'];
         } else {
-            $isDefault = $makeDefault || ($kind !== '' && $this->ownTemplateForKind($kind) === null);
+            $isDefault = $makeDefault;
             $stmt = $this->pdo->prepare(
                 'INSERT INTO mail_templates (account_id, name, subject, body, is_default, kind, updated_at)
                  VALUES (?, ?, ?, ?, ?, ?, ?)'
@@ -847,6 +849,24 @@ final class Store
         $this->setGlobalSetting('mail_freq_placeholder', '1');
     }
 
+    /**
+     * Any own template used to win over the administrator default. Tick the one each account
+     * was sending with, so that only ticked templates counting changes nothing for them.
+     */
+    private function migrateTickedMailTemplates(): void
+    {
+        if ($this->getGlobalSetting('mail_template_ticked_only') === '1') {
+            return;
+        }
+        $this->pdo->prepare(
+            "UPDATE mail_templates SET is_default = 1 WHERE id IN (
+                SELECT MAX(id) FROM mail_templates
+                WHERE account_id != ? AND kind IN ('pse', 'tnx')
+                GROUP BY account_id, kind HAVING MAX(is_default) = 0)"
+        )->execute([self::GLOBAL_ACCOUNT_ID]);
+        $this->setGlobalSetting('mail_template_ticked_only', '1');
+    }
+
     private function ensureAdminMailTemplates(): void
     {
         foreach ([MailTemplates::KIND_PSE, MailTemplates::KIND_TNX] as $kind) {
@@ -895,18 +915,6 @@ final class Store
     private function normalizeTemplateKind(string $kind): string
     {
         return in_array($kind, [MailTemplates::KIND_PSE, MailTemplates::KIND_TNX], true) ? $kind : '';
-    }
-
-    /** @return array{id:int,name:string,subject:string,body:string,is_default:bool,kind:string,updated_at:string}|null */
-    private function ownTemplateForKind(string $kind): ?array
-    {
-        $stmt = $this->pdo->prepare(
-            'SELECT id, name, subject, body, is_default, kind, updated_at
-             FROM mail_templates WHERE account_id = ? AND kind = ? LIMIT 1'
-        );
-        $stmt->execute([$this->accountId, $kind]);
-        $row = $stmt->fetch(\PDO::FETCH_ASSOC);
-        return $row === false ? null : self::hydrateMailTemplate($row);
     }
 
     /** @return array{name:string,subject:string,body:string} */
@@ -2775,6 +2783,23 @@ final class Store
     {
         $stmt = $this->pdo->prepare('DELETE FROM wavelog_users WHERE user_id = ?');
         $stmt->execute([$userId]);
+        $granted = $this->grantedWavelogAdmins();
+        if (in_array($userId, $granted, true)) {
+            $this->setGrantedWavelogAdmins(array_values(array_diff($granted, [$userId])));
+        }
+    }
+
+    /** @return list<int> Wavelog user ids the installer kept as administrators. */
+    public function grantedWavelogAdmins(): array
+    {
+        $ids = json_decode((string) $this->getGlobalSetting('wavelog_admin_ids', '[]'), true);
+        return is_array($ids) ? array_values(array_filter(array_map('intval', $ids), static fn(int $id): bool => $id > 0)) : [];
+    }
+
+    /** @param list<int> $ids */
+    public function setGrantedWavelogAdmins(array $ids): void
+    {
+        $this->setGlobalSetting('wavelog_admin_ids', json_encode(array_values(array_unique($ids)), JSON_THROW_ON_ERROR));
     }
 
     public function touchUserLogin(int $id, int $timestamp): void

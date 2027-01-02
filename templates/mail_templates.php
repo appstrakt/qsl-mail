@@ -107,6 +107,7 @@ require __DIR__ . '/_mail_toolbar.php';
                 <strong><?= $h($item['name']) ?></strong>
                 <?php if (($item['kind'] ?? '') === 'pse'): ?><span class="filter-badge"><?= $h($tr('templates.own_pse_badge')) ?></span><?php endif; ?>
                 <?php if (($item['kind'] ?? '') === 'tnx'): ?><span class="filter-badge"><?= $h($tr('templates.own_tnx_badge')) ?></span><?php endif; ?>
+                <?php if (($item['kind'] ?? '') !== '' && !empty($item['is_default'])): ?><span class="filter-badge default-badge"><?= $h($tr('templates.default_badge')) ?></span><?php endif; ?>
               </span>
               <span class="muted template-item-sub"><?= $h($item['subject']) ?></span>
             </a>

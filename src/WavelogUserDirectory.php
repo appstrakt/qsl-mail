@@ -8,7 +8,8 @@ namespace QslMail;
  *
  * qsl-mail posts those credentials to the Wavelog login and does not store the password.
  * Wavelog 3.2.7 does not expose user_type on the API. The Wavelog account that owns
- * qsl-mail's own configured token becomes administrator, every other account operator.
+ * qsl-mail's own configured token becomes administrator, as do the accounts the installer
+ * kept as administrators. Every other account is operator.
  * The personal API token is entered later under Account, not as a condition of sign-in.
  */
 final class WavelogUserDirectory implements UserDirectory
@@ -17,6 +18,7 @@ final class WavelogUserDirectory implements UserDirectory
     public const TIMEOUT_SECONDS = 8.0;
 
     private string $lastFailure = '';
+    private bool $grantedOnly = false;
 
     public function __construct(
         private Store $store,
@@ -43,6 +45,7 @@ final class WavelogUserDirectory implements UserDirectory
     public function authenticate(string $username, string $secret): ?AuthUser
     {
         $this->lastFailure = '';
+        $this->grantedOnly = false;
         $username = trim($username);
         if ($username === '' || mb_strlen($username) > 64 || preg_match('/[\x00-\x1F\x7F]/', $username) === 1) {
             return $this->fail(I18n::t('auth.bad_username'));
@@ -70,12 +73,19 @@ final class WavelogUserDirectory implements UserDirectory
         }
         $appOwnerId = $this->appTokenOwnerId();
         $known = $this->store->getWavelogUser($userId);
+        $this->grantedOnly = $appOwnerId !== $userId && in_array($userId, $this->store->grantedWavelogAdmins(), true);
         $role = match (true) {
-            $appOwnerId === $userId => AuthUser::ROLE_ADMIN,
+            $appOwnerId === $userId, $this->grantedOnly => AuthUser::ROLE_ADMIN,
             $appOwnerId === null && $known !== null => $known['role'],
             default => AuthUser::ROLE_OPERATOR,
         };
         return new AuthUser(self::SOURCE, (string) $userId, $callsign, $role, false);
+    }
+
+    /** True when the latest login is administrator only through the installer's choice. */
+    public function grantedOnly(): bool
+    {
+        return $this->grantedOnly;
     }
 
     public function refresh(string $ref): ?AuthUser

@@ -591,6 +591,38 @@ if ($liveUsers->connect_errno === 0) {
         && str_contains($keepConfigText, 'wavelog_token = ""'),
         'Abgewählter Wavelog-Administrator wird normaler Benutzer, die Installation bleibt ohne Token zulässig'
     );
+
+    foreach ([true, false] as $grantKeep) {
+        $_SESSION = [];
+        $grantName = $grantKeep ? 'grant' : 'nogrant';
+        $grantData = $installRoot . '/' . $grantName . '-data';
+        mkdir($grantData, 0775, true);
+        $grantInstaller = new Installer($installRoot . '/' . $grantName . '-config.toml', $grantData, $noTokenHttp);
+        $grantPost = static fn(array $fields) => $grantInstaller->handle('POST', '/install', ['lang' => 'en'], $fields);
+        $grantPost([]);
+        $grantPost([]);
+        $grantPost(['same_server' => 'yes', 'wavelog_path' => $takeRoot]);
+        $grantPost(['wavelog_url' => 'https://log.example.org', 'wavelog_token' => '']);
+        $grantPost(['users_from' => 'wavelog']);
+        $grantPost(['users_from' => 'wavelog', 'users_accept' => '1', 'admin_keep_present' => '1', 'admin_keep' => $grantKeep ? ['dl1abc'] : []]);
+        // The fixture table has no user_id column.
+        $grantUsers = json_decode((string) $_SESSION['install_draft']['imported_users'], true);
+        foreach ($grantUsers as $grantIndex => $grantUser) {
+            $grantUsers[$grantIndex]['user_id'] = $grantUser['username'] === 'dl1abc' ? 11 : 12;
+        }
+        $_SESSION['install_draft']['imported_users'] = json_encode($grantUsers);
+        $grantPost(['public_base_url' => 'https://qsl.example.org', 'language' => 'en', 'auth_mode' => 'wavelog']);
+        $grantPost(['qrz_ask' => 'no', 'ham_ask' => 'no', 'smtp_ask' => 'no', 'inbox_ask' => 'no']);
+        $grantPage = $grantInstaller->handle('GET', '/install', ['lang' => 'en'], []);
+        $grantPost(['new_username' => 'chef', 'new_password' => 'neues-passwort', 'new_password2' => 'neues-passwort']);
+        $grantPost([]);
+        check(
+            $grantInstaller->finished()
+            && str_contains($grantPage->body, 'with the role they get')
+            && (new Store($grantData))->grantedWavelogAdmins() === ($grantKeep ? [11] : []),
+            'Installer merkt sich die Adminwahl für den Modus wavelog (' . $grantName . ')'
+        );
+    }
 }
 
 $_SESSION = [];
