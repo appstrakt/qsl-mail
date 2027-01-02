@@ -26,8 +26,10 @@ if ($stationId > 0) {
     $langSwitchQuery['station_id'] = (string) $stationId;
 }
 $sampleOffered = !empty($sample_offered);
-$sampleUsed = !empty($sample_used);
-$qsoParam = $sampleUsed ? \QslMail\CardLayout::SAMPLE_QSO : ($qso !== null ? (string) (int) $qso['id'] : '');
+$sample = (string) ($sample ?? '');
+$sampleUsed = $sample !== '';
+$sampleLabel = static fn(bool $tnx): string => $tr('designer.sample') . ($tnx ? ' (TNX QSL)' : ' (PSE QSL)');
+$qsoParam = $sampleUsed ? $sample : ($qso !== null ? (string) (int) $qso['id'] : '');
 if ($qsoParam !== '') {
     $langSwitchQuery['qso_id'] = $qsoParam;
 }
@@ -50,6 +52,7 @@ $config = [
     'defaultFont' => \QslMail\CardLayout::DEFAULT_FONT,
     'defaultSize' => \QslMail\CardLayout::DEFAULT_SIZE,
     'logoUrl' => (string) ($logo_url ?? ''),
+    'sample' => $sampleUsed,
     'logoLabel' => $tr('designer.logo'),
     'saveFailed' => $tr('designer.autosave_failed'),
 ];
@@ -100,7 +103,9 @@ $config = [
         <label><?= $h($tr('designer.qso')) ?> <?= qsl_help_tip('designer_qso') ?>
           <select name="qso_id">
             <?php if ($sampleOffered): ?>
-            <option value="<?= \QslMail\CardLayout::SAMPLE_QSO ?>"<?= $sampleUsed ? ' selected' : '' ?>><?= $h($tr('designer.sample')) ?></option>
+            <?php foreach (\QslMail\CardLayout::SAMPLES as $sampleKey => $sampleTnx): ?>
+            <option value="<?= $h($sampleKey) ?>"<?= $sample === $sampleKey ? ' selected' : '' ?>><?= $h($sampleLabel($sampleTnx)) ?></option>
+            <?php endforeach; ?>
             <?php elseif ($qsos === []): ?>
             <option value=""><?= $h($tr('designer.no_qso')) ?></option>
             <?php endif; ?>
@@ -117,7 +122,7 @@ $config = [
         <?= $h($tr('designer.design')) ?><strong><?= $h($design['name']) ?></strong>
         · <?= $h($isPortrait ? $tr('designer.portrait') : $tr('designer.landscape')) ?>, 150 dpi
         <?php if ($sampleUsed): ?>
-        · <?= $h($tr('designer.preview_with')) ?><?= $h($tr('designer.sample')) ?> (<span class="callsign"><?= $h($values['call'] ?? '') ?></span>)
+        · <?= $h($tr('designer.preview_with')) ?><?= $h($sampleLabel(\QslMail\CardLayout::SAMPLES[$sample])) ?> · <span class="callsign"><?= $h($values['call'] ?? '') ?></span>
         <?php elseif ($qso !== null): ?>
         · <?= $h($tr('designer.preview_with')) ?><span class="callsign"><?= $h(strtoupper((string) ($qso['call'] ?? ''))) ?></span>
         <?php else: ?>

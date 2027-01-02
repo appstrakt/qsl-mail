@@ -201,6 +201,9 @@
       const node = document.createElement('div');
       node.className = 'designer-placed' + (isMark(item) ? ' is-mark' : '') + (isLogo(item) ? ' is-logo' : '') + (item.id === selectedId ? ' is-selected' : '');
       node.dataset.id = item.id;
+      if (config.sample && isMark(item) && !values[item.field]) {
+        node.classList.add('is-unset');
+      }
       if (isLogo(item) && config.logoUrl) {
         const image = document.createElement('img');
         image.src = config.logoUrl;

@@ -7194,6 +7194,7 @@ check(
     'Normale Benutzer bekommen das Logo der Standardkarte in Editor, Vorschau und Versand, auch in angepassten und älteren Kopien'
 );
 $dummyValues = CardLayout::values(...CardLayout::sample(['callsign' => '', 'city' => '']));
+$dummyTnxValues = CardLayout::values(...CardLayout::sample(null, true));
 $dummyQ = ['design' => $shipId, 'station_id' => '11'];
 $dummyPage = $cardGet('thomas', '/kartendesigner', $dummyQ)->body;
 preg_match('#<option value="(\d+)"#', $dummyPage, $dummyReal);
@@ -7204,7 +7205,12 @@ $dummyUserPage = $cardGet('neu', '/kartendesigner', $shipQ + ['qso_id' => 'beisp
 $dummyMails = count($cardMails);
 $cardPost('thomas', '/senden', withDesign(['station_id' => '11', 'qso_id' => ['beispiel']], $shipId));
 check(
-    array_keys($dummyValues) === array_keys(CardLayout::FIELDS) && !in_array('', $dummyValues, true)
+    array_keys($dummyValues) === array_keys(CardLayout::FIELDS)
+    && array_keys($dummyValues, '', true) === ['tnx_qsl'] && array_keys($dummyTnxValues, '', true) === ['pse_qsl']
+    && str_contains($dummyPage, '"sample":true') && str_contains($designerJs, "classList.add('is-unset')")
+    && str_contains($dummyPage, 'Beispieldaten (PSE QSL)') && str_contains($dummyPage, 'Beispieldaten (TNX QSL)')
+    && str_contains($cardGet('thomas', '/kartendesigner', $dummyQ + ['qso_id' => 'beispiel-tnx'])->body, '<option value="beispiel-tnx" selected>')
+    && $cardGet('thomas', '/kartendesigner/karte', $dummyQ + ['qso_id' => 'beispiel-tnx'])->status === 200
     && str_contains($dummyPage, '<option value="beispiel" selected>') && str_contains($dummyPage, '"call":"DL1SEP"')
     && str_contains($dummyPage, 'qso_id=beispiel')
     && (!isset($dummyReal[1]) || (!str_contains($dummyRealPage, '<option value="beispiel" selected>') && !str_contains($dummyRealPage, '"call":"DL1SEP"')))

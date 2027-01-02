@@ -1583,6 +1583,7 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
   white-space: pre;
 }
 .designer-placed.is-selected { outline-color: var(--qsl-accent); background: rgba(255, 255, 255, 0.18); }
+.designer-placed.is-unset:not(.is-selected) .designer-text { visibility: hidden; }
 .designer-placed.is-logo { padding: 0; background: transparent; }
 .designer-placed.is-logo img { display: block; width: 100%; height: auto; pointer-events: none; }
 .designer-logo { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.8rem; }
