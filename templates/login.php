@@ -71,15 +71,15 @@ foreach (is_array($login_notice_flags ?? null) ? $login_notice_flags : [] as $no
           </label>
           <div class="row actions login-actions">
             <button type="submit"><?= $h($tr('login.submit')) ?></button>
+<?php if (!empty($registration_open)): ?>
+            <a class="button secondary" href="<?= $h($basePath) ?>/registrieren"><?= $h($tr('login.register')) ?></a>
+<?php endif; ?>
 <?php $rememberHint = $tr('login.remember_hint', (int) ($remember_days ?? 30)); ?>
             <div class="login-remember">
               <label class="inline-check" title="<?= $h($rememberHint) ?>"><input type="checkbox" name="remember" value="1" aria-describedby="login-remember-hint"<?= !empty($remember) ? ' checked' : '' ?>> <?= $h($tr('login.remember')) ?></label>
               <span id="login-remember-hint" hidden><?= $h($rememberHint) ?></span>
               <?= qsl_help_tip('login_remember', $rememberHint) ?>
             </div>
-<?php if (!empty($registration_open)): ?>
-            <a class="button secondary" href="<?= $h($basePath) ?>/registrieren"><?= $h($tr('login.register')) ?></a>
-<?php endif; ?>
           </div>
 <?php if (!empty($forgot_password)): ?>
           <p class="login-forgot"><a href="<?= $h($basePath) ?>/passwort-vergessen"><?= $h($tr('login.forgot')) ?></a></p>
