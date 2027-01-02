@@ -64,7 +64,7 @@
                     {
                         "id": "etytjpa92",
                         "type": "field",
-                        "field": "rst_rcvd",
+                        "field": "rst_sent",
                         "text": "",
                         "x": 0.9055,
                         "y": 0.8271,
@@ -226,7 +226,7 @@
                     {
                         "id": "e1lxme8lj",
                         "type": "field",
-                        "field": "rst_rcvd",
+                        "field": "rst_sent",
                         "text": "",
                         "x": 0.9038,
                         "y": 0.8273,
@@ -388,7 +388,7 @@
                     {
                         "id": "ewu9mm1gk",
                         "type": "field",
-                        "field": "rst_rcvd",
+                        "field": "rst_sent",
                         "text": "",
                         "x": 0.9032,
                         "y": 0.8297,
@@ -410,20 +410,6 @@
                         "font": "mono",
                         "size": 10,
                         "bold": true,
-                        "color": "#0c1c5c",
-                        "align": "center"
-                    },
-                    {
-                        "id": "eukmvdn7f",
-                        "type": "field",
-                        "field": "tnx_qsl",
-                        "text": "",
-                        "x": 0.08,
-                        "y": 0.2,
-                        "w": 0.0149,
-                        "font": "mono",
-                        "size": 9,
-                        "bold": false,
                         "color": "#0c1c5c",
                         "align": "center"
                     },
@@ -477,6 +463,20 @@
                         "x": 0.8898,
                         "y": 0.0093,
                         "w": 0.1,
+                        "font": "mono",
+                        "size": 9,
+                        "bold": false,
+                        "color": "#0c1c5c",
+                        "align": "left"
+                    },
+                    {
+                        "id": "evband001",
+                        "type": "field",
+                        "field": "band",
+                        "text": "",
+                        "x": 0.4785,
+                        "y": 0.8283,
+                        "w": 0.32,
                         "font": "mono",
                         "size": 9,
                         "bold": false,
@@ -656,7 +656,7 @@
                     {
                         "id": "eimvqlsxq",
                         "type": "field",
-                        "field": "rst_rcvd",
+                        "field": "rst_sent",
                         "text": "",
                         "x": 0.9116,
                         "y": 0.8792,

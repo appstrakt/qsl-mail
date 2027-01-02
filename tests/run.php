@@ -8928,12 +8928,15 @@ foreach (['Moon.png', 'Space.png', 'Vintage-Shack.png', 'Cornwall-Marconi-Statio
     $shippedLogo = CardLayout::bundledLogoFor($shippedFile);
     $shippedCard = QSLMAIL_ROOT . '/assets/karten/' . $shippedFile;
     $shippedFields = \QslMail\MailTemplates::sampleFields();
+    $shippedNames = array_column($shippedLayout['elements'] ?? [], 'field');
     if ($shippedLayout === null || $shippedLogo === null || !CardLayout::hasLogo($shippedLayout)
+        || in_array('rst_rcvd', $shippedNames, true) || !in_array('rst_sent', $shippedNames, true) || !in_array('band', $shippedNames, true)
+        || count(array_keys($shippedNames, 'tnx_qsl', true)) !== 1
         || Cards::render($shippedCard, $shippedFields, $shippedLayout + ['logoPath' => $shippedLogo]) === Cards::render($shippedCard, $shippedFields, $shippedLayout)) {
         $shippedMissing[] = $shippedFile;
     }
 }
-check($shippedMissing === [], 'Alle fünf mitgelieferten Karten werden mit ihrem Logo gerendert');
+check($shippedMissing === [], 'Alle fünf mitgelieferten Karten werden mit Logo, gesendetem RST, Band und einem TNX-Kreuz gerendert');
 
 $mailHtmlSafe = QslMail\MailHtml::sanitize('<p>Hallo <strong>Welt</strong></p><script>alert(1)</script><img src="https://evil.example/x.png" onerror="alert(1)"><a href="javascript:alert(1)">x</a><a href="https://do4xy.de/qsl-mail">ok</a>');
 $mailHtmlLogo = QslMail\MailHtml::sanitize('<p><img src="%7B%7Blogo%7D%7D" alt="QSL-Mail"></p>');
