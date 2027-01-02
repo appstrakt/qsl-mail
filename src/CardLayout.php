@@ -24,8 +24,8 @@ final class CardLayout
     /** @var array<string, string> field key => German label */
     public const FIELDS = [
         'call' => 'Rufzeichen',
-        'date' => 'Datum',
-        'time' => 'UTC',
+        'date' => 'Datum (UTC)',
+        'time' => 'Time (UTC)',
         'band' => 'Band',
         'freq' => 'Frequenz',
         'mode' => 'Modus',
@@ -112,6 +112,42 @@ final class CardLayout
             }
         }
         return null;
+    }
+
+    /** Shipped logo that belongs to the shipped layout of a standard card, or null. */
+    public static function bundledLogoFor(string $fileName, string $cardsDir = ''): ?string
+    {
+        $file = strtolower(basename($fileName));
+        if ($file === '' || $file === '.' || $file === '..') {
+            return null;
+        }
+        foreach (array_unique(array_filter([$cardsDir, QSLMAIL_ROOT . '/assets/karten'])) as $dir) {
+            if (isset(self::bundledLayouts($dir)[$file])) {
+                return self::bundledLogos($dir)[$file] ?? null;
+            }
+        }
+        return null;
+    }
+
+    /** @return array<string, string> */
+    private static function bundledLogos(string $cardsDir): array
+    {
+        $raw = json_decode((string) @file_get_contents(rtrim($cardsDir, '/') . '/kartenlayouts.json'), true);
+        $logos = [];
+        foreach (is_array($raw) && is_array($raw['cards'] ?? null) ? $raw['cards'] : [] as $entry) {
+            if (!is_array($entry) || !is_string($entry['file'] ?? null) || !is_string($entry['logo'] ?? null)) {
+                continue;
+            }
+            if (preg_match('~^logos/([^/\\\\]+\.png)$~i', $entry['logo'], $match) !== 1) {
+                continue;
+            }
+            $path = rtrim($cardsDir, '/') . '/logos/' . $match[1];
+            $info = is_file($path) && !is_link($path) ? @getimagesize($path) : false;
+            if ($info !== false && $info[2] === IMAGETYPE_PNG && $info[0] <= 2000 && $info[1] <= 2000) {
+                $logos[strtolower($entry['file'])] = $path;
+            }
+        }
+        return $logos;
     }
 
     /** @return array<string, array{elements: list<array<string, mixed>>}> */

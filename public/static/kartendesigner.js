@@ -398,9 +398,121 @@
     selectedId = null;
     render();
   });
-  if (form) {
-    form.addEventListener('submit', () => syncForm());
+  // The width of a mark follows the loaded font, so it does not count as a change.
+  function snapshot() {
+    return JSON.stringify(elements.map((item) => (isMark(item) ? Object.assign({}, item, { w: 0 }) : item)));
   }
+  let saved = snapshot();
+  let busy = false;
+  const errorBox = document.getElementById('designer-error');
+  const dirty = () => snapshot() !== saved;
+  function showError(message) {
+    if (!errorBox) {
+      return;
+    }
+    errorBox.textContent = message ? (config.saveFailed || '') + ' ' + message : (config.saveFailed || '');
+    errorBox.hidden = false;
+    errorBox.scrollIntoView({ block: 'center' });
+  }
+  async function post(target, extra) {
+    const data = new FormData(target);
+    data.set('hintergrund', '1');
+    Object.keys(extra || {}).forEach((name) => data.set(name, extra[name]));
+    let answer = null;
+    try {
+      const response = await fetch(target.action, { method: 'POST', body: data, credentials: 'same-origin' });
+      answer = await response.json();
+    } catch (error) {
+      answer = null;
+    }
+    if (!answer || !answer.ok) {
+      throw new Error((answer && answer.error) || '');
+    }
+    return answer;
+  }
+  async function saveLayout() {
+    syncForm();
+    const state = snapshot();
+    const answer = await post(form);
+    saved = state;
+    return answer;
+  }
+  async function guarded(action, onError) {
+    if (busy) {
+      return;
+    }
+    busy = true;
+    if (errorBox) {
+      errorBox.hidden = true;
+    }
+    try {
+      await action();
+    } catch (error) {
+      busy = false;
+      if (onError) {
+        onError();
+      }
+      showError(error.message);
+    }
+  }
+  function leaveAfterSave(leave, onError) {
+    if (!dirty()) {
+      leave();
+      return;
+    }
+    guarded(async () => {
+      await saveLayout();
+      leave();
+    }, onError);
+  }
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) {
+      busy = false;
+    }
+  });
+  if (form) {
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      guarded(async () => {
+        window.location.assign((await saveLayout()).location);
+      });
+    });
+  }
+  const logoForm = document.getElementById('designer-logo-form');
+  if (logoForm && form) {
+    logoForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      guarded(async () => {
+        const emptied = dirty() && elements.length === 0;
+        if (dirty() && !emptied) {
+          await saveLayout();
+        }
+        const answer = await post(logoForm, emptied ? { leer: '1' } : {});
+        window.location.assign(answer.location);
+      });
+    });
+  }
+  const qsoForm = document.getElementById('designer-qso-form');
+  const qsoSelect = qsoForm && qsoForm.querySelector('select[name="qso_id"]');
+  if (qsoSelect) {
+    const initial = qsoSelect.value;
+    qsoSelect.addEventListener('change', () => {
+      if (busy) {
+        qsoSelect.value = initial;
+        return;
+      }
+      leaveAfterSave(() => qsoForm.submit(), () => { qsoSelect.value = initial; });
+    });
+  }
+  document.querySelectorAll('a[hreflang], #designer-rendered').forEach((link) => {
+    link.addEventListener('click', (event) => {
+      if (!dirty() || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+      event.preventDefault();
+      leaveAfterSave(() => window.location.assign(link.href));
+    });
+  });
   const logoInput = document.getElementById('designer-logo-file');
   const logoName = document.querySelector('.designer-logo .file-pick-name');
   if (logoInput && logoName) {

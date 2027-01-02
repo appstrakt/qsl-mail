@@ -9,6 +9,7 @@ declare(strict_types=1);
 // damit data/ lesbar bzw. schreibbar bleibt. Import erst, nachdem die Seite einmal geöffnet wurde.
 // <verzeichnis> ist ein frei gewählter Ordner, zum Beispiel /tmp/qsl-kartenlayouts,
 // nicht assets/karten/ und nicht data/.
+// Für das Repo kartenlayouts.json und logos/ aus dem Export nach assets/karten/ kopieren.
 // Exportiert werden nur die gemeinsamen Admin-Layouts und ihre Logos.
 // Benutzerkopien, Konten und Token bleiben unberührt.
 
@@ -31,6 +32,7 @@ Verwendung:
 <verzeichnis> ist ein frei gewählter Ordner, zum Beispiel /tmp/qsl-kartenlayouts, nicht assets/karten/ und nicht data/.
 Export legt den Ordner an, falls er fehlt. Ein vorhandener Ordner muss leer sein.
 Export schreibt kartenlayouts.json und, falls vorhanden, die Logos unter logos/.
+Für das Repo den Inhalt des Exports nach assets/karten/ kopieren.
 Diesen Ordner auf die Zielinstallation kopieren. Import braucht den vorhandenen Ordner mit kartenlayouts.json.
 Beide Befehle im Installationsordner von qsl-mail ausführen, als derselbe Systembenutzer wie die Website.
 Import erst, nachdem die Seite einmal geöffnet wurde.
@@ -88,8 +90,12 @@ function exportLayouts(Store $store, string $directory): void
     foreach ($store->listBlankCards() as $design) {
         $file = basename((string) $design['file_name']);
         $key = 'd:' . (string) $design['id'];
-        $layout = $store->adoptSharedLayout($key) ?? CardLayout::bundledFor($file, $store->cardsDir);
+        $layout = $store->adoptSharedLayout($key);
         $logoPath = $store->logoPath(Store::GLOBAL_ACCOUNT_ID, $key);
+        if ($layout === null) {
+            $layout = CardLayout::bundledFor($file, $store->cardsDir);
+            $logoPath = CardLayout::bundledLogoFor($file, $store->cardsDir) ?? $logoPath;
+        }
         $hasLogo = is_file($logoPath);
         if ($layout === null && !$hasLogo) {
             continue;
@@ -152,6 +158,13 @@ function importLayouts(Store $store, string $directory): void
                 $layout = CardLayout::normalize($entry['layout']);
             } catch (\InvalidArgumentException $exc) {
                 fail('Layout für ' . $file . ' ist ungültig: ' . $exc->getMessage());
+            }
+            if ((string) ($entry['logo'] ?? '') === '' && CardLayout::hasLogo($layout)
+                && $store->adoptSharedLayout($key) === null && !is_file($store->logoPath(Store::GLOBAL_ACCOUNT_ID, $key))) {
+                $bundledLogo = CardLayout::bundledLogoFor($file, $store->cardsDir);
+                if ($bundledLogo !== null) {
+                    $store->saveLogo(Store::GLOBAL_ACCOUNT_ID, $key, (string) file_get_contents($bundledLogo));
+                }
             }
             $store->saveSharedLayout($key, $layout);
         }

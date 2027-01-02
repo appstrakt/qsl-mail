@@ -48,6 +48,7 @@ $config = [
     'defaultSize' => \QslMail\CardLayout::DEFAULT_SIZE,
     'logoUrl' => (string) ($logo_url ?? ''),
     'logoLabel' => $tr('designer.logo'),
+    'saveFailed' => $tr('designer.autosave_failed'),
 ];
 ?>
 <!DOCTYPE html>
@@ -80,6 +81,7 @@ $config = [
     </div>
   </header>
   <main class="designer-page">
+    <div class="banner error" id="designer-error" role="alert" hidden></div>
     <?php if (!empty($error)): ?><div class="banner error"><?= $h($error) ?></div><?php endif; ?>
     <?php if (!empty($notice)): ?><div class="banner notice"><?= $h($notice) ?></div><?php endif; ?>
 
@@ -89,11 +91,11 @@ $config = [
     </section>
     <?php else: ?>
     <section class="panel card designer-toolbar">
-      <form method="get" action="<?= $h($basePath) ?>/kartendesigner" class="row">
+      <form method="get" action="<?= $h($basePath) ?>/kartendesigner" class="row" id="designer-qso-form">
         <input type="hidden" name="design" value="<?= $h($designKey) ?>">
         <?php if ($stationId > 0): ?><input type="hidden" name="station_id" value="<?= $h($stationId) ?>"><?php endif; ?>
         <label><?= $h($tr('designer.qso')) ?> <?= qsl_help_tip('designer_qso') ?>
-          <select name="qso_id" onchange="this.form.submit()">
+          <select name="qso_id">
             <?php if ($qsos === []): ?>
             <option value=""><?= $h($tr('designer.no_qso')) ?></option>
             <?php endif; ?>
@@ -140,7 +142,7 @@ $config = [
           <input type="text" id="custom-text" class="text-input" maxlength="200" placeholder="<?= $h($tr('designer.text_placeholder')) ?>">
         </label>
         <button type="button" id="add-text" class="secondary"><?= $h($tr('designer.add_text')) ?></button>
-        <form method="post" action="<?= $h($basePath) ?>/kartendesigner/logo" enctype="multipart/form-data" class="designer-logo">
+        <form method="post" action="<?= $h($basePath) ?>/kartendesigner/logo" enctype="multipart/form-data" class="designer-logo" id="designer-logo-form">
           <?= $csrfField ?? '' ?>
           <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
           <input type="hidden" name="design" value="<?= $h($designKey) ?>">
@@ -224,7 +226,7 @@ $config = [
       <?php endif; ?>
       <a class="button secondary" href="<?= $h($basePath) ?>/kartendesign<?= $h($navStationQuery) ?>"><?= $h($tr('designer.back')) ?></a>
       <?php if ($previewUrl !== '' && !empty($has_layout)): ?>
-      <a class="button secondary" href="<?= $h($previewUrl) ?>"><?= $h($tr('designer.rendered')) ?></a>
+      <a class="button secondary" id="designer-rendered" href="<?= $h($previewUrl) ?>"><?= $h($tr('designer.rendered')) ?></a>
       <?php endif; ?>
     </section>
     <?php if ($previewUrl !== '' && !empty($has_layout)): ?>

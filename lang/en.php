@@ -315,7 +315,8 @@ return array (
     'designer.text_placeholder' => 'e.g. 73, vy 55',
     'designer.add_text' => 'Place free text',
     'designer.logo' => 'Logo',
-    'designer.logo_help' => 'PNG, JPEG or WebP, at most 2 MB and 2000 pixels on each side. Then move it on the card and change the width.',
+    'designer.logo_help' => 'PNG, JPEG or WebP, at most 2 MB and 2000 pixels on each side. Unsaved changes are saved first. Then move it on the card and change the width.',
+    'designer.autosave_failed' => 'That did not work. Your changes are still in the editor.',
     'designer.logo_upload' => 'Place logo on the card',
     'designer.card' => 'Card',
     'designer.props' => 'Properties',
@@ -346,8 +347,8 @@ return array (
     'designer.rendered_alt' => 'Rendered QSL card',
     'designer.fallback_text' => 'Text',
     'field.call' => 'Callsign',
-    'field.date' => 'Date',
-    'field.time' => 'UTC',
+    'field.date' => 'Date (UTC)',
+    'field.time' => 'Time (UTC)',
     'field.band' => 'Band',
     'field.freq' => 'Frequency',
     'field.mode' => 'Mode',
@@ -1160,7 +1161,7 @@ return array (
       'items' => 
       array (
         0 => 'QSO for the preview: fills the fields with a real QSO of the station. Without a QSO the card shows only free text.',
-        1 => 'Fields: tap or drag onto the card. Available are callsign, date, UTC, band, frequency, mode, RST sent and received, name, QTH, grid, own callsign, QTH, grid and country, as well as PSE QSL, TNX QSL, and comment. Band shows the band, for example 20m. Frequency shows the frequency in MHz, for example 14.2.',
+        1 => 'Fields: tap or drag onto the card. Available are callsign, Date (UTC), Time (UTC), band, frequency, mode, RST sent and received, name, QTH, grid, own callsign, QTH, grid and country, as well as PSE QSL, TNX QSL, and comment. Band shows the band, for example 20m. Frequency shows the frequency in MHz, for example 14.2.',
         2 => 'PSE QSL and TNX QSL: only a cross is printed, and only when the tick in the overview is set. The field name is not printed. The field is one character wide and tall, matching the font size. If the tick is off, the place stays empty. A field that is already placed takes the cross and the character size without being placed again. An empty comment stays empty. At most one of the two crosses is printed.',
         3 => 'Free text: up to 200 characters, then move it on the card.',
         4 => 'Properties: font Sans, Serif, or Mono, size 6 to 48 pt, bold, color, alignment left, center, or right, width 5 to 100 percent of the card. PSE QSL and TNX QSL stay one character wide; the width follows the font size. New fields start with Mono and 9 pt.',
@@ -1168,7 +1169,7 @@ return array (
         6 => 'Save layout: applies to this design. For a shared standard card an administrator saves the layout for all users without an own layout. Other users get an own copy for the chosen station, which later changes by the administrator do not overwrite. The card file stays unchanged.',
         7 => 'Restore previous lettering: deletes the saved layout. For an own copy of a shared standard card the administrator’s layout applies again. Without any layout the card is lettered as before.',
         8 => 'Rendered card: appears once a layout is saved and a QSO is chosen.',
-        9 => 'Logo: PNG, JPEG, or WebP of at most 2 MB and 2000 pixels per side. It can be moved on the card and its width changed.',
+        9 => 'Logo: PNG, JPEG, or WebP of at most 2 MB and 2000 pixels per side. It can be moved on the card and its width changed. Before that and before switching QSO or language, unsaved layout changes are saved.',
       ),
     ),
     'protocol' => 
@@ -1521,7 +1522,7 @@ return array (
       array (
         0 => 'On the card design page, “Edit layout” opens the designer. Fields and free text are placed on the card. Band shows the band, for example 20m. Frequency shows the frequency in MHz. Font, size, color, bold, alignment, and width apply to the selected element. PSE QSL and TNX QSL print only a cross when the tick in the overview is set. The field is one character in size. Fields that are already placed take this without being placed again. A logo as PNG, JPEG, or WebP of at most 2 MB can also be placed on the card, moved, and resized in width.',
         1 => 'A real QSO of the station serves as the preview. Saving applies to this design. For a shared standard card an administrator saves the layout for all users without an own layout. Other users store an own copy per station. The card file stays unchanged. “Restore previous lettering” deletes the layout. For an own copy the administrator’s layout then applies again; without any layout the previous lettering does.',
-        2 => 'Moon.png, Space.png, and Vintage-Shack.png ship with a default layout in assets/karten/kartenlayouts.json. It applies while no own layout is saved. An own layout stays unchanged. Other administrator layouts of the standard cards live in the database. php bin/kartenlayouts.php export <directory> writes the shared layouts and their logos, matched by the file name in assets/karten. php bin/kartenlayouts.php import <directory> reads them on an installation that has already been started once. Own user layouts, accounts, and tokens stay untouched.',
+        2 => 'All five shipped cards come with a default layout and logo in assets/karten/kartenlayouts.json. It applies while no own layout is saved. An own layout stays unchanged. Other administrator layouts of the standard cards live in the database. php bin/kartenlayouts.php export <directory> writes the shared layouts and their logos, matched by the file name in assets/karten. php bin/kartenlayouts.php import <directory> reads them on an installation that has already been started once. Own user layouts, accounts, and tokens stay untouched.',
       ),
     ),
     9 => 

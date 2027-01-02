@@ -7076,6 +7076,128 @@ check(
     'Admin-Layouts der Standardkarten lassen sich über den Dateinamen exportieren und einlesen, ohne Benutzerkopien'
 );
 
+$shipDir = $cardData . '/karten';
+@mkdir($shipDir, 0775, true);
+file_put_contents($shipDir . '/Logokarte.png', $layoutCard(20, 30, 80));
+$shipLayout = CardLayout::normalize(['elements' => [$adminLayout['elements'][0], ['id' => 'shiplogo', 'type' => 'logo', 'x' => 0.5, 'y' => 0.5, 'w' => 0.2]]]);
+$shipSrc = tempDir();
+$shipSrcCards = $shipSrc . '/karten';
+mkdir($shipSrcCards);
+file_put_contents($shipSrcCards . '/Logokarte.png', $layoutCard(20, 30, 80));
+$shipSrcStore = new Store($shipSrc, $shipSrcCards);
+$shipSrcStore->syncSharedCards();
+$shipSrcKey = 'd:' . $shipSrcStore->blankCardByFile('Logokarte.png')['id'];
+$shipSrcStore->saveSharedLayout($shipSrcKey, $shipLayout);
+$shipSrcStore->saveLogo(Store::GLOBAL_ACCOUNT_ID, $shipSrcKey, $logoPng);
+$layoutCli(['export', $shipSrc . '/out'], $shipSrc, $shipSrcCards);
+@mkdir($shipDir . '/logos');
+copy($shipSrc . '/out/kartenlayouts.json', $shipDir . '/kartenlayouts.json');
+copy($shipSrc . '/out/logos/Logokarte.png.png', $shipDir . '/logos/Logokarte.png.png');
+$cardStore->syncSharedCards();
+$shipId = (string) $cardStore->blankCardByFile('Logokarte.png')['id'];
+$shipKey = 'd:' . $shipId;
+$shipQ = ['design' => $shipId, 'station_id' => '15'];
+$shipPost = static fn(string $user, string $path, array $data, array $files = []): Response => $cardApp->handle('POST', $path, [], $data + ['csrf_token' => csrfFrom($cardGet($user, '/konto')->body), 'design' => $shipId, 'station_id' => '15', 'hintergrund' => '1'], $files, null, $cardCookies[$user]);
+$shipPage = $cardGet('neu', '/kartendesigner', $shipQ + ['lang' => 'de'])->body;
+$shipPageEn = $cardGet('neu', '/kartendesigner', $shipQ + ['lang' => 'en'])->body;
+check(
+    str_contains($shipPage, '>Datum (UTC)<') && str_contains($shipPage, '>Time (UTC)<')
+    && str_contains($shipPageEn, '>Date (UTC)<') && str_contains($shipPageEn, '>Time (UTC)<'),
+    'Karteneditor nennt Datum und Uhrzeit mit UTC'
+);
+$shipWith = $cardGet('neu', '/kartendesigner/karte', $shipQ + ['qso_id' => '501']);
+rename($shipDir . '/logos/Logokarte.png.png', $shipSrc . '/held.png');
+$shipWithout = $cardGet('neu', '/kartendesigner/karte', $shipQ + ['qso_id' => '501']);
+rename($shipSrc . '/held.png', $shipDir . '/logos/Logokarte.png.png');
+$shipAgain = tempDir();
+$layoutCli(['export', $shipAgain . '/out'], $shipAgain, $shipDir);
+check(
+    str_contains(stripslashes($shipPage), '/kartendesigner/logo?design=')
+    && $cardGet('neu', '/kartendesigner/logo', $shipQ)->body === $logoPng
+    && $shipWith->status === 200 && $shipWith->body !== $shipWithout->body
+    && $cardStore->blankCardByFile('Logokarte.png.png') === null
+    && is_file($shipAgain . '/out/logos/Logokarte.png.png'),
+    'Ein in den Kartenordner kopierter Export liefert Layout und Logo mit und lässt sich erneut exportieren'
+);
+$shipFail = $shipPost('neu', '/kartendesigner/speichern', ['layout' => '{"elements":[]}']);
+$shipFailBody = json_decode($shipFail->body, true);
+$shipSave = $shipPost('neu', '/kartendesigner/speichern', ['layout' => CardLayout::encode($shipLayout)]);
+$shipCopy = $cardStore->logoPath($cardAccountId('neu'), Store::stationLayoutKey($shipKey, 15));
+check(
+    $shipFail->status === 400 && ($shipFailBody['ok'] ?? true) === false && ($shipFailBody['error'] ?? '') !== ''
+    && (json_decode($shipSave->body, true)['ok'] ?? false) === true
+    && is_file($shipCopy) && file_get_contents($shipCopy) === $logoPng,
+    'Speichern im Hintergrund meldet Fehler als JSON und übernimmt das mitgelieferte Logo in die eigene Kopie'
+);
+$cardStore->saveSharedLayout($shipKey, $shipLayout);
+$shipTwo = ['design' => $shipId, 'station_id' => '16'];
+$shipNoFallback = $cardGet('zwei', '/kartendesigner/logo', $shipTwo)->status === 404;
+$cardStore->clearSharedLayout($shipKey);
+$shipAdmin = $shipPost('thomas', '/kartendesigner/speichern', ['station_id' => '11', 'layout' => CardLayout::encode($shipLayout)]);
+$shipAdminLogo = $cardStore->logoPath(Store::GLOBAL_ACCOUNT_ID, $shipKey);
+$shipAdminKept = is_file($shipAdminLogo) && file_get_contents($shipAdminLogo) === $logoPng;
+$shipPost('thomas', '/kartendesigner/zuruecksetzen', ['station_id' => '11']);
+$shipBack = $cardGet('zwei', '/kartendesigner/logo', $shipTwo)->body === $logoPng;
+$shipBad = $shipPost('zwei', '/kartendesigner/logo', ['station_id' => '16'], ['logo' => uploadFile($logoGif, 'x.png')]);
+$shipEmpty = $shipPost('zwei', '/kartendesigner/logo', ['station_id' => '16', 'leer' => '1'], ['logo' => uploadFile($logoPng, 'l.png')]);
+$cardStore->useAccount($cardAccountId('zwei'));
+$shipEmptyLayout = $cardStore->getLayout(Store::stationLayoutKey($shipKey, 16));
+check(
+    $shipNoFallback && $shipAdmin->status === 200 && $shipAdminKept && $shipBack
+    && $shipBad->status === 400 && $shipEmpty->status === 200 && count($shipEmptyLayout['elements'] ?? []) === 1,
+    'Gespeicherte Admin-Layouts behalten Vorrang vor dem mitgelieferten Logo, Zurücksetzen holt es zurück'
+);
+$shipSurfaces = static function () use ($cardGet, $cardPost, $shipQ, $shipId, &$cardMails): bool {
+    $before = count($cardMails);
+    $cardPost('neu', '/senden', withDesign(['station_id' => '15', 'qso_id' => ['501']], $shipId));
+    $cards = [
+        $cardGet('neu', '/kartendesigner/karte', $shipQ + ['qso_id' => '501'])->body,
+        $cardGet('neu', '/vorschau/501/karte', $shipQ)->body,
+        (string) ($cardMails[$before]['attachment'] ?? ''),
+    ];
+    foreach ($cards as $card) {
+        $image = $card !== '' ? @imagecreatefromstring($card) : false;
+        // The red logo sits at the centre of the blue card.
+        if ($image === false || ((imagecolorat($image, (int) (imagesx($image) * 0.6), (int) (imagesy($image) * 0.55)) >> 16) & 0xFF) < 150) {
+            return false;
+        }
+    }
+    $page = $cardGet('neu', '/kartendesigner', $shipQ)->body;
+    return str_contains($page, '"type":"logo"') && str_contains(stripslashes($page), '/kartendesigner/logo?design=');
+};
+$shipPost('neu', '/kartendesigner/zuruecksetzen', []);
+$shipInherited = $shipSurfaces();
+$shipMoved = $shipLayout;
+$shipMoved['elements'][0]['x'] = 0.3;
+$shipPost('neu', '/kartendesigner/speichern', ['layout' => CardLayout::encode($shipMoved)]);
+$shipAdapted = $shipSurfaces();
+$shipPost('neu', '/kartendesigner/speichern', ['layout' => CardLayout::encode($adminLayout)]);
+$cardStore->useAccount($cardAccountId('neu'));
+$shipOwnKey = Store::stationLayoutKey($shipKey, 15);
+$shipRemoved = !str_contains($cardGet('neu', '/kartendesigner', $shipQ)->body, '"type":"logo"');
+// A copy saved before the standard card had a logo.
+$cardStore->deleteLogo($cardAccountId('neu'), $shipOwnKey);
+$shipLegacy = $shipSurfaces();
+$cardStore->useAccount($cardAccountId('neu'));
+$shipLegacyLayout = $cardStore->getLayout($shipOwnKey);
+$cardStore->saveSharedLayout($shipKey, $shipLayout);
+$cardStore->saveLogo(Store::GLOBAL_ACCOUNT_ID, $shipKey, $logoPng);
+$shipPost('neu', '/kartendesigner/zuruecksetzen', []);
+$shipFromAdmin = $shipSurfaces();
+$shipPost('neu', '/kartendesigner/speichern', ['layout' => CardLayout::encode($shipMoved)]);
+$shipFromAdminCopy = $shipSurfaces();
+$cardStore->clearSharedLayout($shipKey);
+$cardStore->deleteLogo(Store::GLOBAL_ACCOUNT_ID, $shipKey);
+check(
+    $shipInherited && $shipAdapted && $shipRemoved && $shipLegacy && $shipFromAdmin && $shipFromAdminCopy
+    && count($shipLegacyLayout['elements'] ?? []) === 2 && ($shipLegacyLayout['elements'][0]['id'] ?? '') === 'admin1',
+    'Normale Benutzer bekommen das Logo der Standardkarte in Editor, Vorschau und Versand, auch in angepassten und älteren Kopien'
+);
+$shipEvil = tempDir();
+file_put_contents($shipEvil . '/x.png', $logoPng);
+file_put_contents($shipEvil . '/kartenlayouts.json', json_encode(['cards' => [['file' => 'E.png', 'layout' => $shipLayout, 'logo' => 'logos/../x.png']]]));
+check(CardLayout::bundledLogoFor('E.png', $shipEvil) === null, 'Mitgelieferte Logos kommen nur aus dem Ordner logos/');
+
 // --- Gegenkarten per E-Mail-Antwort ---
 $imapDir = tempDir();
 $imapState = static fn(): array => json_decode((string) file_get_contents($imapDir . '/state.json'), true);
@@ -8780,9 +8902,9 @@ $adminMoon = CardLayout::normalize(['elements' => [[
 $defaultStore->saveSharedLayout($defaultKey, $adminMoon);
 $adminPage = $defaultApp->handle('GET', '/kartendesigner', ['design' => (string) ($defaultCard['id'] ?? 0)]);
 check(
-    is_array($bundledMoon) && count($bundledMoon['elements']) === 10
-    && is_array($bundledSpace) && count($bundledSpace['elements']) === 9
-    && is_array($bundledVintage) && count($bundledVintage['elements']) === 10
+    is_array($bundledMoon) && count($bundledMoon['elements']) === 11
+    && is_array($bundledSpace) && count($bundledSpace['elements']) === 11
+    && is_array($bundledVintage) && count($bundledVintage['elements']) === 11
     && $bundledMissing === null
     && ($bundledMoon['elements'][0]['field'] ?? '') === 'call'
     && ($bundledSpace['elements'][0]['field'] ?? '') === 'call'
@@ -8800,6 +8922,18 @@ check(
     && str_contains((string) file_get_contents(QSLMAIL_ROOT . '/docs/handbuch.md'), 'kartenlayouts.json'),
     'Moon, Space und Vintage-Shack nutzen das Vorgabelayout, eigene und gespeicherte Admin-Layouts bleiben'
 );
+$shippedMissing = [];
+foreach (['Moon.png', 'Space.png', 'Vintage-Shack.png', 'Cornwall-Marconi-Station.png', 'Satellite-over-Europe.png'] as $shippedFile) {
+    $shippedLayout = CardLayout::bundledFor($shippedFile);
+    $shippedLogo = CardLayout::bundledLogoFor($shippedFile);
+    $shippedCard = QSLMAIL_ROOT . '/assets/karten/' . $shippedFile;
+    $shippedFields = \QslMail\MailTemplates::sampleFields();
+    if ($shippedLayout === null || $shippedLogo === null || !CardLayout::hasLogo($shippedLayout)
+        || Cards::render($shippedCard, $shippedFields, $shippedLayout + ['logoPath' => $shippedLogo]) === Cards::render($shippedCard, $shippedFields, $shippedLayout)) {
+        $shippedMissing[] = $shippedFile;
+    }
+}
+check($shippedMissing === [], 'Alle fünf mitgelieferten Karten werden mit ihrem Logo gerendert');
 
 $mailHtmlSafe = QslMail\MailHtml::sanitize('<p>Hallo <strong>Welt</strong></p><script>alert(1)</script><img src="https://evil.example/x.png" onerror="alert(1)"><a href="javascript:alert(1)">x</a><a href="https://do4xy.de/qsl-mail">ok</a>');
 $mailHtmlLogo = QslMail\MailHtml::sanitize('<p><img src="%7B%7Blogo%7D%7D" alt="QSL-Mail"></p>');
