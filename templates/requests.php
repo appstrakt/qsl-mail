@@ -104,6 +104,19 @@ $langSwitchQuery = $stationId > 0 ? ['station_id' => (string) $stationId] : [];
           <div><button type="submit"><?= $h($tr('requests.save')) ?></button></div>
         </form>
       </section>
+      <section class="panel card" id="landing-teaser-admin">
+        <h2><?= $h($tr('teaser.admin')) ?></h2>
+        <p class="muted"><?= $h($tr('teaser.help')) ?></p>
+        <form method="post" action="<?= $h($basePath) ?>/anfragen/teaser" class="request-settings">
+          <?= $hidden ?>
+          <label class="inline-check"><input type="checkbox" name="enabled" value="1"<?= !empty($teaser_enabled) ? ' checked' : '' ?>> <?= $h($tr('teaser.label')) ?></label>
+          <label class="landing-teaser-url"><?= $h($tr('teaser.url')) ?>
+            <input type="url" class="text-input" name="url" maxlength="500" value="<?= $h($teaser_url ?? '') ?>" placeholder="<?= $h(\QslMail\LandingTeaser::DEFAULT_URL) ?>" aria-describedby="landing-teaser-url-help">
+          </label>
+          <p class="muted" id="landing-teaser-url-help"><?= $h($tr('teaser.url_help')) ?></p>
+          <div><button type="submit"><?= $h($tr('requests.save')) ?></button></div>
+        </form>
+      </section>
       <?php endif; ?>
 
       <?php if ($done !== []): ?>

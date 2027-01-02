@@ -87,6 +87,7 @@ foreach (is_array($login_notice_flags ?? null) ? $login_notice_flags : [] as $no
         </form>
 <?php endif; ?>
       </section>
+<?php require __DIR__ . '/_landing_teaser.php'; ?>
     </div>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>

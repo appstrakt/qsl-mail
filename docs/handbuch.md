@@ -154,6 +154,8 @@ Bei automatischem Versand geht die Voreinstellung der Station sofort hinaus, und
 
 Jedes Konto kann den automatischen Versand unter QSL-Anfragen abschalten. Offene Anfragen werden auf der Übersicht gemeldet und unter QSL-Anfragen freigegeben oder abgelehnt. Administratoren schalten auf derselben Seite die Funktion für alle ein oder aus und stellen die Zeittoleranz ein. Die Funktion ist anfangs eingeschaltet. Die Toleranz reicht von 0 bis 120 Minuten, Vorgabe sind 15. Beim Ablehnen wird das hochgeladene Bild gelöscht.
 
+Auf derselben Seite schalten Administratoren den Hinweis auf die Landingpage ab, der unter dem Inhalt der Anmelde-, Bestätigungs- und Anfrageseite steht, und ändern seine Ziel-URL. Der Hinweis ist anfangs eingeschaltet.
+
 ## Sicherung und Wiederherstellung
 
 Administratoren finden im Menü die Seite Sicherung. Sie lädt ein ZIP-Archiv mit den Daten aller Konten herunter: Datenbank, versendete Karten, Gegenkarten, Kartendesigns, Layouts, Logos und die in qsl-mail gespeicherten Einstellungen. Ohne Anmeldung ist die Seite für alle erreichbar, die qsl-mail öffnen können.

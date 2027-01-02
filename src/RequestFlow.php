@@ -346,13 +346,15 @@ trait RequestFlow
         }, $this->store->qslRequests(false, 30));
         $code = is_string($query['meldung'] ?? null) ? $query['meldung'] : '';
         $ok = in_array($code, ['saved', 'sent', 'rejected'], true);
-        $bad = in_array($code, ['gone', 'failed', 'bad_tolerance'], true);
+        $bad = in_array($code, ['gone', 'failed', 'bad_tolerance', 'bad_teaser_url'], true);
         return Response::html($this->render('requests', [
             'station_id' => (int) ($query['station_id'] ?? 0),
             'enabled' => $this->requestsEnabled(),
             'auto' => $this->requestAuto(),
             'tolerance' => $this->requestTolerance(),
             'is_admin' => $this->isAdmin(),
+            'teaser_enabled' => LandingTeaser::enabled($this->store),
+            'teaser_url' => LandingTeaser::url($this->store),
             'public_url' => $this->config->resolvedPublicBaseUrl() . '/request',
             'pending' => $pending,
             'done' => $done,
@@ -369,6 +371,22 @@ trait RequestFlow
         $on = ($post['enabled'] ?? '') === '1' ? '1' : '0';
         if ($action === 'automatik') {
             $this->store->setSetting(QslRequest::SETTING_REQUEST_AUTO, $on);
+            return $back('saved');
+        }
+        if ($action === 'teaser') {
+            if (!$this->isAdmin()) {
+                return $this->accessDenied(I18n::t('msg.admin_only'), 403);
+            }
+            $url = trim($post['url'] ?? '');
+            if ($url !== '' && !LandingTeaser::validUrl($url)) {
+                return $back('bad_teaser_url');
+            }
+            $this->store->setGlobalSetting(LandingTeaser::SETTING_ENABLED, $on);
+            if ($url === '' || $url === LandingTeaser::DEFAULT_URL) {
+                $this->store->deleteGlobalSetting(LandingTeaser::SETTING_URL);
+            } else {
+                $this->store->setGlobalSetting(LandingTeaser::SETTING_URL, $url);
+            }
             return $back('saved');
         }
         if ($action === 'system') {

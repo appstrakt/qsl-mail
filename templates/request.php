@@ -182,6 +182,7 @@ $fields = [
     <p class="row actions" style="margin-top:1rem"><a class="button secondary" href="<?= $h($start_url) ?>"><?= $h($r['again']) ?></a></p>
     <?php endif; ?>
     <?php endif; ?>
+<?php require __DIR__ . '/_landing_teaser.php'; ?>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
 <?php if ($state === 'matched') { require __DIR__ . '/_file_pick_script.php'; require __DIR__ . '/_confirm_upload_script.php'; } ?>

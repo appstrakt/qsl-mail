@@ -208,7 +208,7 @@ final class Application
             if ($method === 'GET' && preg_match('#^/anfragen/(\d+)/karte$#', $path, $match)) {
                 return $this->requestUpload((int) $match[1]);
             }
-            if ($method === 'POST' && preg_match('#^/anfragen/(automatik|system|senden|ablehnen)$#', $path, $match)) {
+            if ($method === 'POST' && preg_match('#^/anfragen/(automatik|system|teaser|senden|ablehnen)$#', $path, $match)) {
                 return $this->requestsAction($match[1], $post);
             }
             if ($method === 'GET' && $path === '/') {
@@ -4326,6 +4326,9 @@ final class Application
         $context['tr'] = static fn(string $key, mixed ...$args): string => I18n::t($key, ...$args);
         $context['cookieAsk'] = $this->cookieConsent === null;
         $context['cookieReturn'] = self::safeReturnPath($this->consentReturn);
+        if (in_array($name, ['login', 'confirm', 'request'], true)) {
+            $context['landingTeaser'] = LandingTeaser::context($this->store, (string) ($context['lang'] ?? I18n::language()));
+        }
         extract($context, EXTR_SKIP);
         ob_start();
         require QSLMAIL_ROOT . '/templates/' . $name . '.php';

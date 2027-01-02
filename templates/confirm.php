@@ -160,6 +160,7 @@ $cardForHtml = !empty($record)
     </section>
     <?php endif; ?>
     <?php qsl_page_help($tnxClosed ? 'confirm_tnx' : 'confirm', false); ?>
+<?php require __DIR__ . '/_landing_teaser.php'; ?>
   </main>
 <?php require __DIR__ . '/_footer.php'; ?>
 <?php if (!empty($record) && !$tnxClosed) { require __DIR__ . '/_file_pick_script.php'; require __DIR__ . '/_confirm_upload_script.php'; } ?>

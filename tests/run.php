@@ -3751,7 +3751,7 @@ $protectedPosts = [
     '/kartendesigner/speichern', '/kartendesigner/zuruecksetzen', '/kartendesigner/logo',
     '/vorlagen/speichern', '/vorlagen/loeschen', '/vorlagen/dank', '/vorlagen/import', '/erhaltene-karten/aktion',
     '/erhaltene-karten/status', '/bestaetigen/vorschau', '/abmelden', '/benutzer/anlegen', '/konto/passwort', '/konto/qth',
-    '/anfragen/automatik', '/anfragen/system', '/anfragen/senden', '/anfragen/ablehnen', '/hinweistexte', '/benachrichtigung',
+    '/anfragen/automatik', '/anfragen/system', '/anfragen/teaser', '/anfragen/senden', '/anfragen/ablehnen', '/hinweistexte', '/benachrichtigung',
 ];
 $openPosts = [];
 foreach ($protectedPosts as $protectedPath) {
@@ -8216,7 +8216,37 @@ check(str_contains($rqGet('/request')->body, 'derzeit nicht möglich') && !str_c
     && $rqAsk()->status === 403 && $rqSend($rqT6)->status === 403 && count($rqEnv->sent) === 2
     && str_contains($rqOp('user', '/anfragen')->body, 'für das ganze System ausgeschaltet'), 'Abgeschaltete Funktion sperrt /request für alle');
 
+$ltPages = static fn(string $l): array => [$rqGet('/anmelden', $l)->body, $rqGet('/bestaetigen/unbekannt', $l)->body, $rqGet('/request', $l)->body];
+$ltHas = static function (string $l, string $needle) use ($ltPages): array { return array_map(static fn(string $b): bool => str_contains($b, $needle), $ltPages($l)); };
+$ltYes = [true, true, true];
+$ltNo = [false, false, false];
+$ltDe = 'href="https://do4xy.de/qsl-mail-landingpage/"';
+$ltEn = 'href="https://do4xy.de/qsl-mail-landingpage/en.html"';
+check($ltHas('de', $ltDe) === $ltYes && $ltHas('de', 'QSL-Mail entdecken') === $ltYes && $ltHas('en', $ltEn) === $ltYes && $ltHas('en', 'Discover QSL-Mail') === $ltYes, 'Landingpage-Hinweis ist auf allen drei Seiten an und folgt der Sprache');
+$ltLangOk = true;
+foreach (array_keys(QslMail\ConfirmI18n::LANGUAGES) as $ltLang) {
+    $ltCta = htmlspecialchars(QslMail\LandingTeaser::TEXTS[$ltLang][2] ?? 'fehlt', ENT_QUOTES);
+    $ltLangOk = $ltLangOk && array_slice($ltHas($ltLang, $ltCta), 1) === [true, true] && array_slice($ltHas($ltLang, $ltLang === 'de' ? $ltDe : $ltEn), 1) === [true, true];
+}
+check($ltLangOk, 'Landingpage-Hinweis gibt es in allen Sprachen der öffentlichen Seiten');
+check($rqAct('user', 'teaser', ['url' => ''])->status === 403 && !str_contains($rqOp('user', '/anfragen')->body, 'landing-teaser-admin') && str_contains($rqOp('admin', '/anfragen')->body, 'landing-teaser-admin') && $ltHas('de', $ltDe) === $ltYes, 'Nur Administratoren stellen den Landingpage-Hinweis ein');
+$rqAct('admin', 'teaser', ['url' => 'https://example.org/info/?a=1']);
+check($ltHas('de', 'landing-teaser-link') === $ltNo, 'Ein Schalter blendet den Landingpage-Hinweis auf allen drei Seiten aus');
+$rqAct('admin', 'teaser', ['enabled' => '1', 'url' => 'https://example.org/info/?a=1']);
+check($ltHas('de', 'href="https://example.org/info/?a=1"') === $ltYes && $ltHas('en', 'href="https://example.org/info/en.html?a=1"') === $ltYes, 'Die geänderte Ziel-URL gilt auf allen drei Seiten');
+$ltBad = true;
+foreach (['javascript:alert(1)', 'ftp://example.org/', 'https://user@example.org/', '/relativ'] as $ltUrl) {
+    $ltBad = $ltBad && str_contains($rqAct('admin', 'teaser', ['url' => $ltUrl])->headers['Location'] ?? '', 'bad_teaser_url');
+}
+check($ltBad && $ltHas('de', 'https://example.org/info/') === $ltYes
+    && QslMail\LandingTeaser::target('https://example.org', 'fr') === 'https://example.org/en.html'
+    && QslMail\LandingTeaser::target('https://example.org/x/index.html', 'en') === 'https://example.org/x/en.html'
+    && QslMail\LandingTeaser::target('https://example.org/about.html', 'en') === 'https://example.org/about.html', 'Ungültige Ziel-URLs werden abgelehnt');
+$rqAct('admin', 'teaser', ['enabled' => '1', 'url' => '']);
+check($ltHas('de', $ltDe) === $ltYes, 'Leere Ziel-URL stellt die Vorgabe wieder her');
+
 $rqSolo = new Harness(sampleQso());
+check(str_contains($confirm->body, 'class="landing-teaser-link"'), 'Gültige Bestätigungsseite zeigt den Landingpage-Hinweis');
 $rqSoloHit = $rqPath($rqSolo->app->handle('POST', '/request', [], ['target' => 'DO4XY'] + $rqForm));
 $rqSolo->app->handle('POST', $rqSoloHit);
 check(count($rqSolo->sent) === 1, 'QSL-Anfragen funktionieren auch im Betrieb ohne Anmeldung');
