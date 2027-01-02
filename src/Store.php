@@ -236,6 +236,7 @@ final class Store
             )'
         );
         $this->ensureColumn('sessions', 'last_activity_at', 'INTEGER NOT NULL DEFAULT 0');
+        $this->ensureColumn('sessions', 'remember', 'INTEGER NOT NULL DEFAULT 0');
         $this->pdo->exec('UPDATE sessions SET last_activity_at = created_at WHERE last_activity_at = 0');
         $this->pdo->exec(
             'CREATE TABLE IF NOT EXISTS login_failures (
@@ -2634,11 +2635,15 @@ final class Store
     {
         $stmt = $this->pdo->prepare('UPDATE users SET active = ? WHERE id = ?');
         $stmt->execute([$active ? 1 : 0, $id]);
+        if (!$active) {
+            $this->deleteSessionsForUser(LocalUserDirectory::SOURCE, (string) $id);
+        }
     }
 
     public function deleteUser(int $id): void
     {
         $this->pdo->prepare('DELETE FROM password_resets WHERE user_id = ?')->execute([$id]);
+        $this->deleteSessionsForUser(LocalUserDirectory::SOURCE, (string) $id);
         $stmt = $this->pdo->prepare('DELETE FROM users WHERE id = ?');
         $stmt->execute([$id]);
     }
@@ -2956,15 +2961,15 @@ final class Store
         return $counts;
     }
 
-    public function createSession(string $idHash, string $authSource, string $userRef, string $csrfToken, int $createdAt, int $expiresAt, int $lastActivityAt = 0): void
+    public function createSession(string $idHash, string $authSource, string $userRef, string $csrfToken, int $createdAt, int $expiresAt, int $lastActivityAt = 0, bool $remember = false): void
     {
         $stmt = $this->pdo->prepare(
-            'INSERT INTO sessions (id_hash, auth_source, user_ref, csrf_token, created_at, expires_at, last_activity_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO sessions (id_hash, auth_source, user_ref, csrf_token, created_at, expires_at, last_activity_at, remember) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         );
-        $stmt->execute([$idHash, $authSource, $userRef, $csrfToken, $createdAt, $expiresAt, $lastActivityAt > 0 ? $lastActivityAt : $createdAt]);
+        $stmt->execute([$idHash, $authSource, $userRef, $csrfToken, $createdAt, $expiresAt, $lastActivityAt > 0 ? $lastActivityAt : $createdAt, $remember ? 1 : 0]);
     }
 
-    /** @return array{id_hash:string,auth_source:string,user_ref:string,csrf_token:string,created_at:int,expires_at:int,last_activity_at:int}|null */
+    /** @return array{id_hash:string,auth_source:string,user_ref:string,csrf_token:string,created_at:int,expires_at:int,last_activity_at:int,remember:bool}|null */
     public function findSession(string $idHash, int $now): ?array
     {
         $stmt = $this->pdo->prepare('SELECT * FROM sessions WHERE id_hash = ? AND expires_at > ?');
@@ -2983,6 +2988,7 @@ final class Store
             'created_at' => $createdAt,
             'expires_at' => (int) $row['expires_at'],
             'last_activity_at' => $lastActivity > 0 ? $lastActivity : $createdAt,
+            'remember' => (int) ($row['remember'] ?? 0) === 1,
         ];
     }
 
@@ -3012,7 +3018,7 @@ final class Store
 
     public function purgeIdleSessions(int $now, int $idleSeconds): void
     {
-        $stmt = $this->pdo->prepare('DELETE FROM sessions WHERE last_activity_at > 0 AND last_activity_at <= ?');
+        $stmt = $this->pdo->prepare('DELETE FROM sessions WHERE remember = 0 AND last_activity_at > 0 AND last_activity_at <= ?');
         $stmt->execute([$now - $idleSeconds]);
     }
 

@@ -150,7 +150,7 @@ Ohne Einstellung (`[auth] mode = "off"`) sind die Betreiberseiten wie bisher ohn
 
 Für beide Modi gilt:
 
-- Eine Sitzung gilt höchstens 12 Stunden. Ohne Seiten- oder Formularanfrage endet sie nach `idle_timeout_minutes` (Vorgabe 10). Nach 5 Fehlversuchen für einen Namen (oder 50 insgesamt) innerhalb von 15 Minuten wird die Anmeldung vorübergehend gesperrt.
+- Eine Sitzung gilt höchstens 12 Stunden. Ohne Seiten- oder Formularanfrage endet sie nach `idle_timeout_minutes` (Vorgabe 10). Mit „Angemeldet bleiben“ auf der Anmeldeseite gilt die Sitzung 30 Tage ab der Anmeldung, auch nach einem Neustart des Browsers und ohne Inaktivitätsfrist. Abmelden, eine Passwortänderung sowie Sperren oder Löschen des Kontos beenden sie vorher; nach einer eigenen Passwortänderung läuft im selben Browser eine neue, gewöhnliche Sitzung weiter. Änderungen direkt in Wavelog, etwa ein neues Wavelog-Passwort, erkennt qsl-mail erst bei der nächsten Anmeldung. Nach 5 Fehlversuchen für einen Namen (oder 50 insgesamt) innerhalb von 15 Minuten wird die Anmeldung vorübergehend gesperrt.
 - Das Anmeldeprotokoll unter **Benutzer** speichert Ereignis, Name, Grund und Zeit, keine IP-Adressen, Passwörter oder Token.
 - Das Sitzungs-Cookie ist `Secure`. Lokal mit dem PHP-Built-in-Server funktioniert die Anmeldung daher nur über `http://localhost`.
 - Beim Umschalten auf `local` gelten bestehende Wavelog-Sitzungen nicht mehr. Im Modus `wavelog` bleibt die Sitzung des lokalen Administrators gültig.

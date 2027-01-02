@@ -3154,6 +3154,8 @@ final class Application
             'registration_open' => $this->registrationOpen(),
             'min_length' => $this->minPasswordLength(),
             'username' => $username,
+            'remember' => ($query['remember'] ?? '') === '1',
+            'remember_days' => intdiv(Auth::REMEMBER_LIFETIME, 86400),
             'forgot_password' => $this->forgotPasswordAvailable(),
             'login_notice_flags' => array_values(array_filter(
                 ['abgemeldet', 'inaktiv', 'wiederhergestellt', 'registriert', 'zurueckgesetzt'],
@@ -3174,7 +3176,8 @@ final class Application
             $username = '';
             $logName = '(Token im Namensfeld)';
         }
-        $query = ['weiter' => (string) ($post['weiter'] ?? '')];
+        $remember = ($post['remember'] ?? '') === '1';
+        $query = ['weiter' => (string) ($post['weiter'] ?? ''), 'remember' => $remember ? '1' : ''];
         $cookieToken = $cookies[Auth::LOGIN_CSRF_COOKIE] ?? '';
         if (!is_string($cookieToken) || $cookieToken === '' || !hash_equals($cookieToken, (string) ($post['csrf_token'] ?? ''))) {
             return $this->loginPage($query, I18n::t('msg.login_form'), 403, $username);
@@ -3196,11 +3199,14 @@ final class Application
         }
         $auth->clearFailures($throttleKey);
         $this->accountIdFor($user);
-        [$cookieValue, $this->session] = $auth->startSession($user);
+        if ($this->session !== null) {
+            $auth->endSession($this->session);
+        }
+        [$cookieValue, $this->session] = $auth->startSession($user, $remember);
         $auth->log('login', $user->username);
         $target = $user->mustChangePassword ? '/konto' : self::safeReturnPath((string) ($post['weiter'] ?? ''));
         return Response::redirect($this->basePath . $target)
-            ->withCookie(Auth::cookieHeader(Auth::SESSION_COOKIE, $cookieValue, $this->cookiePath(), Auth::SESSION_LIFETIME))
+            ->withCookie(Auth::cookieHeader(Auth::SESSION_COOKIE, $cookieValue, $this->cookiePath(), $remember ? Auth::REMEMBER_LIFETIME : Auth::SESSION_LIFETIME))
             ->withCookie(Auth::cookieHeader(Auth::LOGIN_CSRF_COOKIE, '', $this->cookiePath(), 0));
     }
 
@@ -3532,9 +3538,15 @@ final class Application
         }
         $this->store->updateUserPassword((int) $user->ref, LocalUserDirectory::hashPassword($new), false);
         $this->store->clearPasswordResets((int) $user->ref);
-        $auth->endSessionsOf($user, $session);
+        $auth->endSessionsOf($user, $session->remember ? null : $session);
         $auth->log('password_changed', $user->username);
-        return $back('hinweis', 'passwort-geaendert');
+        $response = $back('hinweis', 'passwort-geaendert');
+        if ($session->remember) {
+            // The long-lived token ends with the old password; this browser continues with an ordinary session.
+            [$cookieValue, $this->session] = $auth->startSession($user);
+            $response->withCookie(Auth::cookieHeader(Auth::SESSION_COOKIE, $cookieValue, $this->cookiePath(), Auth::SESSION_LIFETIME));
+        }
+        return $response;
     }
 
     private function saveOwnEmail(array $post): Response

@@ -12,6 +12,8 @@ final class Auth
     public const SESSION_COOKIE = 'qslmail_session';
     public const LOGIN_CSRF_COOKIE = 'qslmail_login_csrf';
     public const SESSION_LIFETIME = 12 * 3600;
+    /** Fixed lifetime of a session started with "stay signed in"; the idle timeout does not apply. */
+    public const REMEMBER_LIFETIME = 30 * 86400;
     public const LOGIN_FORM_LIFETIME = 3600;
     public const THROTTLE_WINDOW = 15 * 60;
     public const THROTTLE_MAX_PER_USER = 5;
@@ -96,7 +98,7 @@ final class Auth
             return null;
         }
         $lastActivity = $row['last_activity_at'] > 0 ? $row['last_activity_at'] : $row['created_at'];
-        if ($now - $lastActivity >= $this->idleTimeoutMinutes * 60) {
+        if (!$row['remember'] && $now - $lastActivity >= $this->idleTimeoutMinutes * 60) {
             $this->store->deleteSession($idHash);
             $this->endedForInactivity = true;
             return null;
@@ -116,18 +118,18 @@ final class Auth
         if ($countsAsActivity) {
             $this->store->touchSession($idHash, $now);
         }
-        return new AuthSession($idHash, $row['csrf_token'], $user, $row['expires_at']);
+        return new AuthSession($idHash, $row['csrf_token'], $user, $row['expires_at'], $row['remember']);
     }
 
     /** @return array{0:string,1:AuthSession} Cookie value and the stored session. */
-    public function startSession(AuthUser $user): array
+    public function startSession(AuthUser $user, bool $remember = false): array
     {
         $now = $this->now();
         $this->store->purgeExpiredSessions($now);
         $this->store->purgeIdleSessions($now, $this->idleTimeoutMinutes * 60);
         $cookieValue = self::randomToken();
-        $session = new AuthSession(self::hashToken($cookieValue), self::randomToken(), $user, $now + self::SESSION_LIFETIME);
-        $this->store->createSession($session->idHash, $user->source, $user->ref, $session->csrfToken, $now, $session->expiresAt, $now);
+        $session = new AuthSession(self::hashToken($cookieValue), self::randomToken(), $user, $now + ($remember ? self::REMEMBER_LIFETIME : self::SESSION_LIFETIME), $remember);
+        $this->store->createSession($session->idHash, $user->source, $user->ref, $session->csrfToken, $now, $session->expiresAt, $now, $remember);
         if ($user->source === LocalUserDirectory::SOURCE && ctype_digit($user->ref)) {
             $this->store->touchUserLogin((int) $user->ref, $now);
         } elseif ($user->source === WavelogUserDirectory::SOURCE && ctype_digit($user->ref)) {

@@ -3673,7 +3673,7 @@ function csrfFrom(string $html): string
 }
 
 /** @return array{0:Response,1:?string} Login response and the new session cookie value. */
-function loginAs(Application $app, string $username, string $password, string $weiter = '/'): array
+function loginAs(Application $app, string $username, string $password, string $weiter = '/', bool $remember = false): array
 {
     $form = $app->handle('GET', '/anmelden', ['weiter' => $weiter]);
     $loginCsrf = (string) setCookieValue($form, Auth::LOGIN_CSRF_COOKIE);
@@ -3681,7 +3681,7 @@ function loginAs(Application $app, string $username, string $password, string $w
         'POST',
         '/anmelden',
         [],
-        ['csrf_token' => $loginCsrf, 'username' => $username, 'password' => $password, 'weiter' => $weiter],
+        ['csrf_token' => $loginCsrf, 'username' => $username, 'password' => $password, 'weiter' => $weiter] + ($remember ? ['remember' => '1'] : []),
         [],
         null,
         [Auth::LOGIN_CSRF_COOKIE => $loginCsrf],
@@ -4243,6 +4243,81 @@ check(
     'Nach der Inaktivitätsfrist führt auch eine Formularanfrage zur Anmeldung'
 );
 
+$keepNow = 1_800_000_000;
+$keepApp = (new Harness(sampleQso()))->app;
+$keepAuth = static function () use ($keepApp, &$keepNow): Auth {
+    return new Auth($keepApp->store, Auth::MODE_LOCAL, static function () use (&$keepNow): int {
+        return $keepNow;
+    }, null, Config::DEFAULT_MIN_PASSWORD_LENGTH, null, 10);
+};
+$keepApp->auth = $keepAuth();
+$keepHash = LocalUserDirectory::hashPassword('richtiges-passwort');
+$keepApp->store->createUser('keepadmin', $keepHash, AuthUser::ROLE_ADMIN, false);
+$keepOpId = $keepApp->store->createUser('keepop', $keepHash, AuthUser::ROLE_OPERATOR, false);
+$keepLogin = static fn(string $name, string $pw = 'richtiges-passwort'): array => loginAs($keepApp, $name, $pw, '/', true);
+$keepGet = static fn(?string $c): Response => $keepApp->handle('GET', '/konto', [], [], [], null, [Auth::SESSION_COOKIE => (string) $c]);
+$keepPost = static fn(?string $c, string $path, array $data = []): Response => $keepApp->handle('POST', $path, [], $data + ['csrf_token' => csrfFrom($keepGet($c)->body)], [], null, [Auth::SESSION_COOKIE => (string) $c]);
+$keepRow = static fn(?string $c): ?array => $keepApp->store->findSession(hash('sha256', (string) $c), $keepNow);
+$keepForm = $keepApp->handle('GET', '/anmelden')->body;
+$keepFormEn = $keepApp->handle('GET', '/anmelden', [], [], [], 'en')->body;
+[$keepFailed] = $keepLogin('keepadmin', 'falsch-falsch');
+[$keepResp, $keepCookie] = $keepLogin('keepadmin');
+$keepHeader = (string) setCookieHeader($keepResp, Auth::SESSION_COOKIE);
+[, $keepPlain] = loginAs($keepApp, 'keepadmin', 'richtiges-passwort');
+$keepNow += 11 * 60;
+$keepPlainGone = $keepGet($keepPlain)->status === 303;
+$keepNow += 2 * 86400;
+loginAs($keepApp, 'keepadmin', 'richtiges-passwort');
+$keepApp->auth = $keepAuth();
+check(
+    str_contains($keepForm, 'Angemeldet bleiben') && preg_match('/name="remember"[^>]*checked/', $keepForm) === 0
+    && str_contains($keepFormEn, 'Stay signed in') && str_contains($keepForm, '30 Tage')
+    && preg_match('/name="remember"[^>]*checked/', $keepFailed->body) === 1
+    && str_contains($keepHeader, 'Max-Age=2592000; HttpOnly; Secure; SameSite=Lax')
+    && ($keepRow($keepCookie)['remember'] ?? false) === true
+    && $keepApp->store->findSession((string) $keepCookie, $keepNow) === null
+    && $keepPlainGone && $keepGet($keepCookie)->status === 200,
+    'Angemeldet bleiben ist standardmäßig aus, übersteht Inaktivität, Aufräumen und 12 Stunden und liegt nur als Hash vor'
+);
+$keepNow = 1_800_000_000 + 30 * 86400 - 1;
+$keepLast = $keepGet($keepCookie)->status;
+$keepNow += 1;
+check($keepLast === 200 && $keepGet($keepCookie)->status === 303, 'Angemeldet bleiben endet 30 Tage nach der Anmeldung');
+
+[, $keepAdmin] = $keepLogin('keepadmin');
+[, $keepA] = $keepLogin('keepop');
+[, $keepB] = $keepLogin('keepop');
+$keepPost($keepA, '/abmelden');
+$keepOutOk = $keepRow($keepA) === null && $keepRow($keepB) !== null;
+[, $keepC] = $keepLogin('keepop');
+$keepChange = $keepPost($keepB, '/konto/passwort', ['current_password' => 'richtiges-passwort', 'new_password' => 'neues-passwort-1', 'new_password_repeat' => 'neues-passwort-1']);
+$keepNew = setCookieValue($keepChange, Auth::SESSION_COOKIE);
+$keepChangeOk = $keepRow($keepB) === null && $keepRow($keepC) === null
+    && ($keepRow($keepNew)['remember'] ?? true) === false && $keepGet($keepNew)->status === 200;
+[, $keepD] = $keepLogin('keepop', 'neues-passwort-1');
+$keepPost($keepAdmin, '/benutzer/passwort', ['user_id' => (string) $keepOpId, 'password' => 'neues-passwort-2', 'password_repeat' => 'neues-passwort-2']);
+$keepAdminResetOk = $keepD !== null && $keepRow($keepD) === null;
+[, $keepE] = $keepLogin('keepop', 'neues-passwort-2');
+$keepResetToken = Auth::randomToken();
+$keepApp->store->replacePasswordReset($keepOpId, Auth::hashToken($keepResetToken), $keepNow, $keepNow + 600);
+$keepResetCsrf = (string) setCookieValue($keepApp->handle('GET', '/passwort-neu', ['token' => $keepResetToken]), Auth::LOGIN_CSRF_COOKIE);
+$keepApp->handle('POST', '/passwort-neu', [], ['csrf_token' => $keepResetCsrf, 'token' => $keepResetToken, 'password' => 'neues-passwort-3', 'password_repeat' => 'neues-passwort-3'], [], null, [Auth::LOGIN_CSRF_COOKIE => $keepResetCsrf]);
+$keepResetOk = $keepE !== null && $keepRow($keepE) === null;
+check($keepOutOk && $keepChangeOk && $keepAdminResetOk && $keepResetOk, 'Abmelden und jede Passwortänderung beenden Angemeldet bleiben');
+
+[, $keepF] = $keepLogin('keepop', 'neues-passwort-3');
+$keepPost($keepAdmin, '/benutzer/status', ['user_id' => (string) $keepOpId, 'active' => '0']);
+$keepPost($keepAdmin, '/benutzer/status', ['user_id' => (string) $keepOpId, 'active' => '1']);
+$keepBlockOk = $keepF !== null && $keepRow($keepF) === null;
+[, $keepG] = $keepLogin('keepop', 'neues-passwort-3');
+$keepPost($keepAdmin, '/benutzer/loeschen', ['user_id' => (string) $keepOpId]);
+$keepDeleteOk = $keepG !== null && $keepRow($keepG) === null;
+$keepApp->store->createUser('keepop2', $keepHash, AuthUser::ROLE_OPERATOR, false);
+[, $keepH] = $keepLogin('keepop2');
+[, $keepI] = $keepLogin('keepop2');
+$keepPost($keepH, '/konto/loeschen', ['bestaetigt' => '1', 'karten_exportiert' => '1']);
+check($keepBlockOk && $keepDeleteOk && $keepRow($keepH) === null && $keepRow($keepI) === null, 'Sperren und Löschen des Kontos beenden Angemeldet bleiben');
+
 $idleTomlDir = tempDir();
 file_put_contents($idleTomlDir . '/config.toml', "[auth]\nmode = \"local\"\nidle_timeout_minutes = 3\n");
 $idleTomlNone = tempDir();
@@ -4565,6 +4640,11 @@ check(
     && $wlAfterLogout->status === 303 && $wlExpired->status === 303,
     'Im Modus wavelog gelten CSRF beim Abmelden und die Sitzungsdauer von 12 Stunden wie bei der lokalen Anmeldung'
 );
+[, $wlKeep] = loginAs($throttleWl->app, 'dl1abc', $opPassword, '/', true);
+$throttleWlNow += 3 * 86400;
+$wlKeepOk = $throttleWl->app->handle('GET', '/konto', [], [], [], null, [Auth::SESSION_COOKIE => (string) $wlKeep])->status === 200;
+$throttleWl->app->handle('POST', '/konto/loeschen', [], ['csrf_token' => csrfFrom($throttleWl->app->handle('GET', '/konto', [], [], [], null, [Auth::SESSION_COOKIE => (string) $wlKeep])->body), 'bestaetigt' => '1', 'karten_exportiert' => '1'], [], null, [Auth::SESSION_COOKIE => (string) $wlKeep]);
+check($wlKeepOk && $throttleWl->app->store->findSession(hash('sha256', (string) $wlKeep), $throttleWlNow) === null, 'Angemeldet bleiben gilt auch im Modus wavelog und endet mit dem Löschen des Kontos');
 
 $wlLocalSession = new Harness(sampleQso());
 $wlLocalSession->app->auth = new Auth($wlLocalSession->app->store, Auth::MODE_LOCAL);

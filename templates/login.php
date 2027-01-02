@@ -69,6 +69,10 @@ foreach (is_array($login_notice_flags ?? null) ? $login_notice_flags : [] as $no
               <input type="password" name="password" class="text-input" autocomplete="current-password" maxlength="1024" required>
             </span>
           </label>
+          <div class="login-remember">
+            <label class="inline-check"><input type="checkbox" name="remember" value="1" aria-describedby="login-remember-hint"<?= !empty($remember) ? ' checked' : '' ?>> <?= $h($tr('login.remember')) ?></label>
+            <span class="muted" id="login-remember-hint"><?= $h($tr('login.remember_hint', (int) ($remember_days ?? 30))) ?></span>
+          </div>
           <div class="row actions">
             <button type="submit"><?= $h($tr('login.submit')) ?></button>
 <?php if (!empty($registration_open)): ?>

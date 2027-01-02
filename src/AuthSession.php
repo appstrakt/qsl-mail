@@ -10,6 +10,7 @@ final class AuthSession
         public string $csrfToken,
         public AuthUser $user,
         public int $expiresAt,
+        public bool $remember = false,
     ) {
     }
 }

@@ -89,6 +89,7 @@ min_password_length = 8
 # Nach so vielen Minuten ohne Seiten- oder Formularanfrage wird die Sitzung ungültig.
 # Fehlt der Schlüssel, gelten 10 Minuten. Erlaubt 1 bis 1440
 # (Umgebungsvariable: QSLMAIL_IDLE_TIMEOUT_MINUTES).
+# Gilt nicht für Anmeldungen mit „Angemeldet bleiben“ (fest 30 Tage).
 idle_timeout_minutes = 10
 
 # Schlüssel, mit dem die Wavelog-Token der Konten verschlüsselt in der Datenbank liegen
