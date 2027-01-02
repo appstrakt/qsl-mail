@@ -1285,6 +1285,10 @@ final class Application
     /** Answer of a designer action; background requests from the editor get JSON. */
     private function designerResult(array $post, string $back, string $kind, string $message): Response
     {
+        $qso = $post['qso_id'] ?? '';
+        if (is_string($qso) && ($qso === CardLayout::SAMPLE_QSO || ctype_digit($qso))) {
+            $back .= '&qso_id=' . $qso;
+        }
         $location = $this->localUrl($back . '&' . $kind . '=' . rawurlencode($message));
         if (($post['hintergrund'] ?? '') === '1') {
             $body = $kind === 'error' ? ['ok' => false, 'error' => $message] : ['ok' => true, 'location' => $location];
@@ -1355,17 +1359,19 @@ final class Application
         }
         $qsos = [];
         $qso = null;
+        $wanted = (int) ($query['qso_id'] ?? 0);
+        $sampleOffered = $this->isAdmin();
+        $useSample = $sampleOffered && (($query['qso_id'] ?? '') === CardLayout::SAMPLE_QSO || ($wanted <= 0 && $this->auth !== null));
         try {
             $client = $this->requireWavelog();
             $qsos = $client->listQsos($currentStationId);
-            $wanted = (int) ($query['qso_id'] ?? 0);
             foreach ($qsos as $item) {
                 if ($wanted > 0 && (int) ($item['id'] ?? 0) === $wanted) {
                     $qso = $item;
                     break;
                 }
             }
-            if ($qso === null && $qsos !== []) {
+            if ($qso === null && $qsos !== [] && !$useSample) {
                 $qso = $qsos[0];
             }
             if ($qso !== null) {
@@ -1377,6 +1383,9 @@ final class Application
         $values = [];
         if ($qso !== null && $station !== null) {
             $values = CardLayout::values($this->cardFieldsFor($qso, $station), $qso);
+        } elseif ($sampleOffered) {
+            $useSample = true;
+            $values = CardLayout::values(...CardLayout::sample($station));
         }
         $layout = $this->layoutFor($design, $currentStationId);
         $layoutView = $layout ?? ['elements' => []];
@@ -1397,6 +1406,8 @@ final class Application
                 : '',
             'qsos' => array_slice($qsos, 0, 40),
             'qso' => $qso,
+            'sample_offered' => $sampleOffered,
+            'sample_used' => $useSample,
             'values' => $values,
             'fields' => self::fieldLabels(),
             'fonts' => self::fontLabels(),
@@ -1408,6 +1419,16 @@ final class Application
     private function cardDesignerPreview(array $query): Response
     {
         $stationId = (int) ($query['station_id'] ?? 0);
+        if (($query['qso_id'] ?? '') === CardLayout::SAMPLE_QSO) {
+            $station = $this->isAdmin() && $stationId > 0 ? $this->tryLoadStation($stationId) : null;
+            $design = $this->isAdmin() ? $this->resolveDesign(self::designKey($query['design'] ?? null), $stationId, $station) : null;
+            if ($design === null) {
+                return new Response(404, I18n::t('msg.qso_missing'), ['Content-Type' => 'text/plain; charset=UTF-8']);
+            }
+            [$fields, $qso] = CardLayout::sample($station);
+            $png = Cards::render($design['path'], $fields, $this->layoutFor($design, $stationId), $qso);
+            return new Response(200, $png, ['Content-Type' => 'image/png', 'Cache-Control' => 'no-store']);
+        }
         try {
             $client = $this->requireWavelog();
             $station = $this->withStationQth($client->getStation($stationId), $stationId);

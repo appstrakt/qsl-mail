@@ -231,10 +231,38 @@ final class CardLayout
             'my_qth' => trim((string) ($fields['station_city'] ?? '')),
             'my_grid' => strtoupper(trim((string) ($fields['station_gridsquare'] ?? ''))),
             'my_country' => trim((string) ($fields['station_country'] ?? '')),
-            'pse_qsl' => !empty($fields['pse_qsl']) && empty($fields['tnx_qsl']) ? self::MARK : '',
+            'pse_qsl' => !empty($fields['pse_qsl']) && (empty($fields['tnx_qsl']) || !empty($fields['sample_marks'])) ? self::MARK : '',
             'tnx_qsl' => !empty($fields['tnx_qsl']) ? self::MARK : '',
             'comment' => Mapping::normalizeComment($fields['comment'] ?? ''),
         ];
+    }
+
+    public const SAMPLE_QSO = 'beispiel';
+
+    /**
+     * Fictional record that fills every field in the card designer. It exists only in memory.
+     * Both marks are set so that each position can be checked.
+     *
+     * @return array{0: array<string, mixed>, 1: array<string, mixed>} card fields and QSO
+     */
+    public static function sample(?array $station = null): array
+    {
+        $fields = MailTemplates::sampleFields($station);
+        $defaults = MailTemplates::sampleFields();
+        foreach (['station_callsign', 'station_city', 'station_gridsquare', 'station_country'] as $name) {
+            if (trim((string) $fields[$name]) === '') {
+                $fields[$name] = $defaults[$name];
+            }
+        }
+        $fields['first_name'] = 'Max';
+        $fields['last_name'] = 'Mustermann';
+        $fields['full_name'] = 'Max Mustermann';
+        $fields['mode'] = 'CW';
+        $fields['band_mhz'] = '7.025';
+        $fields['rst'] = '599';
+        $fields['comment'] = 'Tnx QSO, 73!';
+        $fields['pse_qsl'] = $fields['tnx_qsl'] = $fields['sample_marks'] = true;
+        return [$fields, ['call' => $fields['to_radio'], 'rst_rcvd' => '579', 'qth' => 'Hamburg', 'gridsquare' => 'JO53AN']];
     }
 
     public static function textOf(array $element, array $values): string

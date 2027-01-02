@@ -297,6 +297,7 @@ return array (
     'designer.no_design' => 'No card design selected.',
     'designer.back_designs' => 'Back to card designs',
     'designer.qso' => 'QSO for the preview',
+    'designer.sample' => 'Sample data',
     'designer.no_qso' => 'No QSO loaded',
     'designer.load_qso' => 'Load QSO',
     'designer.design' => 'Design: ',
@@ -1160,7 +1161,7 @@ return array (
       'intro' => 'Here you place QSO data, free text, the own callsign, and a logo on a card design.',
       'items' => 
       array (
-        0 => 'QSO for the preview: fills the fields with a real QSO of the station. Without a QSO the card shows only free text.',
+        0 => 'QSO for the preview: fills the fields with a real QSO of the station. Without a QSO the card shows only free text. Administrators can choose sample data instead, which fills every field and both marks. It is used for the preview only and never reaches sending or Wavelog.',
         1 => 'Fields: tap or drag onto the card. Available are callsign, Date (UTC), Time (UTC), band, frequency, mode, RST sent and received, name, QTH, grid, own callsign, QTH, grid and country, as well as PSE QSL, TNX QSL, and comment. Band shows the band, for example 20m. Frequency shows the frequency in MHz, for example 14.2.',
         2 => 'PSE QSL and TNX QSL: only a cross is printed, and only when the tick in the overview is set. The field name is not printed. The field is one character wide and tall, matching the font size. If the tick is off, the place stays empty. A field that is already placed takes the cross and the character size without being placed again. An empty comment stays empty. At most one of the two crosses is printed.',
         3 => 'Free text: up to 200 characters, then move it on the card.',

@@ -297,6 +297,7 @@ return array (
     'designer.no_design' => 'Kein Kartendesign gewählt.',
     'designer.back_designs' => 'Zurück zu den Kartendesigns',
     'designer.qso' => 'QSO für die Vorschau',
+    'designer.sample' => 'Beispieldaten',
     'designer.no_qso' => 'Kein QSO geladen',
     'designer.load_qso' => 'QSO laden',
     'designer.design' => 'Design: ',
@@ -1160,7 +1161,7 @@ return array (
       'intro' => 'Hier platziert man QSO-Daten, freie Texte, das eigene Rufzeichen und ein Logo auf einem Kartendesign.',
       'items' => 
       array (
-        0 => 'QSO für die Vorschau: füllt die Felder mit einem echten QSO der Station. Ohne QSO zeigt die Karte nur freie Texte.',
+        0 => 'QSO für die Vorschau: füllt die Felder mit einem echten QSO der Station. Ohne QSO zeigt die Karte nur freie Texte. Administratoren können stattdessen Beispieldaten wählen, die alle Felder und beide Kreuze füllen. Sie dienen nur der Vorschau und gelangen weder in den Versand noch nach Wavelog.',
         1 => 'Felder: antippen oder auf die Karte ziehen. Verfügbar sind Rufzeichen, Datum (UTC), Time (UTC), Band, Frequenz, Modus, RST gesendet und empfangen, Name, QTH, Locator, eigenes Rufzeichen, QTH, Locator und Land sowie PSE QSL, TNX QSL und Kommentar. Band zeigt das Band, etwa 20m. Frequenz zeigt die Frequenz in MHz, etwa 14.2.',
         2 => 'PSE QSL und TNX QSL: gedruckt wird nur ein Kreuz, und nur wenn das Häkchen in der Übersicht gesetzt ist. Der Feldtext erscheint nicht. Das Feld ist ein Zeichen breit und hoch, passend zur Schriftgröße. Ist das Häkchen aus, bleibt die Stelle leer. Ein schon platziertes Feld übernimmt Kreuz und Zeichengröße, ohne neu gesetzt zu werden. Ein leerer Kommentar bleibt leer. Es wird höchstens eines der beiden Kreuze gedruckt.',
         3 => 'Freier Text: bis zu 200 Zeichen, danach auf der Karte verschieben.',

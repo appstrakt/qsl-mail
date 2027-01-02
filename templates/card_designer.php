@@ -25,14 +25,17 @@ if ($designKey !== '') {
 if ($stationId > 0) {
     $langSwitchQuery['station_id'] = (string) $stationId;
 }
-if ($qso !== null) {
-    $langSwitchQuery['qso_id'] = (string) (int) $qso['id'];
+$sampleOffered = !empty($sample_offered);
+$sampleUsed = !empty($sample_used);
+$qsoParam = $sampleUsed ? \QslMail\CardLayout::SAMPLE_QSO : ($qso !== null ? (string) (int) $qso['id'] : '');
+if ($qsoParam !== '') {
+    $langSwitchQuery['qso_id'] = $qsoParam;
 }
 $imageUrl = $design !== null
     ? $basePath . '/kartendesign/bild?design=' . rawurlencode($designKey) . ($stationId > 0 ? '&station_id=' . $stationId : '')
     : '';
-$previewUrl = ($design !== null && $qso !== null)
-    ? $basePath . '/kartendesigner/karte?design=' . rawurlencode($designKey) . '&station_id=' . $stationId . '&qso_id=' . (int) $qso['id']
+$previewUrl = ($design !== null && $qsoParam !== '')
+    ? $basePath . '/kartendesigner/karte?design=' . rawurlencode($designKey) . '&station_id=' . $stationId . '&qso_id=' . $qsoParam
     : '';
 $config = [
     'layout' => $layout,
@@ -96,7 +99,9 @@ $config = [
         <?php if ($stationId > 0): ?><input type="hidden" name="station_id" value="<?= $h($stationId) ?>"><?php endif; ?>
         <label><?= $h($tr('designer.qso')) ?> <?= qsl_help_tip('designer_qso') ?>
           <select name="qso_id">
-            <?php if ($qsos === []): ?>
+            <?php if ($sampleOffered): ?>
+            <option value="<?= \QslMail\CardLayout::SAMPLE_QSO ?>"<?= $sampleUsed ? ' selected' : '' ?>><?= $h($tr('designer.sample')) ?></option>
+            <?php elseif ($qsos === []): ?>
             <option value=""><?= $h($tr('designer.no_qso')) ?></option>
             <?php endif; ?>
             <?php foreach ($qsos as $item): ?>
@@ -111,7 +116,9 @@ $config = [
       <p class="muted designer-meta">
         <?= $h($tr('designer.design')) ?><strong><?= $h($design['name']) ?></strong>
         · <?= $h($isPortrait ? $tr('designer.portrait') : $tr('designer.landscape')) ?>, 150 dpi
-        <?php if ($qso !== null): ?>
+        <?php if ($sampleUsed): ?>
+        · <?= $h($tr('designer.preview_with')) ?><?= $h($tr('designer.sample')) ?> (<span class="callsign"><?= $h($values['call'] ?? '') ?></span>)
+        <?php elseif ($qso !== null): ?>
         · <?= $h($tr('designer.preview_with')) ?><span class="callsign"><?= $h(strtoupper((string) ($qso['call'] ?? ''))) ?></span>
         <?php else: ?>
         · <?= $h($tr('designer.no_qso_hint')) ?>
@@ -146,6 +153,7 @@ $config = [
           <?= $csrfField ?? '' ?>
           <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
           <input type="hidden" name="design" value="<?= $h($designKey) ?>">
+          <?php if ($qsoParam !== ''): ?><input type="hidden" name="qso_id" value="<?= $h($qsoParam) ?>"><?php endif; ?>
           <div class="file-field">
             <span class="file-field-label"><?= $h($tr('designer.logo')) ?></span>
             <span class="file-pick">
@@ -213,6 +221,7 @@ $config = [
         <?= $csrfField ?? '' ?>
         <input type="hidden" name="station_id" value="<?= $h($stationId) ?>">
         <input type="hidden" name="design" value="<?= $h($designKey) ?>">
+          <?php if ($qsoParam !== ''): ?><input type="hidden" name="qso_id" value="<?= $h($qsoParam) ?>"><?php endif; ?>
         <input type="hidden" name="layout" id="layout-json" value="">
         <button type="submit"><?= $h($tr('designer.save')) ?></button>
       </form>

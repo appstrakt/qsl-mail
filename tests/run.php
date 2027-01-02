@@ -7193,6 +7193,31 @@ check(
     && count($shipLegacyLayout['elements'] ?? []) === 2 && ($shipLegacyLayout['elements'][0]['id'] ?? '') === 'admin1',
     'Normale Benutzer bekommen das Logo der Standardkarte in Editor, Vorschau und Versand, auch in angepassten und älteren Kopien'
 );
+$dummyValues = CardLayout::values(...CardLayout::sample(['callsign' => '', 'city' => '']));
+$dummyQ = ['design' => $shipId, 'station_id' => '11'];
+$dummyPage = $cardGet('thomas', '/kartendesigner', $dummyQ)->body;
+preg_match('#<option value="(\d+)"#', $dummyPage, $dummyReal);
+$dummyRealPage = $cardGet('thomas', '/kartendesigner', $dummyQ + ['qso_id' => $dummyReal[1] ?? '0'])->body;
+$dummyCard = $cardGet('thomas', '/kartendesigner/karte', $dummyQ + ['qso_id' => 'beispiel']);
+$dummySaved = $shipPost('thomas', '/kartendesigner/speichern', ['station_id' => '11', 'qso_id' => 'beispiel', 'layout' => CardLayout::encode($shipLayout)]);
+$dummyUserPage = $cardGet('neu', '/kartendesigner', $shipQ + ['qso_id' => 'beispiel'])->body;
+$dummyMails = count($cardMails);
+$cardPost('thomas', '/senden', withDesign(['station_id' => '11', 'qso_id' => ['beispiel']], $shipId));
+check(
+    array_keys($dummyValues) === array_keys(CardLayout::FIELDS) && !in_array('', $dummyValues, true)
+    && str_contains($dummyPage, '<option value="beispiel" selected>') && str_contains($dummyPage, '"call":"DL1SEP"')
+    && str_contains($dummyPage, 'qso_id=beispiel')
+    && (!isset($dummyReal[1]) || (!str_contains($dummyRealPage, '<option value="beispiel" selected>') && !str_contains($dummyRealPage, '"call":"DL1SEP"')))
+    && $dummyCard->status === 200 && str_starts_with($dummyCard->body, "\x89PNG")
+    && str_contains((string) (json_decode($dummySaved->body, true)['location'] ?? ''), 'qso_id=beispiel')
+    && !str_contains((string) CardLayout::encode($cardStore->getSharedLayout($shipKey)), 'DL1SEP')
+    && !str_contains($dummyUserPage, 'value="beispiel"') && !str_contains($dummyUserPage, '"call":"DL1SEP"')
+    && $cardGet('neu', '/kartendesigner/karte', $shipQ + ['qso_id' => 'beispiel'])->status === 404
+    && count($cardMails) === $dummyMails,
+    'Beispieldaten füllen im Karteneditor des Administrators alle Felder und bleiben auf die Vorschau beschränkt'
+);
+$cardStore->clearSharedLayout($shipKey);
+$cardStore->deleteLogo(Store::GLOBAL_ACCOUNT_ID, $shipKey);
 $shipEvil = tempDir();
 file_put_contents($shipEvil . '/x.png', $logoPng);
 file_put_contents($shipEvil . '/kartenlayouts.json', json_encode(['cards' => [['file' => 'E.png', 'layout' => $shipLayout, 'logo' => 'logos/../x.png']]]));
