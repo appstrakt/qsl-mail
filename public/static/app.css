@@ -1436,10 +1436,12 @@ footer.note { color: var(--qsl-muted); font-size: 0.85rem; margin-top: 1rem; }
 .notify-choice { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.4rem; }
 .notify-choice legend { padding: 0; margin: 0 0 0.2rem; font-weight: 600; }
 .notify-choice .inline-select { flex-wrap: wrap; }
-.login-remember { display: flex; flex-direction: column; gap: 0.2rem; }
-.login-remember .inline-check { display: inline-flex; align-items: center; gap: 0.5rem; align-self: flex-start; cursor: pointer; }
-.login-remember input[type="checkbox"] { width: 1.05rem; height: 1.05rem; flex: none; }
-.login-remember .muted { font-size: 0.84rem; }
+.login-actions { position: relative; }
+.login-remember { display: inline-flex; align-items: center; gap: 0.35rem; }
+.login-remember .inline-check { gap: 0.4rem; color: var(--qsl-muted); font-size: 0.86rem; }
+.login-remember input[type="checkbox"] { width: 0.95rem; height: 0.95rem; flex: none; }
+.login-remember .help-tip { position: static; margin-left: 0; flex: none; }
+.login-remember .help-tip-text { left: 0; width: min(18rem, 100%); }
 .login-forgot { margin: 0.85rem 0 0; }
 @media (max-width: 760px) {
   .account-split { grid-template-columns: 1fr; }

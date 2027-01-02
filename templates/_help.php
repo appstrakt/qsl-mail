@@ -2,12 +2,12 @@
 declare(strict_types=1);
 
 if (!function_exists('qsl_help_tip')) {
-    function qsl_help_tip(string $id): string
+    function qsl_help_tip(string $id, ?string $custom = null): string
     {
         static $n = 0;
         $n++;
         $tipId = 'hilfe-hinweis-' . $n;
-        $text = htmlspecialchars(\QslMail\Help::tip($id), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        $text = htmlspecialchars($custom ?? \QslMail\Help::tip($id), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $label = htmlspecialchars(\QslMail\I18n::t('help.tip'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         return '<span class="help-tip">'
             . '<button type="button" class="help-tip-btn" aria-label="' . $label . '" aria-expanded="false" aria-controls="' . $tipId . '">?</button>'
