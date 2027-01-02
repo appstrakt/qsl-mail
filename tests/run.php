@@ -8245,6 +8245,28 @@ check($ltBad && $ltHas('de', 'https://example.org/info/') === $ltYes
 $rqAct('admin', 'teaser', ['enabled' => '1', 'url' => '']);
 check($ltHas('de', $ltDe) === $ltYes, 'Leere Ziel-URL stellt die Vorgabe wieder her');
 
+$ltImg = $rqApp->handle('GET', '/static/teaser-karten.webp');
+check($ltHas('de', 'src="/static/teaser-karten.webp"') === $ltYes && $ltImg->status === 200 && ($ltImg->headers['Content-Type'] ?? '') === 'image/webp'
+    && (getimagesizefromstring($ltImg->body)['mime'] ?? '') === 'image/webp', 'Die Kartengrafik des Landingpage-Hinweises ist ohne Anmeldung abrufbar');
+preg_match('#/\* Fixed colours on purpose.*?(?=\.landing-teaser-url \{)#s', (string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css'), $ltCss);
+$ltCss = $ltCss[0] ?? '';
+$ltLum = static function (string $hex): float {
+    $c = array_map(static fn(string $p): float => ($v = hexdec($p) / 255) <= 0.03928 ? $v / 12.92 : (($v + 0.055) / 1.055) ** 2.4, str_split($hex, 2));
+    return 0.2126 * $c[0] + 0.7152 * $c[1] + 0.0722 * $c[2];
+};
+$ltRatio = static fn(string $a, string $b): float => (max($ltLum($a), $ltLum($b)) + 0.05) / (min($ltLum($a), $ltLum($b)) + 0.05);
+preg_match('/\.landing-teaser-link:active \{[^}]*?color: #(\w{6});\s*background-color: #(\w{6});\s*background-image: ([^;]+);/', $ltCss, $ltBox);
+preg_match('/\.landing-teaser-text \{ color: #(\w{6});/', $ltCss, $ltText);
+preg_match('/\.landing-teaser-cta \{[^}]*?color: #(\w{6});\s*background-color: #(\w{6});/', $ltCss, $ltBtn);
+preg_match('/:focus-visible \.landing-teaser-cta \{ color: #(\w{6}); background-color: #(\w{6});/', $ltCss, $ltHover);
+preg_match_all('/#(\w{6})/', $ltBox[3] ?? '', $ltStops);
+$ltMin = 21.0;
+foreach (array_merge([$ltBox[2] ?? '000000'], $ltStops[1]) as $ltBg) {
+    $ltMin = min($ltMin, $ltRatio($ltBox[1] ?? '000000', $ltBg), $ltRatio($ltText[1] ?? '000000', $ltBg));
+}
+$ltMin = min($ltMin, $ltRatio($ltBtn[1] ?? '000000', $ltBtn[2] ?? '000000'), $ltRatio($ltHover[1] ?? '000000', $ltHover[2] ?? '000000'));
+check($ltMin >= 4.5 && $ltStops[1] !== [] && !str_contains($ltCss, 'var(--qsl-') && str_contains($ltCss, 'a.landing-teaser-link:visited'), 'Landingpage-Hinweis hat in jedem Theme mindestens 4,5:1 Kontrast');
+
 $rqSolo = new Harness(sampleQso());
 check(str_contains($confirm->body, 'class="landing-teaser-link"'), 'Gültige Bestätigungsseite zeigt den Landingpage-Hinweis');
 $rqSoloHit = $rqPath($rqSolo->app->handle('POST', '/request', [], ['target' => 'DO4XY'] + $rqForm));

@@ -175,6 +175,7 @@ final class Application
             || $path === '/app-logo'
             || $path === '/favicon.ico'
             || $path === '/static/app.css'
+            || $path === '/static/teaser-karten.webp'
             || $path === '/static/mail-editor.js'
             || $path === '/static/callsign-popup.js'
             || preg_match('#^/static/flags/[a-z0-9-]{2,8}\.svg$#', $path) === 1
@@ -361,6 +362,12 @@ final class Application
             }
             if ($method === 'GET' && $path === '/favicon.ico') {
                 return $this->showLogo('favicon.ico', 'image/x-icon');
+            }
+            if ($method === 'GET' && $path === '/static/teaser-karten.webp') {
+                return new Response(200, (string) file_get_contents(QSLMAIL_ROOT . '/public/static/teaser-karten.webp'), [
+                    'Content-Type' => 'image/webp',
+                    'Cache-Control' => 'public, max-age=86400',
+                ]);
             }
             if ($method === 'GET' && $path === '/static/app.css') {
                 $css = (string) file_get_contents(QSLMAIL_ROOT . '/public/static/app.css');
